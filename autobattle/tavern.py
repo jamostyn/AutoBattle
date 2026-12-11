@@ -133,7 +133,7 @@ def build_pool(cards, rules, tier, lobby_types=None, removed=None):
     for card in cards:
         if card.tier < 1 or card.tier > tier or (types is not None and not lobby_allows(card, types)):
             continue
-        base_copies = rules["copies"].get(str(card.tier))
+        base_copies = (rules.get("copies") or {}).get(str(card.tier))
         if base_copies is None:
             raise DataError(f"The tavern rules give no copy count for tier {card.tier}")
         cards_by_id[card.card_id] = card

@@ -86,6 +86,10 @@ Rules that follow from this:
   `art_loader.py`'s picture downloader, `log_saver.py`'s log copier, `odds_worker.py`'s odds thread (it only changes whole `Stats` snapshots on entries, never in place), and
   the log reads and card-file downloads started through
   `widgets.in_background` (which reports every failure); none touches tkinter.
+  None may hold the last reference to a window object either (a widget, Tk variable or
+  picture): the thread that frees it would call Tk off the window's thread ("main thread is
+  not in main loop"). So `in_background` keeps the work on the main window and lets go of it
+  there, and the picture downloader's thread is given only its queues, never the loader.
 - `library.py` never runs battles. `Library.scripts` holds the loaded effect
   files so the window can pass them along; they are not saved in the library.
 - `actions.py` and `custom.py` reach the battle only through its public

@@ -41,6 +41,19 @@ def attack_lines(result):
     return [line for line in result.log if " attacks " in line]
 
 
+class FreedOn:
+    """Stands in for a Tk variable or picture: notes the thread that frees it. Tk objects must be
+    freed on the window's thread; a background thread freeing one fails ("main thread is not in
+    main loop") when no mainloop runs."""
+
+    def __init__(self, threads):
+        self.threads = threads
+
+    def __del__(self):
+        import threading
+        self.threads.append(threading.current_thread())
+
+
 class FakePrompts:
     """Stands in for pop-up questions: records errors, gives queued answers."""
 
@@ -105,15 +118,23 @@ def hidden_root():
     if not _tk_works():
         _SKIPPED[0] += 1
         raise unittest.SkipTest("needs window")
+    # Window objects left over from earlier tests are freed here, on this thread, not by a
+    # background thread that happens to trigger garbage collection (Tk fails there: "main thread
+    # is not in main loop"; Tcl aborted the whole program on Windows with Python 3.12).
+    gc.collect()
     if _ROOT is None:
         import tkinter as tk
-        # Window objects left over from earlier tests must be freed on this thread, not by a
-        # background thread that happens to trigger garbage collection (Tcl aborts the whole
-        # program then; seen on Windows with Python 3.12).
-        gc.collect()
         _ROOT = tk.Tk()
         _ROOT.withdraw()
     return _ROOT
+
+
+def make_real(widget):
+    """Give a never-shown widget its system window now. Tk makes one only when a widget is first
+    shown (Tk 9 on macOS), and Tk drops the events it sends itself (<<NotebookTabChanged>>,
+    <<TreeviewSelect>>) to a widget without one; the hidden test window is never shown."""
+    widget.winfo_id()
+    return widget
 
 
 def wait_until(widget, done, seconds=20):

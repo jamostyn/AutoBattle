@@ -50,6 +50,8 @@ class PoolTests(unittest.TestCase):
     def test_missing_copy_count_is_a_clear_error(self):
         with self.assertRaises(DataError):
             tavern.build_pool(CARDS, {"copies": {"1": 4}, "shop_size": {}}, 2, None)
+        with self.assertRaisesRegex(DataError, "no copy count"):   # no copies at all: not a KeyError
+            tavern.build_pool(CARDS, {}, 2, None)
 
     def test_rules_file_must_have_numbers(self):
         with tempfile.TemporaryDirectory() as d:

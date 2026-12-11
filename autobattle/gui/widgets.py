@@ -13,26 +13,34 @@ POLL_MS = 100  # how often a window checks whether background work finished
 def in_background(widget, work, done):
     """Run work() on a thread (it must touch no widgets), then call
     done(value, error) back on the window's own thread. Any failure becomes
-    a DataError with its message, so nothing is lost silently."""
-    result = {}
+    a DataError with its message, so nothing is lost silently.
+
+    The work (and the window objects it holds) is let go on the window's thread, never on the
+    worker: a worker dropping the last reference frees Tk variables there, and Tk fails ("main
+    thread is not in main loop"). So the check runs on the main window, which outlives a closed
+    dialog, and keeps the work until the thread ends; a closed widget gets no done()."""
+    result, held = {}, {"work": work}
+    root = widget._root()
 
     def run():
         try:
-            result["value"] = work()
+            result["value"] = held["work"]()
         except DataError as problem:
             result["error"] = problem
         except Exception as problem:  # disk full, network, a bad file: say what happened
             result["error"] = DataError(f"{type(problem).__name__}: {problem}")
 
     thread = threading.Thread(target=run, daemon=True)
-    thread.start()
 
     def check():
         if thread.is_alive():
-            widget.after(POLL_MS, check)
-        else:
+            root.after(POLL_MS, check)
+            return
+        held.clear()               # freed here, on the window's thread
+        if widget.winfo_exists():
             done(result.get("value"), result.get("error"))
-    widget.after(POLL_MS, check)
+    thread.start()
+    root.after(POLL_MS, check)
     return thread
 
 

@@ -27,7 +27,7 @@ from autobattle.live import LogFollower
 from autobattle.live_odds import OddsBoard, OddsEntry
 from autobattle.simulate import Stats
 from autobattle.models import DataError
-from tests.helpers import FakePrompts, hidden_root
+from tests.helpers import FakePrompts, FreedOn, hidden_root
 from tests.test_import import P, SHADOW, entity
 
 ME, INNKEEPER = 7, 15
@@ -443,6 +443,20 @@ class ArtLoaderTests(FolderCase):
         self.assertIsNotNone(loader.image("FAKE_A", CARD, hidden_root()))
         self.assertNotEqual(fetch.threads, [threading.main_thread()])
         self.assertEqual(len(fetch.threads), 1)
+
+    def test_pictures_are_freed_on_the_window_thread(self):
+        # Catches: the download thread holding the loader, so the loader and its pictures are
+        # freed on that thread when it stops ("main thread is not in main loop" in Tk). No window.
+        freed = []
+        loader = ArtLoader(self.folder, FakeFetch(offline=True))
+        loader.image("FAKE_A", CARD, None)       # starts the download thread
+        worker = loader._worker
+        loader.images["stand-in"] = FreedOn(freed)
+        loader.stop()
+        del loader
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(freed, [threading.main_thread()])
 
 
 class OverlayCardTests(FolderCase):

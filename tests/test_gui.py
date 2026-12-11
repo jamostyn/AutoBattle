@@ -24,7 +24,7 @@ from autobattle.library import Library
 from autobattle.models import DataError, Slot, Warband, validate_effect
 from autobattle.gui.widgets import guarded
 
-from .helpers import FakePrompts, hidden_root, mk, wait_until
+from .helpers import FakePrompts, hidden_root, make_real, mk, wait_until
 
 
 class WindowCase(unittest.TestCase):
@@ -436,7 +436,8 @@ class AppTests(WindowCase):
                          ["Minions", "Player cards", "Warbands", "Battle", "Game versions", "Game replay", "Tavern"])
         self.seed(warbands=[Warband("Fresh")])
         battle = notebook.nametowidget(notebook.tabs()[3])
-        notebook.select(battle)   # a real tab switch (a generated event is not always delivered to a hidden window)
+        make_real(notebook)       # else Tk 9 drops the tab-changed event it sends to a never-shown notebook
+        notebook.select(battle)   # a real tab switch
         box = battle.pickers[0]   # a lone value comes back as one string, not a tuple
         shown = lambda: list(box.tk.splitlist(box["values"]))
         wait_until(notebook, lambda: shown() == ["Fresh"], seconds=5)   # Tk 9 delivers it a little later
@@ -500,6 +501,7 @@ class TavernTabTests(WindowCase):
         tab.hidden.set("0")
         panel.search.set("bravo")
         self.assertEqual(list(panel.table.get_children()), ["B1"])
+        make_real(panel.table)    # else Tk 9 drops the selection event it sends to a never-shown table
         panel.table.selection_set("B1")
         wait_until(panel, lambda: panel.tier_table.get_children(), seconds=5)   # the selection event can arrive late
         self.assertEqual(len(panel.tier_table.get_children()), 6)
@@ -1194,3 +1196,55 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell.watch()
         self.assertEqual(len(self.made), 1)
         shell.quit()
+
+
+class FakeWindow:
+    """A stand-in widget for in_background (no Tk): keeps its timers until destroyed;
+    run_timers() fires the waiting ones, as the window's own loop would."""
+
+    def __init__(self, root=None):
+        self.root, self.timers, self.alive = root or self, [], True
+
+    def _root(self):
+        return self.root
+
+    def after(self, ms, callback):
+        if self.alive:
+            self.timers.append(callback)
+
+    def winfo_exists(self):
+        return int(self.alive)
+
+    def destroy(self):
+        self.alive, self.timers = False, []   # Tk forgets a closed window's timers
+
+    def run_timers(self):
+        waiting, self.timers = self.timers, []
+        for callback in waiting:
+            callback()
+
+
+class BackgroundWorkTests(unittest.TestCase):
+    """in_background without a window."""
+
+    def test_work_is_let_go_on_the_window_thread_after_the_window_closed(self):
+        """Catches: the worker thread holding the last reference to the work (and the window objects it
+        holds), so they are freed on that thread: Tk fails there ("main thread is not in main loop")."""
+        import threading
+        from autobattle.gui.widgets import in_background
+        from .helpers import FreedOn
+        freed, go, answers = [], threading.Event(), []
+
+        def make_work(held):
+            return lambda: go.wait(5) and held is not None
+        root = FakeWindow()
+        dialog = FakeWindow(root)
+        worker = in_background(dialog, make_work(FreedOn(freed)), lambda *a: answers.append(a))
+        dialog.destroy()          # the window closes while the work still runs
+        go.set()
+        worker.join(5)
+        self.assertEqual(freed, [])                 # not freed by the worker
+        while root.timers:
+            root.run_timers()
+        self.assertEqual(freed, [threading.main_thread()])
+        self.assertEqual(answers, [])               # a closed window gets no answer

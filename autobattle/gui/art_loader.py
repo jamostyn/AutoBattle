@@ -1,9 +1,9 @@
 """Card pictures for a window, fetched without making it wait.
 
-The one place in the program that starts a thread: one worker that downloads
-pictures (`card_art.fetch_art`) one after another. It never touches tkinter
-(not thread-safe); the window's own timer calls `collect()` and makes the
-images on the main thread.
+One worker thread downloads pictures (`card_art.fetch_art`) one after another.
+It never touches tkinter (not thread-safe) and never holds the loader or its
+pictures; the window's own timer calls `collect()` and makes the images on the
+main thread.
 """
 
 import math
@@ -103,23 +103,32 @@ class ArtLoader:
     def _start(self):
         if self._worker is None:
             # daemon: a download in progress never keeps the program open after closing.
-            self._worker = threading.Thread(target=self._work, name="card-art", daemon=True)
+            # The thread gets the queues, never the loader: the loader holds the pictures, and a
+            # thread that freed them last would touch Tk off the window's thread (Tk fails then).
+            self._worker = threading.Thread(target=_download_loop, name="card-art", daemon=True,
+                                            args=(self._asks, self._done, self.folder, self.fetch))
             self._worker.start()
 
-    def _work(self):
-        while True:
-            key = self._asks.get()
-            if key is None:
-                return
-            self._get(key)
-
     def _get(self, key):
-        options = {} if self.fetch is None else {"fetch": self.fetch}
-        try:
-            path = fetch_art(*key, folder=self.folder, **options)
-        except DataError:
-            path = None
-        except Exception:  # a bug: report it, but keep fetching the other pictures
-            traceback.print_exc()
-            path = None
-        self._done.put((key, path))
+        self._done.put((key, _download(key, self.folder, self.fetch)))
+
+
+def _download_loop(asks, done, folder, fetch):
+    """The download thread: one picture at a time until told to stop (None)."""
+    while True:
+        key = asks.get()
+        if key is None:
+            return
+        done.put((key, _download(key, folder, fetch)))
+
+
+def _download(key, folder, fetch):
+    """The saved picture's path, or None if it could not be had."""
+    options = {} if fetch is None else {"fetch": fetch}
+    try:
+        return fetch_art(*key, folder=folder, **options)
+    except DataError:
+        return None
+    except Exception:  # a bug: report it, but keep fetching the other pictures
+        traceback.print_exc()
+        return None
