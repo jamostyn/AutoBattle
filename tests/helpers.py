@@ -1,0 +1,127 @@
+"""Shared test tools: quick minions and warbands, seeded battles, a hidden window, fake pop-ups."""
+
+import atexit
+import gc
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from autobattle.combat import Battle
+from autobattle.models import Warband, Minion, Slot
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# GitHub's test machines set CI=true.
+IN_CI = os.environ.get("CI", "").lower() == "true"
+
+SEEDS = range(20)  # enough coin flips to hit both "who goes first" and each target
+
+
+def mk(name, attack, health, tier=1, keywords=(), effects=(), types=()):
+    return Minion(name=name, tier=tier, attack=attack, health=health,
+                  types=list(types), keywords=list(keywords), effects=list(effects))
+
+
+def battle(side_a, side_b, seed=0, tier_a=1, tier_b=1, extra=(), keep_log=True, scripts=None, hand_a=()):
+    """A Battle between two lists of minions. `extra` adds minions that are
+    only summoned. hand_a: side A's hand, Slots of minions given in `extra`.
+    Not run yet, so a test can inspect the boards afterwards."""
+    minions = {m.name: m for m in [*side_a, *side_b, *extra]}
+    warband_a = Warband("A", tier_a, [Slot(m.name) for m in side_a], hand=list(hand_a))
+    warband_b = Warband("B", tier_b, [Slot(m.name) for m in side_b])
+    return Battle(minions, warband_a, warband_b, rng=random.Random(seed), keep_log=keep_log,
+                  scripts=scripts)
+
+
+def attack_lines(result):
+    return [line for line in result.log if " attacks " in line]
+
+
+class FakePrompts:
+    """Stands in for pop-up questions: records errors, gives queued answers."""
+
+    def __init__(self, texts=(), confirms=(), files=()):
+        self.files = list(files)
+        self.texts = list(texts)
+        self.confirms = list(confirms)
+        self.errors = []
+        self.infos = []
+
+    def error(self, text):
+        self.errors.append(text)
+
+    def info(self, text):
+        self.infos.append(text)
+
+    def confirm(self, text):
+        return self.confirms.pop(0)
+
+    def open_file(self, title):
+        return self.files.pop(0)
+
+    def text(self, title, prompt, initial=""):
+        return self.texts.pop(0)
+
+
+_ROOT = None
+_CAN_TK = None       # probe result, cached for the run
+_SKIPPED = [0]       # window tests skipped this run
+
+
+def _tk_works():
+    """Probe once per run, in a separate process (a failed Tk start can kill
+    the process outright): can a Tk window be created here?"""
+    global _CAN_TK
+    if _CAN_TK is None:
+        if os.environ.get("SANDBOX_RUNTIME"):
+            # Agent sandbox: Tk can't start, and a probe that tries makes macOS
+            # pop up a "Python quit unexpectedly" window on Jack's screen.
+            _CAN_TK = False
+        else:
+            code = "import tkinter; r = tkinter.Tk(); r.withdraw(); r.destroy()"
+            try:
+                _CAN_TK = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                                         timeout=30).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _CAN_TK = False
+        if not _CAN_TK:
+            atexit.register(_say_skipped)
+    return _CAN_TK
+
+
+def _say_skipped():
+    print(f"NOTICE: Tk window cannot start here; {_SKIPPED[0]} window tests skipped "
+          "(needs window). If this is Jack's Mac, Tk is broken.", file=sys.stderr)
+
+
+def hidden_root():
+    """One never-shown window shared by every window test (made once per run).
+    Skips the test ("needs window") when no Tk window can be created."""
+    global _ROOT
+    if not _tk_works():
+        _SKIPPED[0] += 1
+        raise unittest.SkipTest("needs window")
+    if _ROOT is None:
+        import tkinter as tk
+        # Window objects left over from earlier tests must be freed on this thread, not by a
+        # background thread that happens to trigger garbage collection (Tcl aborts the whole
+        # program then; seen on Windows with Python 3.12).
+        gc.collect()
+        _ROOT = tk.Tk()
+        _ROOT.withdraw()
+    return _ROOT
+
+
+class TempFolderCase(unittest.TestCase):
+    """Gives each test its own empty folder at ``self.tmp`` (inside the project's git-ignored
+    .scratch folder, which is made if missing)."""
+
+    def setUp(self):
+        base = PROJECT_ROOT / ".scratch" / "tests"
+        base.mkdir(parents=True, exist_ok=True)
+        self.tmp = Path(tempfile.mkdtemp(prefix="ab-test-", dir=base))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)

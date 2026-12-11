@@ -1,0 +1,455 @@
+"""The overlay: a small see-through window that stays on top of the game. By default
+it shows ONE line, the overall odds of the current / last fight ("Win 62% · Tie 8% · Loss 30%";
+a Duos fight: the team's), as small as the text. Right-click (or Ctrl-click) > "Show details"
+opens the full view, described next; "Hide details" goes back. The choice is not saved
+(no settings home exists in this project).
+
+The full view shows your warband, the tavern (minions and spell) and the last opponent's
+warband, updated about once a second: each card as its whole card picture,
+shrunk evenly (not cut), with its name under it; hovering one shows the whole card
+and its rules text. Pictures are fetched in the background (art_loader.py)
+and the text comes from the private card file; without either, names only.
+
+Start it with `python3 -m autobattle.gui.overlay [path/to/Power.log]`.
+Drag it anywhere; right-click (or the ≡ button in the full view) has the menu.
+What is shown comes from `board_now` and `live_odds` (no window); this file only draws it.
+Under the status row, the last few combats' simulated odds, one line each, newest
+first (the odds are worked out on a background thread, gui/odds_worker.py).
+"""
+
+import platform
+import sys
+import tkinter as tk
+
+from ..board_now import BoardNow, board_now
+from ..card_art import CARD
+from ..card_effects import load_catalog, load_status
+from ..card_file import load_cards, plain_text
+from ..game_record import GameRecorder
+from ..game_story import StoryReader
+from ..importer import find_logs
+from ..live import LogFollower
+from ..live_odds import KEEP, WAITING, OddsBoard, compact_text
+from ..log_archive import GAMES_DIR, session_of
+from ..models import DataError
+from . import app_identity
+from .art_loader import ArtLoader
+from .log_saver import LogSaver
+from .odds_worker import OddsWorker
+from .widgets import Prompts
+
+TICK_MS = 1000            # one look at the log a second, as asked
+CATCH_UP_MS = 10          # while a log's backlog is being read: next piece almost at once
+PIECE_BYTES = 4 << 20     # read per look: ~0.05 s of reading (75 MB/s measured, 2026-12-10)
+NEW_LOG_TICKS = 10        # following the newest log: look for a newer one every ~10 s
+SAVE_TICKS = 300          # save copies of the logs every ~5 minutes (and at start, switch, close)
+ALPHAS = (1.0, 0.85, 0.7, 0.55)
+DEFAULT_ALPHA = 0.85
+EMPTY = "-"               # shown for an empty list
+COLORS = {"bg": "#1e1e1e", "text": "#f0f0f0", "dim": "#9a9a9a", "tavern": "#f2d27a",
+          "spell": "#9fd3ff", "opponent": "#ff9f8f"}
+# Portable named fonts: Tk maps them to each system's own UI font.
+TEXT_FONT, HEADING_FONT, NAME_FONT = "TkDefaultFont", "TkHeadingFont", "TkSmallCaptionFont"
+ODDS_WIDTH = 7 * 72 - 16  # pixels: odds lines wrap here (the window's width less its padding)
+MIN_WIDTH = 7 * 72        # pixels: a full warband of 7 cells; keeps the window from jumping
+CELL_WIDTH = 68           # pixels: a name under a picture wraps at this width
+CELL_HEIGHT = 97          # pixels: card pictures (256 x 388) drawn at a quarter size
+LISTS = ("warband", "tavern", "spells", "opponent")  # drawn top to bottom
+DETAILS_WIDTH = 260       # pixels: wrap width of the hovered card's text (the card picture is 256 wide)
+NO_CARD_FILE = ("No card text: the card file is missing. In the main window choose "
+                "File > Import card data from a folder...")
+NO_TEXT = "No rules text."
+
+
+class Overlay:
+    """The overlay's contents and its once-a-second loop, inside `window`.
+    find: returns log paths, newest first (tests pass a fake).
+    start: False in tests, which call tick() themselves."""
+
+    def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
+                 saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None):
+        """cards: card id -> CardInfo for the rules text ({} or None: no text).
+        art: an ArtLoader for pictures (None: names only).
+        saver: a LogSaver keeping copies of the game's logs (None: no copies).
+        odds: a live_odds.OddsBoard whose lines are shown (None: no odds section).
+        odds_worker: the OddsWorker the board submits to; closed with the overlay.
+        detailed: start in the full view (default: only the odds line).
+        games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are."""
+        self.games_dir, self.recorder = games_dir, None
+        self.detailed = detailed
+        self.odds, self.odds_worker = odds, odds_worker
+        self.saver = saver
+        self.window = window
+        self.prompts = prompts
+        self.find = find
+        self.cards = cards
+        self.art = art
+        self.hovered = None   # the Seen minion whose card is shown, or None
+        self._rows = {which: [] for which in LISTS}  # labels, one per card
+        self.follower = None
+        self.follow_newest = log_path is None
+        self.board = BoardNow()
+        self.ticks = 0
+        self.problem = ""
+        self.alpha = DEFAULT_ALPHA
+        self._job = None
+        self._drag = (0, 0)
+        self._build()
+        if log_path is not None:
+            self.use_log(log_path, follow_newest=False)
+        if start:
+            self._job = window.after(0, self._loop)
+
+    # ---- drawing ------------------------------------------------------
+    def _build(self):
+        outer = tk.Frame(self.window, bg=COLORS["bg"], padx=8, pady=6)
+        outer.pack(fill="both", expand=True)
+        self.compact = self._label(outer, WAITING, COLORS["text"], TEXT_FONT)  # the default view: one line
+        self.compact.pack(anchor="w")
+        frame = self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
+        top = tk.Frame(frame, bg=COLORS["bg"])
+        top.pack(fill="x")
+        self.status = self._label(top, "", COLORS["dim"], TEXT_FONT)
+        self.status.pack(side="left")
+        self.close_button = self._label(top, "×", COLORS["text"], HEADING_FONT)
+        self.close_button.pack(side="right", padx=(6, 0))
+        self.close_button.bind("<Button-1>", lambda _: self.close())
+        self.menu_button = self._label(top, "≡", COLORS["text"], HEADING_FONT)
+        self.menu_button.pack(side="right")
+        self.menu_button.bind("<Button-1>", self._show_menu)
+        # Odds lines: one label each, made once; only the ones with text are shown.
+        self.odds_labels = [self._label(frame, "", COLORS["dim"], TEXT_FONT) for _ in range(KEEP)]
+        for label in self.odds_labels:
+            label.config(wraplength=ODDS_WIDTH)
+        self.headings, self.lists = {}, {}
+        for which, text, color in (("warband", "Your warband", "text"), ("tavern", "Tavern", "tavern"),
+                                   ("spells", "Tavern spell", "spell"), ("opponent", "Last opponent", "opponent")):
+            self.headings[which] = self._label(frame, text, COLORS[color], HEADING_FONT)
+            self.headings[which].pack(anchor="w", pady=(6, 0))
+            self.lists[which] = tk.Frame(frame, bg=COLORS["bg"])
+            self.lists[which].pack(anchor="w", fill="x")
+        self.tavern_heading = self.headings["tavern"]
+        tk.Frame(frame, bg=COLORS["bg"], width=MIN_WIDTH, height=1).pack()
+        # The hovered card: shown under the lists only while the mouse is on a row.
+        self.details = tk.Frame(frame, bg=COLORS["bg"])
+        self.details_image = tk.Label(self.details, bg=COLORS["bg"])
+        self.details_image.pack(anchor="w")
+        self.details_text = self._label(self.details, "", COLORS["text"], TEXT_FONT)
+        self.details_text.config(wraplength=DETAILS_WIDTH)
+        self.details_text.pack(anchor="w")
+        self.menu = self._make_menu()
+        self._set_view()
+        for widget in (outer, self.compact, frame, top, self.status, *frame.winfo_children()):
+            if widget not in (self.close_button, self.menu_button):
+                self._draggable(widget)
+
+    def _label(self, parent, text, color, font):
+        return tk.Label(parent, text=text, fg=color, bg=COLORS["bg"], font=font, justify="left")
+
+    def _make_menu(self):
+        menu = tk.Menu(self.window, tearoff=False)
+        menu.add_command(label="Show details", command=self.toggle_details)
+        menu.add_command(label="Choose log file...", command=self.choose_log)
+        menu.add_command(label="Follow the newest log", command=self.follow_newest_log)
+        see_through = tk.Menu(menu, tearoff=False)
+        for alpha in ALPHAS:
+            see_through.add_command(label=f"{round(alpha * 100)}% visible",
+                                    command=lambda a=alpha: self.set_alpha(a))
+        menu.add_cascade(label="See-through", menu=see_through)
+        menu.add_separator()
+        menu.add_command(label="Close", command=self.close)
+        return menu
+
+    def toggle_details(self):
+        """Switch between the one-line view and the full view."""
+        self.detailed = not self.detailed
+        self.hide_details()
+        self._set_view()
+        self.render()
+
+    def _set_view(self):
+        self.menu.entryconfigure(0, label="Hide details" if self.detailed else "Show details")
+        if self.detailed:
+            self.compact.pack_forget()
+            self.full.pack(anchor="w")
+        else:
+            self.full.pack_forget()
+            self.compact.pack(anchor="w")
+
+    def _show_menu(self, event):
+        self.menu.tk_popup(event.x_root, event.y_root)
+
+    def _draggable(self, widget):
+        widget.bind("<ButtonPress-1>", self._drag_start)
+        widget.bind("<B1-Motion>", self._drag_move)
+        # Right-click: Button-3 (Windows, Tk 9 on Mac), Button-2 (older Tk on Mac), Ctrl-click.
+        for button in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
+            widget.bind(button, self._show_menu)
+
+    def _drag_start(self, event):
+        self._drag = (event.x_root - self.window.winfo_x(), event.y_root - self.window.winfo_y())
+
+    def _drag_move(self, event):
+        self.window.geometry(f"+{event.x_root - self._drag[0]}+{event.y_root - self._drag[1]}")
+
+    def _set(self, label, text):
+        if label.cget("text") != text:  # only redraw what changed (no flicker)
+            label.config(text=text)
+
+    def compact_line(self):
+        """The one line of the default view (tests read the window through this)."""
+        return self.compact.cget("text")
+
+    def render(self):
+        if not self.detailed:  # only the odds line: nothing else is drawn, no picture is fetched
+            self._set(self.compact, self.problem or compact_text(self.odds.entries if self.odds else []))
+            return
+        board = self.board
+        self._fill("warband", board.warband, COLORS["text"])
+        self._set(self.tavern_heading, "Tavern (combat)" if board.in_combat else "Tavern")
+        self._fill("tavern", board.tavern, COLORS["tavern"])
+        self._fill("spells", board.spells, COLORS["spell"])
+        who = "Opponent" if board.in_combat else "Last opponent"
+        self._set(self.headings["opponent"], f"{who}: {board.opponent_hero}" if board.opponent_hero else who)
+        self._fill("opponent", board.opponent, COLORS["opponent"])
+        self._set(self.status, self.problem or self._status_text())
+        self._render_odds()
+        if self.hovered is not None:
+            self.show_details(self.hovered)  # its picture may have just arrived
+
+    def _render_odds(self):
+        lines = self.odds.lines() if self.odds is not None else []
+        for number, label in enumerate(self.odds_labels):
+            if number < len(lines):
+                self._set(label, lines[number])
+                label.config(fg=COLORS["text"] if number == 0 else COLORS["dim"])
+                if not label.winfo_manager():
+                    label.pack(anchor="w", before=self.headings["warband"])
+            elif label.winfo_manager():
+                label.pack_forget()
+
+    def shown_odds(self):
+        """The odds lines as drawn, newest first (tests read the window through this)."""
+        return [label.cget("text") for label in self.odds_labels if label.winfo_manager()]
+
+    def _fill(self, which, seen, color):
+        """One cell per card, left to right as on the board: its card
+        picture (once fetched) with the name under it."""
+        rows = self._rows[which]
+        entries = seen or [None]  # None: the one "-" cell of an empty list
+        while len(rows) < len(entries):
+            row = tk.Label(self.lists[which], fg=color, bg=COLORS["bg"], font=NAME_FONT,
+                           compound="top", wraplength=CELL_WIDTH, justify="center", padx=1)
+            self._draggable(row)
+            row.bind("<Enter>", lambda _, r=row: self.show_details(getattr(r, "seen", None)))
+            row.bind("<Leave>", lambda _: self.hide_details())
+            rows.append(row)
+        for row, entry in zip(rows, entries):
+            row.seen = entry
+            self._set(row, self.name(entry) if entry else EMPTY)
+            image = self._picture(entry, CARD, CELL_HEIGHT) if entry else None
+            if str(row.cget("image")) != str(image or ""):
+                row.config(image=image or "")
+            if not row.winfo_manager():  # hidden cells are always the last ones: order holds
+                row.pack(side="left", anchor="n")
+        for row in rows[len(entries):]:
+            row.seen = None
+            row.pack_forget()
+
+    def _picture(self, seen, kind, height=None):
+        if self.art is None:
+            return None
+        return self.art.image(seen.card_id, kind, self.window, height)
+
+    def name(self, seen):
+        """The name to show: the log's, or the card file's when the log only
+        gave the card id (common for tavern spells)."""
+        if seen.name == seen.card_id and self.cards and seen.card_id in self.cards:
+            return self.cards[seen.card_id].name
+        return seen.name
+
+    def shown(self, which):
+        """Names in a list as drawn (tests read the window through this)."""
+        return [row.cget("text") for row in self._rows[which] if row.winfo_manager() and row.seen]
+
+    def card_text(self, seen):
+        """The rules text the hover shows, from the card file."""
+        if not self.cards:
+            return NO_CARD_FILE
+        info = self.cards.get(seen.card_id)
+        return plain_text(info.text) if info and info.text else NO_TEXT
+
+    def show_details(self, seen):
+        if seen is None:
+            return
+        self.hovered = seen
+        image = self._picture(seen, CARD)
+        if str(self.details_image.cget("image")) != str(image or ""):
+            self.details_image.config(image=image or "")
+        # The card picture already shows the name; without it, the name heads the text.
+        text = self.card_text(seen) if image else f"{self.name(seen)}\n{self.card_text(seen)}"
+        self._set(self.details_text, text)
+        if not self.details.winfo_manager():
+            self.details.pack(anchor="w", pady=(6, 0))
+
+    def hide_details(self):
+        self.hovered = None
+        self.details.pack_forget()
+
+    def _status_text(self):
+        if self.follower is None:
+            return "No game log found: right-click > Choose log file"
+        if self.follower.behind:
+            done = 1 - self.follower.behind / max(self.follower.size, 1)
+            return f"Reading log... {round(done * 100)}%"
+        if not self.board.in_game:
+            return "Waiting for a Battlegrounds game"
+        return "Combat" if self.board.in_combat else "Recruit"
+
+    # ---- following the log --------------------------------------------
+    def _record_games(self, final=False):
+        """Save the games the log has finished (game_record.GameRecorder); `final`: the log is closing."""
+        if self.recorder is None or self.follower is None:
+            return
+        self.recorder.update(self.follower.reader, final=final)
+        if self.recorder.problem:
+            self.problem = self.recorder.problem
+
+    def use_log(self, path, follow_newest):
+        self._record_games(final=True)   # the log followed so far ends here
+        self.follower = LogFollower(path, StoryReader)  # StoryReader also tells each fight's result
+        if self.games_dir is not None:
+            self.recorder = GameRecorder(session_of(path), self.games_dir, getattr(self.odds, "cards", None),
+                                         getattr(self.odds, "history", None))
+        if self.odds is not None:
+            self.odds.reset()
+        self.follow_newest = follow_newest
+        self.board = BoardNow()
+        self.problem = ""
+
+    def choose_log(self):
+        path = self.prompts.open_file("Choose the game's Power.log")
+        if path:
+            self.use_log(path, follow_newest=False)
+            self.render()
+
+    def follow_newest_log(self):
+        self.follow_newest = True
+        self.ticks = 0  # look for the newest log on the next tick
+
+    def _look_for_newer_log(self):
+        """Switch to the newest log (the game starts a new folder each session)."""
+        logs = self.find()
+        if logs and (self.follower is None or logs[0] != self.follower.path):
+            self.use_log(logs[0], follow_newest=True)
+            if self.saver is not None:
+                self.saver.save()  # a new session began: save the last one's log now
+
+    def tick(self):
+        """One look at the log. Returns ms until the next look."""
+        if self.follow_newest and self.ticks % NEW_LOG_TICKS == 0 and not self._catching_up():
+            self._look_for_newer_log()
+        if self.saver is not None and self.ticks % SAVE_TICKS == 0:
+            self.saver.save()
+        self.ticks += 1
+        if self.art is not None:
+            self.art.collect(self.window)  # pictures fetched since the last tick
+        if self.follower is not None:
+            try:
+                new = self.follower.poll(max_bytes=PIECE_BYTES)
+                if self.odds is not None:
+                    self.odds.update(new, self.follower.reader, self.follower.behind)
+                self._record_games()
+                self.board = board_now(self.follower.reader, self.board)
+                self.problem = ""
+            except DataError as err:  # e.g. the file is locked: say so, try again next tick
+                self.problem = str(err)
+        self.render()
+        return CATCH_UP_MS if self._catching_up() else TICK_MS
+
+    def _catching_up(self):
+        return self.follower is not None and self.follower.behind > 0
+
+    def _loop(self):
+        self._job = self.window.after(self.tick(), self._loop)
+
+    # ---- window -------------------------------------------------------
+    def set_alpha(self, alpha):
+        self.alpha = alpha
+        self.window.attributes("-alpha", alpha)
+
+    def close(self):
+        if self._job is not None:
+            self.window.after_cancel(self._job)
+            self._job = None
+        if self.art is not None:
+            self.art.stop()
+        if self.odds_worker is not None:
+            self.odds_worker.close()
+        self._record_games(final=True)
+        if self.saver is not None:
+            self.saver.save()  # a background copy; finished next time if cut short
+        self.window.destroy()
+
+
+def float_window(window, alpha=DEFAULT_ALPHA):
+    """Make `window` a borderless, see-through window that stays on top and
+    does not take focus from the game. Each system needs its own way; a way
+    that fails is skipped (the overlay still works, maybe with a frame or
+    taking focus when clicked)."""
+    system = platform.system()
+    if system == "Darwin":
+        try:
+            # A borderless "help" panel that never makes the app active.
+            window.tk.call("::tk::unsupported::MacWindowStyle", "style", window._w, "help", "noActivates")
+        except tk.TclError:
+            window.overrideredirect(True)
+    else:
+        window.overrideredirect(True)
+    window.attributes("-topmost", True)
+    window.attributes("-alpha", alpha)
+    if system == "Windows":
+        _no_activate_on_windows(window)
+
+
+def _no_activate_on_windows(window):
+    """Windows only: clicks on the overlay do not take focus from the game,
+    and it gets no taskbar button. Untested on a Windows computer."""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW = -20, 0x08000000, 0x00000080
+        window.update_idletasks()
+        handle = user32.GetParent(window.winfo_id())  # the frame Tk wraps around the window
+        style = user32.GetWindowLongW(handle, GWL_EXSTYLE)
+        user32.SetWindowLongW(handle, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+    except (AttributeError, OSError):
+        pass  # not fatal: the overlay may take focus when clicked
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    app_identity.set_name()  # before Tk exists
+    root = tk.Tk()
+    app_identity.set_icon(root, app_identity.APP_NAME + " — Overlay")
+    float_window(root)
+    try:
+        cards = load_cards()
+    except DataError as err:  # a broken card file: names and pictures still work
+        print(err, file=sys.stderr)
+        cards = {}
+    try:
+        catalog, status = load_catalog(), load_status()
+    except DataError as err:  # without the effect catalog the odds are plainer, still shown
+        print(err, file=sys.stderr)
+        catalog, status = {}, {}
+    worker = OddsWorker(cards, catalog)
+    Overlay(root, Prompts(root), log_path=argv[0] if argv else None, cards=cards, art=ArtLoader(),
+            saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
+            games_dir=GAMES_DIR)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

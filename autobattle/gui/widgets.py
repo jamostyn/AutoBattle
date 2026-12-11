@@ -1,0 +1,136 @@
+"""Small window pieces shared by every tab: pop-ups, number boxes, tables, dialogs."""
+
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from ..models import DataError
+
+PAD = 6  # space in pixels around and between widgets
+POLL_MS = 100  # how often a window checks whether background work finished
+
+
+def in_background(widget, work, done):
+    """Run work() on a thread (it must touch no widgets), then call
+    done(value, error) back on the window's own thread. Any failure becomes
+    a DataError with its message, so nothing is lost silently."""
+    result = {}
+
+    def run():
+        try:
+            result["value"] = work()
+        except DataError as problem:
+            result["error"] = problem
+        except Exception as problem:  # disk full, network, a bad file: say what happened
+            result["error"] = DataError(f"{type(problem).__name__}: {problem}")
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+
+    def check():
+        if thread.is_alive():
+            widget.after(POLL_MS, check)
+        else:
+            done(result.get("value"), result.get("error"))
+    widget.after(POLL_MS, check)
+    return thread
+
+
+class Prompts:
+    """Pop-up questions. Tests swap in a fake so no pop-up ever appears."""
+
+    def __init__(self, parent):
+        self.parent = parent
+
+    def error(self, text):
+        messagebox.showerror("Problem", text, parent=self.parent)
+
+    def info(self, text):
+        messagebox.showinfo("Autobattler Helper", text, parent=self.parent)
+
+    def confirm(self, text):
+        return messagebox.askyesno("Please confirm", text, parent=self.parent)
+
+    def open_file(self, title):
+        """A file path the user picks, or '' if they cancel."""
+        return filedialog.askopenfilename(title=title, parent=self.parent) or ""
+
+    def text(self, title, prompt, initial=""):
+        return simpledialog.askstring(title, prompt, initialvalue=initial, parent=self.parent)
+
+
+def guarded(prompts, action):
+    """Wrap a button action so a DataError becomes a pop-up, not a crash."""
+    def run(*_):
+        try:
+            return action()
+        except DataError as problem:
+            prompts.error(str(problem))
+            return None
+    return run
+
+
+def read_int(var, label):
+    """Whole number from a text box. Ranges are checked later by models.py."""
+    raw = var.get().strip()
+    try:
+        return int(raw)
+    except ValueError:
+        raise DataError(f"{label} must be a whole number, got {raw!r}.") from None
+
+
+def number_box(parent, var, low, high, width=6, command=None):
+    return ttk.Spinbox(parent, from_=low, to=high, textvariable=var, width=width,
+                       command=command)
+
+
+def make_table(parent, columns, height=12):
+    """A table with a scrollbar. columns: (key, heading, width) triples.
+    Returns (frame to place, table)."""
+    frame = ttk.Frame(parent)
+    table = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings",
+                         height=height, selectmode="browse")
+    for key, heading, width in columns:
+        table.heading(key, text=heading)
+        table.column(key, width=width, stretch=key == columns[-1][0])
+    bar = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
+    table.configure(yscrollcommand=bar.set)
+    table.pack(side="left", fill="both", expand=True)
+    bar.pack(side="right", fill="y")
+    return frame, table
+
+
+def fill_table(table, rows, keep=None):
+    """Replace a table's rows. rows: (row id, values). Re-selects `keep` if still there."""
+    table.delete(*table.get_children())
+    for row_id, values in rows:
+        table.insert("", "end", iid=row_id, values=values)
+    if keep is not None and table.exists(keep):
+        table.selection_set(keep)
+        table.see(keep)
+
+
+def selected_id(table, what):
+    chosen = table.selection()
+    if not chosen:
+        raise DataError(f"Select {what} first.")
+    return chosen[0]
+
+
+def button_row(parent, buttons):
+    """A row of buttons. buttons: (label, action) pairs."""
+    row = ttk.Frame(parent)
+    for label, action in buttons:
+        ttk.Button(row, text=label, command=action).pack(side="left", padx=(0, PAD))
+    return row
+
+
+def open_dialog(parent, title, make_content):
+    """Open a window on top of parent holding make_content(window, close).
+    Blocks clicks on the main window until it closes."""
+    window = tk.Toplevel(parent)
+    window.title(title)
+    window.transient(parent.winfo_toplevel())
+    make_content(window, window.destroy).pack(fill="both", expand=True, padx=PAD * 2, pady=PAD * 2)
+    window.grab_set()
+    return window

@@ -1,0 +1,27 @@
+__pycache__/
+*.pyc
+*.tmp
+.DS_Store
+.scratch/
+# Messages from the apps when started by double-click.
+launch.log
+overlay.log
+# Jack's own data-folder path (read by autobattle/log_archive.py): never committed or shipped.
+data_folder.local.txt
+# Where Jack's game writes its logs (read by autobattle/importer.py): his own path, never committed or shipped.
+log_folder.local.txt
+# Old logs location: logs now live in Jack's data folder; never commit any here.
+data/logs/
+demo/
+
+# Real games Jack copies in by hand (anonymised test copies): never committed or shipped.
+inbox/
+
+# Packaging (build_mac.sh, build_exe.ps1)
+build/
+dist/
+.venv-build/
+*.spec
+
+# Optional list of words that must never be published (read by tools/publish_check.py)
+private-words.local.txt

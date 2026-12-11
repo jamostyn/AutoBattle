@@ -1,0 +1,108 @@
+# Architecture
+
+Dependencies point downward only. A file may use files below it, never above.
+Exception: `tools/` scripts (run by hand, never imported by the app) may draw image files offline; they open no window and start no thread.
+
+| Part | Owns | May depend on |
+|---|---|---|
+| `autobattle/gui/app.py` | Program start, main window, the seven tabs, refreshing tabs on change | the tabs, card_file, custom, library, log_saver, models |
+| `autobattle/gui/replay_tab.py` | Game replay: pick a log (the game's or a saved copy) or a saved game record, a game, a turn; shows the game (hero choice) or that turn as text (reads the log in the background); "Save game records" converts the chosen log | card_file, game_story, game_record, log_archive, export_game, battle_view, widgets |
+| `autobattle/gui/battle_view.py` | The battle replay window ("Watch this fight" in the Game replay tab, any Power.log-format file): both boards as cards (picture, numbers, keywords, rules text), attacker/target highlight and arrow, Play (play/pause/step/speed/new random battle) and Simulate outcomes; the real attack list as text. Draw helpers (`slot_x`, `arrow_points`) are pure | art_loader, card_art (kind), card_effects, card_file, replay_file, replay_fight, duos, duos_odds, battle_capture, widgets |
+| `autobattle/replay_file.py` | Any replay file (a log, or a saved game record `.json`) -> its fights, each paired with the real result, damage and attack sequence ((game, combat number)) and, for Duos, the four boards; also used by `tools/inbox_check.py` | game_record, game_story, game_log, models |
+| `autobattle/game_record.py` | Each finished game saved in the app's own format: `build_record` (from a `StoryReader`: turns, boards, Duos stages, shown odds, anonymous labels), loading back into `Combat` / `DuosCombat` / `Turn` / `GameStory`, `save_record` (atomic, never less, `.bad` aside), `convert_log` (a saved log -> records), `GameRecorder` (the overlay's per-tick saver: game over, next game starts, log closes; no thread, no window), command line. Odds arrive as plain data (`OddsBoard.history`), never by importing live_odds | game_story, game_log, export_game (`choose_log`), log_archive (`GAMES_DIR`), board_now (`Seen`), models, vocabulary |
+| `autobattle/replay_fight.py` | One logged fight: both warbands built in a library that is never saved (`ScratchLibrary`), one recorded battle (`play`, `frame_at`), many battles (`simulate`), card text lines, outcome text (possible / NOT SEEN, never odds of the real game) | battle_capture, live, library, simulate, card_file, game_log (`Combat`); also `setup_duos` (four warbands of a `DuosCombat`) |
+| `autobattle/battle_capture.py` | One battle recorded step by step: boards at every play-by-play line, who attacked whom, shield pops, deaths, summons (`RecordingBattle`). Shared by the replay window and `tools/demo_video.py` | combat, vocabulary |
+| `autobattle/gui/minions_tab.py` | Minion table, filter (`MinionFilter`), add/edit/copy/delete | minion_editor, types_editor, widgets, custom, models, vocabulary |
+| `autobattle/gui/minion_editor.py` | The form for one minion | effect_editor, widgets, models |
+| `autobattle/gui/effect_editor.py` | The form for one effect | widgets, models |
+| `autobattle/gui/types_editor.py` | Adding/removing minion types | widgets |
+| `autobattle/gui/warbands_tab.py` | Warband list, board, minion picker | import_dialog, minions_tab (`MinionFilter`), widgets, models |
+| `autobattle/gui/player_cards_tab.py` | Player card list and the form for one card's effects | effect_editor, widgets, models |
+| `autobattle/gui/versions_tab.py` | Game builds, downloading a build's card file, comparing two builds | card_file, widgets |
+| `autobattle/gui/import_dialog.py` | Pick a log and a combat, match game cards to minions, import | card_effects, card_file, game_log, importer, live, log_archive, widgets |
+| `autobattle/gui/battle_tab.py` | Win odds and one-battle play-by-play (text) | simulate, combat, widgets |
+| `autobattle/gui/overlay.py` | The overlay window (`python3 -m autobattle.gui.overlay`): on top, see-through, draggable, not taking focus; once a second reads the log and draws `board_now` as cells (the card picture at a quarter size + name) for your warband, the tavern's minions and spell, and the last opponent; hovering one shows the whole card and its rules text; above them the last 3 combats' simulated odds, one line each (`live_odds`); saves log copies (start, new session, every ~5 min, close) and, through a `GameRecorder`, a game record when a game ends (and when the log changes or closes) | art_loader, odds_worker, board_now, card_art (kinds), card_effects, card_file (text), game_story (`StoryReader`), importer (`find_logs`), game_record, live, live_odds, log_archive (`GAMES_DIR`), log_saver, widgets |
+| `autobattle/gui/odds_worker.py` | The overlay's odds thread: one combat at a time, a newer combat stops the running one (it keeps the numbers so far; a second look at the same combat waits for the first estimate); the window only reads | live_odds |
+| `autobattle/live_odds.py` | No-window, no-thread odds for each combat as it happens: `OddsBoard` (last few entries, real results from a `StoryReader`, lines; runs the newest Duos entry again when the reader has a refined fight; keeps `history`, each combat's shown estimates, for the game record), `simulate_entry` (staged 200/1000/3000 runs, a snapshot after each step), `rough_cards` (status file + combat text with no catalog entry), `format_line`. Real results only add "possible" / "NOT SEEN in N runs" | card_effects (status), card_file, replay_fight (`setup_fight`, `setup_duos`, `simulate`), duos, duos_odds, simulate, models |
+| `autobattle/gui/art_loader.py` | Card pictures for a window: one worker thread downloads them, the window's timer turns them into images (one file can be drawn at two sizes); failures are remembered for the run | card_art |
+| `autobattle/gui/log_saver.py` | Saving log copies on a background thread, one save at a time | log_archive |
+| `autobattle/log_archive.py` | Copies of the game's logs in the private saved-logs folder (one setting, `ARCHIVE_DIR`; see DATA_FORMATS) (the game deletes old sessions) and `GAMES_DIR`, the folder of game records; the game's logs plus saved ones, newest first; the user's keep / get-rid-of marks | importer, models |
+| `autobattle/gui/widgets.py` | Pop-ups (`Prompts`), `DataError` -> pop-up (`guarded`), tables, number boxes, `open_dialog` | models (for `DataError`) |
+| `autobattle/live.py` | No-window path from game log to odds: following a log as it grows (`LogFollower`), matching a combat's cards, its warbands, its odds. For the import window and the overlay. `poll(max_bytes)` reads a big log in pieces | card_effects, game_log, importer, models, simulate; `LogFollower(path, reader_class)` takes any `LogReader` subclass |
+| `autobattle/card_art.py` | Card pictures by card id: source address, the private `data/card_art/` cache, fetching one (waits; checks it is a PNG) | models |
+| `autobattle/board_now.py` | Your warband, the tavern's minions and spell, and the last opponent's warband and hero right now, from a `LogReader`'s state (for the overlay) | game_log |
+| `autobattle/export_game.py` | An anonymous, trimmed copy of one saved game log in `<data folder>/exports/` (button, or `python -m autobattle.export_game`); a game record `.json` is copied as it is (it holds no names) | game_log, log_archive, models |
+| `tools/inbox_check.py` | Dev tool: rebuilds and simulates every combat in the files of `inbox/`, compares with what really happened. Nothing depends on it | live, replay_file, replay_fight, duos, duos_odds, card_file, card_effects, simulate, models |
+| `tools/demo_video.py` | Dev tool: one seeded battle recorded step by step (`battle_capture.record`), drawn as frames with Pillow, joined by ffmpeg into `demo/battle_demo.mp4`; card ids from private `data/demo_warbands.json`. Nothing depends on it | battle_capture, simulate, vocabulary, card_file, card_effects, library, models; Pillow, ffmpeg |
+| `autobattle/tavern.py` | Shop odds (tavern analysis part 1): the pool for a tavern tier and lobby (`build_pool`, plain data in), each card's / a type's chance in one refresh and in N refreshes (exact hypergeometric; hidden copies as an exact mixture), a seeded Monte Carlo (`simulate`) as cross-check, small loaders for the private rules file and card file, and the command line. The maths never reads a file. Patch numbers come from `data/tavern_rules.json`, never from code. Rules and sources: docs/TAVERN_RULES.md | card_file (`DEFAULT_PATH`), models (`DataError`) |
+| `autobattle/tavern_odds.py` | Tavern analysis part 3, no window, plain data in: `odds_table` (an `OddsRow` for every minion that can appear: copies, next refresh, within N refreshes, expected refreshes to first sight), `filter_rows` / `sort_rows`, `odds_by_tier` (one minion at tiers 1-6), `odds_by_turn` (gold curve from the rules, free shop + refreshes, settable tier by turn and gold on refreshes), `parse_numbers`, and the texts the Odds page shows (`row_values`, `turn_values`, `OddsContext`). Exact maths from tavern.py (`odds_in_rolls`, `expected_rolls_to_see`, `odds_by_roll`). The command line in tavern.py imports it inside its functions (tavern_odds imports tavern) | tavern, models (`DataError`) |
+| `autobattle/tavern_scroll.py` | Tavern analysis part 2, no window: `Feed` makes one simulated shop per refresh, endlessly and seeded (each refresh puts the old shop back and draws `slots` copies from the pool; hidden copies out once; the newest 5000 rows kept in chunks, older dropped), tallies per card and type next to the engine's exact numbers, `resolve_lobby` (5 types, random ones filled in), `rows_in_view` / `needs_more` (scroll arithmetic). Nothing bought or removed between refreshes | tavern |
+| `autobattle/gui/tavern_tab.py` | The Tavern tab: settings (tier, 5 lobby types or random, Duos, cards taken, seed), a canvas list of shops that draws only the rows in view and makes more near the bottom, card pictures through the ArtLoader (name tile until/unless they arrive), click a minion or pick a type to watch it, a tally labelled simulated | tavern, tavern_odds, tavern_scroll, tavern_odds_panel, art_loader, card_art (kind), widgets. Two pages: "Shop list" (the canvas) and "Odds" |
+| `autobattle/gui/tavern_odds_panel.py` | The Tavern tab's "Odds" page: searchable, sortable table of every minion that can appear (headings sort through `tavern_odds.sort_rows`), N box, and for the picked minion three small tables (by tavern tier, by turn with the assumption fields, by refresh number). Draws only; the tab gives it `context()` (current boxes) and a bad box shows as text on the page | tavern, tavern_odds, widgets |
+| `tools/shop_check.py` | Dev tool: reads the files of `inbox/` through a `StoryReader` subclass and prints what the real shops make POSSIBLE (shop sizes by tier, minion tiers shown, types, copies visible); never odds. Nothing depends on it | game_story, game_log, card_file, tavern (`load_rules`) |
+| `autobattle/duos.py` | Duos team fights (rules checked on one real game except survivors' start of combat; one switch each): `run_duos` chains Battles (`DuosFight`), `DuosStats`, `simulate_duos` (stoppable) | combat, auras, models, vocabulary |
+| `autobattle/duos_odds.py` | Plain text for Duos odds: ways to end, overlay line (`short_line`), `outcome_lines` | replay_fight (`SPREAD_SHOWN`) |
+| `autobattle/simulate.py` | Running a matchup many times (can be stopped early), the result table | combat |
+| `autobattle/combat.py` | One battle: turn order, attacks, deaths (each side keeps its list of dead), when each effect fires | actions, auras, models, vocabulary |
+| `autobattle/auras.py` | Always-on stat bonuses: what each minion gets from auras now, and bringing its stats up to date when the board or the dead list changes | actions (`in_group`), vocabulary |
+| `autobattle/actions.py` | What effects do: target rules, each action's runner (`ACTION_RUNNERS`) | custom (for `EffectContext`), models, vocabulary |
+| `autobattle/custom.py` | Finding/loading effect files; the `ctx` they get | models, vocabulary |
+| `autobattle/example_effects/` | Made-up example effect files (data, not imported by code) | custom's `ctx` only |
+| `autobattle/game_story.py` | A whole game turn by turn from `Power.log` (`StoryReader`, a `LogReader`): heroes offered, taverns seen (minions and spell), buys, sells, level-ups, boards, attacks, result; plain text for a game or one turn | board_now (the tavern rules, `Seen`), game_log |
+| `autobattle/game_log.py` | Reading combats out of the game's `Power.log` (read only; `LogReader` takes one line at a time); also a `DuosCombat` (four boards, read from the game's board copies, in entering order) for Duos games, and `LogReader.refined` (the same fights again with the real fight entities' values, read at fight start and when each board enters; the capture stays here because it needs the reader's entity state; the dataclasses could move to a lower module in a later sweep) | models, vocabulary |
+| `autobattle/importer.py` | Log folders (guesses, or the folder(s) named in git-ignored `log_folder.local.txt`); a logged combat -> two warbands via `card_ids`; auto-matching | card_file, game_log, models, vocabulary |
+| `autobattle/card_effects.py` | The private effect catalog (effects by game card id) and filling them into library cards | card_file, models, vocabulary |
+| `autobattle/card_file.py` | Reading the private card file; a card -> library minion; per-build card files (download, compare) | game_log (`LOG_KEYWORDS`), models, vocabulary |
+| `autobattle/gui/app_shell.py` | The packaged app's extras around the tabs: menu (File: import card data, open the overlay; Help: check for updates), missing-data note, bottom bar. `main` in app.py builds it; tests pass fakes for every outside action | update_button, updates, card_data_import, paths, widgets |
+| `autobattle/gui/update_button.py` | The "Check for updates" button; the work is in the backend `updates` gives | updates (any backend with the same few methods) |
+| `autobattle/entry.py` | Program start for every way of opening the app (source, `run.py`, packaged): window, overlay, or a headless flag (`--self-test`, `--apply-update`, `--import-card-data`, `--overlay`) | selftest, release_install, card_data_import, gui (only when a window is wanted) |
+| `autobattle/updates.py` | Which updater this copy uses: packaged app = GitHub Releases (`release_update`), source copy = none (no button) | release_update, compat |
+| `autobattle/release_update.py` | Finding, downloading and checking a newer release (public API, no sign-in; network passed in as functions) | compat, `__version__` |
+| `autobattle/release_install.py` | Swapping a downloaded version in place of the running app, in a helper started with `--apply-update`; backup, self-test, roll back on failure; never touches the data folder | compat, selftest |
+| `autobattle/selftest.py` | `--self-test`: headless check that a built app is whole (no window) | library, combat, paths |
+| `autobattle/compat.py` | The OS differences packaging and updating need (folders, app location, `open_overlay`); the rest of the program has no `sys.platform` checks | nothing |
+| `autobattle/paths.py` | ONE setting for the private card data folder, `CARD_DATA_DIR` (env `AUTOBATTLE_CARD_DATA_DIR`; source copy: `data/`; packaged: `card_data` in the user data folder), `missing_text`, `state_path`. Library, card_effects, custom, card_file, tavern, card_art read their folders from here | data_folder |
+| `autobattle/data_folder.py` | The user's own data folder (git-ignored `data_folder.local.txt`, else the OS app-data folder); the leaf `log_archive` and `paths` share | compat |
+| `autobattle/card_data_import.py` | Copy card data from a folder into `CARD_DATA_DIR` (File menu or `--import-card-data`); skips same-size-and-date files, never deletes | paths |
+| `tools/public_repo.py`, `release.py`, `push_tests.py`, `publish_check.py`, `ci_status.py`, `make_icon.py` | Dev tools (workspace-only, never shipped; nothing imports them): prepare the public AutoBattle repository's release or `dev-tests` commit (shippable files only, checked by `publish_check`, commits as the no-reply identity, STOP before any push; a new empty repository is handled: the first commit has no parent), read CI results, draw the app icon | autobattle (tests, `make_icon`) |
+| `autobattle/library.py` | The saved file; keeping minions, warbands and types consistent | models, vocabulary |
+| `autobattle/models.py` | Data shapes, validation, one-line descriptions | vocabulary |
+| `autobattle/vocabulary.py` | Every keyword, trigger, action, target and limit | nothing |
+
+Rules that follow from this:
+- Every random choice an effect makes goes through `Battle.choose`,
+  `choose_many` or `distribute` (never `battle.rng` directly), so a replay
+  of a logged combat can steer each choice to what the game did and check
+  that every logged move was possible. `SteerableRandomTests` guards this.
+- `combat.py` and `simulate.py` never read files or ask questions. They take
+  a `name -> Minion` dict and two warbands, so a future importer can
+  reuse them unchanged.
+- Nothing outside `gui/` draws, waits, sleeps, starts a thread or keeps
+  shared state between calls. A second front end (the overlay, a
+  script) uses `live.py` and `board_now.py` and must not need anything from
+  `gui/` but its own window. Threads live only in `gui/`:
+  `art_loader.py`'s picture downloader, `log_saver.py`'s log copier, `odds_worker.py`'s odds thread (it only changes whole `Stats` snapshots on entries, never in place), and
+  the log reads and card-file downloads started through
+  `widgets.in_background` (which reports every failure); none touches tkinter.
+- `library.py` never runs battles. `Library.scripts` holds the loaded effect
+  files so the window can pass them along; they are not saved in the library.
+- `actions.py` and `custom.py` reach the battle only through its public
+  methods and state (the `battle.` uses in actions.py: e.g. `template`,
+  `new_fighter`, `summon_into`, `deal`, `attack_now`, `run_deathrattles`,
+  `copy_fighter`, `dead`, `minions`, `rng`), never its `_` methods.
+- All user-facing failures are raised as `models.DataError`; button actions
+  wrapped in `guarded` show them as a pop-up. Any other exception is a bug and
+  `app.main` shows it in an "Unexpected error" pop-up.
+- Window parts never call `messagebox` or `Toplevel` directly: pop-ups go
+  through `Prompts`, new windows through the `dialog` argument. Tests replace
+  both, so the window tests never show anything.
+
+Tests (`tests/`): `test_combat.py` (rules), `test_effects.py` (triggers,
+targets, actions, effect files), `test_library.py` (file,
+consistency, vocabulary/engine agreement, simulate), `test_import.py` (log
+reading and import, on a made-up log), `test_overlay.py` (board and tavern
+now, reading in pieces, the overlay in the hidden window), `test_gui.py` (each tab
+and form, in one hidden window). `tests/helpers.py` holds the shared
+builders, `FakePrompts`, and the shared hidden window.
+
+"Working" means: the test command in `CLAUDE.md` passes.

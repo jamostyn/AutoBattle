@@ -1,0 +1,392 @@
+"""Each finished Battlegrounds game saved once, in the app's own format.
+
+When the game writes its game-over line, the program reads that whole game from
+the readers it already has (game_story's StoryReader, which is a game_log
+LogReader) and writes ONE file per game, <data folder>/games/<session>_g<N>.json
+(log_archive.GAMES_DIR). The record is what the replay viewer, the test-copy
+button and the inbox check can read when the game's own log is gone. Layout:
+docs/DATA_FORMATS.md, "Game record".
+
+- Reading a log twice gives the same record: the record is built only from the
+  reader's results, never from a second parser. Loading it gives back the same
+  Combat / Turn / DuosCombat objects the log reader makes.
+- Personal data: no player names or BattleTags are written. Players are labels
+  ("You", "Player<number>": the log's player number). A name the log tied to a
+  card by mistake is replaced by the card id, and a BattleTag-looking text
+  stops the save.
+- Writes are atomic (temp file, then replace) and never leave a record with
+  less data than before (`save_record`).
+- A game that never ends (crash, disconnect) is saved as incomplete when the
+  next game starts or the log closes (`GameRecorder`).
+- The odds a record holds are the simulator's own numbers as the overlay showed
+  them (KNOWLEDGE.md, binding): no real result is judged against them.
+
+Command line:  python3 -m autobattle.game_record [session or file] [--all] [--list]
+"""
+
+import json
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from . import vocabulary as V
+from .board_now import Seen
+from .export_game import choose_log
+from .game_log import DUOS_GAME_TYPES, Combat, DuosCombat, LoggedMinion, LoggedSide
+from .game_story import GameStory, Minion, StoryReader, Turn, trimmed_turns
+from .log_archive import GAMES_DIR, all_logs, session_of
+from .models import DataError
+
+FORMAT, VERSION = "autobattler-game-record", 1
+BATTLETAG = re.compile(r"\w+#\d{3,}")
+SUFFIX = ".json"
+
+
+def is_record(path):
+    """True for a file the program should read as a game record (not a Power.log)."""
+    return Path(path).suffix.lower() == SUFFIX
+
+
+def record_name(session, game):
+    return f"{re.sub(r'[^A-Za-z0-9_.-]', '_', session or 'log')}_g{game}{SUFFIX}"
+
+
+# --- building a record from a reader -------------------------------------------------------------
+class _Names:
+    """Which card ids a record uses, and the player names that must not appear in it."""
+
+    def __init__(self, reader):
+        names = set(reader.player_names)
+        self.banned = names | {n.split("#")[0] for n in names if n.split("#")[0]}
+        self.used = set()
+
+    def seen(self, item):
+        self.used.add(item.card_id)
+        return [self.clean(item.name, item.card_id), item.card_id]
+
+    def minion(self, item):
+        self.used.add(item.card_id)
+        return [self.clean(item.name, item.card_id), item.card_id, item.attack, item.health]
+
+    def clean(self, name, card_id):
+        return card_id if name in self.banned or BATTLETAG.search(name or "") else name
+
+
+def _side_ids(side, used):
+    for minion in (*side.minions, *side.hand):
+        used.add(minion.card_id)
+        used.update(a["card"] for a in minion.attached)
+    used.update(p["card"] for p in side.player_cards)
+    used.add(side.hero_card)
+
+
+def _turn_dict(turn, names):
+    return {
+        "number": turn.number, "tier": turn.tier,
+        "taverns": [[names.seen(s) for s in shop] for shop in turn.taverns],
+        "tavern_spells": [[names.seen(s) for s in shop] for shop in turn.tavern_spells],
+        "bought": [names.seen(s) for s in turn.bought], "sold": [names.seen(s) for s in turn.sold],
+        "levelled_to": list(turn.levelled_to), "refreshes": turn.refreshes,
+        "warband": [names.minion(m) for m in turn.warband],
+        "opponent": names.clean(turn.opponent, turn.opponent),
+        "opponent_warband": [names.minion(m) for m in turn.opponent_warband],
+        "attacks": [[names.minion(a), names.minion(d), side] for a, d, side in turn.attacks],
+        "result": turn.result, "damage": turn.damage, "combat_number": turn.combat_number,
+    }
+
+
+def _lobby_types(turns, cards):
+    """The single-type minions the shops showed: the lobby's types as far as they were seen (inferred,
+    never written by the game; docs/TAVERN_RULES.md 3.6). [] without the card file."""
+    kinds = set()
+    for turn in turns:
+        for shop in turn.taverns:
+            for seen in shop:
+                info = (cards or {}).get(seen.card_id[:-2] if seen.card_id.endswith("_G") else seen.card_id)
+                races = [r for r in getattr(info, "races", ()) if r != "ALL"]
+                if len(races) == 1:
+                    kinds.add(races[0])
+    return sorted(kinds)
+
+
+def build_record(reader, game, session="", cards=None, odds=None):
+    """The record (a dict, ready for json) of one game the reader has read, or None if the reader has
+    nothing of it (no story, no fight, no turn). cards: card id -> CardInfo (only for the lobby types).
+    odds: (game, combat number) -> {stage: numbers}, the estimates the overlay showed."""
+    story = next((s for s in reader.stories if s.number == game), None)
+    if story is None:
+        return None
+    turns = trimmed_turns(story)
+    combats = [c for c in reader.combats if c.game == game]
+    if not turns and not combats:
+        return None
+    duos = [d for d in reader.duos if d.game == game]
+    stages = [d for d in reader.refined if d.game == game]
+    names = _Names(reader)
+    entries = []
+    for combat in combats:
+        entry = asdict(combat)
+        entry["duos"] = None
+        start = next((d for d in duos if d.number == combat.number), None)
+        if start is not None:
+            entry["duos"] = {"start": asdict(start),
+                             "stages": [asdict(d) for d in stages if d.number == combat.number]}
+            for side in (*start.you, *start.opponent):
+                _side_ids(side, names.used)
+        _side_ids(combat.you, names.used)
+        _side_ids(combat.opponent, names.used)
+        entry["shown_odds"] = (odds or {}).get((game, combat.number))
+        entries.append(entry)
+    hero = combats[0].you.hero_card if combats else ""
+    mate = None
+    if duos:
+        first = duos[0]
+        mine, other = first.you if first.you_first else first.you[::-1]
+        mate = {"label": f"Player{first.you_numbers[1] if first.you_first else first.you_numbers[0]}",
+                "role": "teammate", "hero": other.hero_card}
+    players = [{"label": "You", "role": "you", "hero": hero}] + ([mate] if mate else [])
+    anomalies = [p["card"] for c in combats for p in c.you.player_cards if p["kind"] == V.ANOMALY]
+    record = {
+        "format": FORMAT, "version": VERSION, "session": session, "game": game,
+        "complete": game in reader.finished,
+        "mode": "duos" if duos or reader.game_types.get(game) in DUOS_GAME_TYPES else "solo",
+        "build": next((c.build for c in combats if c.build), None),
+        "hero": hero, "hero_name": names.clean(story.hero, hero),
+        "hero_options": [names.clean(n, n) for n in story.hero_options],
+        "placement": reader.endings.get(game, 0),
+        "lobby_types": _lobby_types(turns, cards), "lobby_types_inferred": True,
+        "anomaly": anomalies[0] if anomalies else "",
+        "players": players,
+        "turns": [_turn_dict(t, names) for t in turns],
+        "combats": entries,
+    }
+    record["names"] = {i: names.clean(reader.card_names[i], i) for i in sorted(names.used)
+                       if reader.card_names.get(i)}
+    if BATTLETAG.search(json.dumps(record)):
+        raise DataError(f"Game {game}: a BattleTag-like text is in the record; nothing was saved.")
+    return record
+
+
+# --- loading a record back into the objects the log reader makes ---------------------------------
+def _side(data):
+    data = dict(data)
+    for key in ("minions", "hand"):
+        data[key] = [LoggedMinion(**m) for m in data[key]]
+    return LoggedSide(**data)
+
+
+def _combat(entry):
+    entry = {k: v for k, v in entry.items() if k not in ("duos", "shown_odds")}
+    return Combat(**{**entry, "you": _side(entry["you"]), "opponent": _side(entry["opponent"])})
+
+
+def _duos(data):
+    return DuosCombat(**{**data, "you": tuple(_side(s) for s in data["you"]),
+                         "opponent": tuple(_side(s) for s in data["opponent"]),
+                         "you_numbers": tuple(data["you_numbers"]),
+                         "opponent_numbers": tuple(data["opponent_numbers"])})
+
+
+def _turn(data):
+    mini = lambda rows: [Minion(*row) for row in rows]
+    seen = lambda shops: [[Seen(*s) for s in shop] for shop in shops]
+    return Turn(data["number"], data["tier"], seen(data["taverns"]), seen(data["tavern_spells"]),
+                [Seen(*s) for s in data["bought"]], [Seen(*s) for s in data["sold"]],
+                list(data["levelled_to"]), data["refreshes"], mini(data["warband"]), data["opponent"],
+                mini(data["opponent_warband"]), [(Minion(*a), Minion(*d), side) for a, d, side in data["attacks"]],
+                data["result"], data["damage"], data["combat_number"])
+
+
+def record_story(record):
+    """The game as a GameStory (what the replay tab lists)."""
+    return GameStory(record["game"], record["hero_name"], list(record["hero_options"]),
+                     [_turn(t) for t in record["turns"]])
+
+
+@dataclass
+class RecordedFight:
+    combat: Combat
+    turn: Turn | None
+    duos: DuosCombat | None     # the latest version, as replay_file.Fight.duos
+
+
+def record_fights(record):
+    """Every fight in the record: (combat, its turn, its Duos fight in the latest version)."""
+    turns = {t.combat_number: t for t in (_turn(d) for d in record["turns"]) if t.combat_number}
+    fights = []
+    for entry in record["combats"]:
+        combat, duos = _combat(entry), entry.get("duos")
+        latest = _duos((duos["stages"] or [duos["start"]])[-1]) if duos else None
+        fights.append(RecordedFight(combat, turns.get(combat.number), latest))
+    return fights
+
+
+# --- the file ------------------------------------------------------------------------------------
+def load_record(path):
+    """The record in this file. Raises DataError if it can't be read or is not (a version of) ours."""
+    try:
+        record = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise DataError(f"Could not read the saved game {path}: {err}") from err
+    if not isinstance(record, dict) or record.get("format") != FORMAT:
+        raise DataError(f"{path} is not a saved game of this program.")
+    if record.get("version") != VERSION:
+        raise DataError(f"{path} is saved in version {record.get('version')!r}; this program reads version {VERSION}.")
+    return record
+
+
+def read_stories(path):
+    """The games in a file the replay tab was given: a record gives its one game."""
+    return [record_story(load_record(path))]
+
+
+def _newer(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")).get("version", 0) > VERSION
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _amount(record):
+    """How much a record holds, to compare two of the same game: complete first, then the fights,
+    then the finer data (fight-start boards, shown odds), then the turns."""
+    fine = sum(len((c.get("duos") or {}).get("stages", ())) + len(c.get("shown_odds") or ())
+               for c in record["combats"])
+    return (record["complete"], len(record["combats"]), fine, len(record["turns"]))
+
+
+def _carry_odds(new, old):
+    """The shown odds the older record of this game holds and the new one lacks go into the new one."""
+    before = {c["number"]: c.get("shown_odds") for c in old["combats"]}
+    for entry in new["combats"]:
+        if before.get(entry["number"]):
+            entry["shown_odds"] = {**before[entry["number"]], **(entry.get("shown_odds") or {})}
+
+
+def save_record(record, folder=GAMES_DIR):
+    """Write the record, atomically. Returns its path, or None if the file already holds at least as
+    much of this game (it is kept as it was). Raises DataError if it can't be written."""
+    folder = Path(folder)
+    target = folder / record_name(record["session"], record["game"])
+    if target.is_file():
+        try:
+            old = load_record(target)
+        except DataError as problem:
+            old = None
+            if "version" in str(problem) and _newer(target):
+                return None   # saved by a newer program: left alone
+        if old is None:   # unreadable or an older version: moved aside, never overwritten
+            os.replace(target, target.with_suffix(".bad"))
+        else:
+            if (old["session"], old["game"]) != (record["session"], record["game"]):
+                raise DataError(f"{target} holds another game than the one being saved; nothing was saved.")
+            _carry_odds(record, old)
+            # A tie in size is rewritten (a better reader may have made the new one); less is never.
+            if _amount(record) < _amount(old) or record == old:
+                return None
+    temp = target.with_suffix(".tmp")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        temp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+        os.replace(temp, target)
+    except OSError as err:
+        temp.unlink(missing_ok=True)
+        raise DataError(f"Could not save the game record {target}: {err}") from err
+    return target
+
+
+@dataclass
+class Saved:
+    path: Path | None   # None: kept as it was (already held at least as much)
+    game: int
+    complete: bool
+    size: int = 0
+
+
+def _save(reader, game, session, cards, odds, folder):
+    record = build_record(reader, game, session, cards, odds)
+    if record is None:
+        return None
+    path = save_record(record, folder)
+    return Saved(path, game, record["complete"], path.stat().st_size if path else 0)
+
+
+def convert_log(log, folder=GAMES_DIR, cards=None, session=None):
+    """Read one whole log and save a record of every game in it (the finished ones complete, the others
+    marked incomplete). Returns the Saved of each game. Raises DataError if the log can't be read."""
+    reader = StoryReader()
+    try:
+        with open(log, encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                reader.feed(line)
+    except OSError as err:
+        raise DataError(f"Could not read the game log {log}: {err}") from err
+    session = session or session_of(log)
+    saved = [_save(reader, s.number, session, cards, None, folder) for s in reader.stories]
+    return [s for s in saved if s is not None]
+
+
+class GameRecorder:
+    """Saves records while a log is followed (the overlay calls update() every tick; no thread, no
+    window). A finished game is saved at once; a game that never finished when the next one starts, and
+    the current one when `final` is true (the log closes), are saved marked incomplete."""
+
+    def __init__(self, session, folder=GAMES_DIR, cards=None, odds=None):
+        self.session, self.folder, self.cards, self.odds = session, folder, cards, odds
+        self._finished = 0     # entries of reader.finished already handled
+        self._games = 1        # games below this number are over
+        self.problem = ""      # the last save's error, "" if it went fine
+        self.saved = []        # Saved, in order
+
+    def update(self, reader, final=False):
+        """Save what is due. Two comparisons when nothing is."""
+        if len(reader.finished) == self._finished and reader.games == self._games and not final:
+            return []
+        due = [(g, True) for g in reader.finished[self._finished:]]
+        self._finished = len(reader.finished)
+        over = range(self._games, reader.games + (1 if final else 0))
+        due += [(g, False) for g in over if g not in reader.finished]
+        self._games = reader.games
+        done = []
+        for game, _ in due:
+            try:
+                saved = _save(reader, game, self.session, self.cards, self.odds, self.folder)
+                self.problem = ""
+            except DataError as err:
+                self.problem = str(err)
+                print(err, file=sys.stderr)
+                continue
+            if saved is not None:
+                done.append(saved)
+        self.saved += done
+        return done
+
+
+def main(argv=None, logs=None, folder=GAMES_DIR, cards=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    found = list(all_logs() if logs is None else logs)
+    try:
+        if "--list" in args:
+            for path in found:
+                print(session_of(path))
+            return 0
+        choice = next((a for a in args if not a.startswith("--")), None)
+        chosen = found if "--all" in args else [choose_log(choice, found)]
+        if cards is None:
+            from .card_file import load_cards
+            cards = load_cards()
+        for log in chosen:
+            for saved in convert_log(log, folder, cards):
+                state = "kept (already held as much)" if saved.path is None else \
+                    f"saved {saved.path.name}, {saved.size} bytes"
+                print(f"{session_of(log)} game {saved.game} ({'complete' if saved.complete else 'incomplete'}): {state}")
+        return 0
+    except DataError as problem:
+        print(problem, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

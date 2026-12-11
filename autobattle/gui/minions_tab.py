@@ -1,0 +1,135 @@
+"""The Minions tab: a filterable table of the library with add/edit/copy/delete."""
+
+import copy
+import tkinter as tk
+from tkinter import ttk
+
+from .. import vocabulary as V
+from ..custom import load_scripts
+from ..models import describe_effect
+from .minion_editor import MinionEditor
+from .types_editor import TypesEditor
+from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dialog, selected_id
+
+ALL_TIERS = "All tiers"
+ALL_TYPES = "All types"
+COLUMNS = [("tier", "Tier", 40), ("name", "Name", 170), ("stats", "Atk/HP", 70),
+           ("types", "Types", 130), ("keywords", "Keywords", 200), ("effects", "Effects", 300)]
+
+
+def minion_row(minion):
+    return (minion.tier, minion.name, f"{minion.attack}/{minion.health}",
+            ", ".join(minion.types), ", ".join(V.display(k) for k in minion.keywords),
+            "; ".join(describe_effect(e) for e in minion.effects))
+
+
+class MinionFilter(ttk.Frame):
+    """Search box + tier + type pickers. on_change() runs on every change."""
+
+    def __init__(self, parent, library, on_change):
+        super().__init__(parent)
+        self.library = library
+        self.search = tk.StringVar()
+        self.tier = tk.StringVar(value=ALL_TIERS)
+        self.kind = tk.StringVar(value=ALL_TYPES)
+        ttk.Label(self, text="Search").pack(side="left")
+        ttk.Entry(self, textvariable=self.search, width=18).pack(side="left", padx=PAD)
+        tiers = [ALL_TIERS] + [str(t) for t in range(V.MIN_TIER, V.MAX_TIER + 1)]
+        ttk.Combobox(self, textvariable=self.tier, values=tiers, state="readonly",
+                     width=8).pack(side="left", padx=PAD)
+        self.kind_box = ttk.Combobox(self, textvariable=self.kind, state="readonly", width=12)
+        self.kind_box.pack(side="left")
+        for var in (self.search, self.tier, self.kind):
+            var.trace_add("write", lambda *_: on_change())
+        self.refresh_types()
+
+    def refresh_types(self):
+        self.kind_box["values"] = [ALL_TYPES] + self.library.types
+        if self.kind.get() not in self.kind_box["values"]:
+            self.kind.set(ALL_TYPES)
+
+    def matches(self):
+        """Library minions passing the filter, by tier then name."""
+        text = self.search.get().strip().lower()
+        found = sorted(self.library.minions.values(), key=lambda m: (m.tier, m.name.lower()))
+        if text:
+            found = [m for m in found if text in m.name.lower()]
+        if self.tier.get() != ALL_TIERS:
+            found = [m for m in found if m.tier == int(self.tier.get())]
+        if self.kind.get() != ALL_TYPES:
+            found = [m for m in found if self.kind.get() in m.types]
+        return found
+
+
+class MinionsTab(ttk.Frame):
+    """on_change() tells the other tabs the library changed."""
+
+    def __init__(self, parent, library, prompts, on_change=None, dialog=open_dialog):
+        super().__init__(parent, padding=PAD)
+        self.library, self.prompts, self.dialog = library, prompts, dialog
+        self.on_change = on_change or (lambda: None)
+        self.filter = MinionFilter(self, library, self.refresh)
+        self.filter.pack(fill="x")
+        frame, self.table = make_table(self, COLUMNS, height=18)
+        frame.pack(fill="both", expand=True, pady=PAD)
+        self.table.bind("<Double-1>", guarded(prompts, self.edit))
+        button_row(self, [
+            ("Add minion...", self.add),
+            ("Edit...", guarded(prompts, self.edit)),
+            ("Copy...", guarded(prompts, self.copy)),
+            ("Delete", guarded(prompts, self.delete)),
+            ("Minion types...", self.edit_types),
+            ("Reload effect files", guarded(prompts, self.reload_scripts)),
+        ]).pack(anchor="w")
+        self.refresh()
+
+    def refresh(self):
+        self.filter.refresh_types()
+        keep = self.table.selection()[0] if self.table.selection() else None
+        fill_table(self.table, [(m.name, minion_row(m)) for m in self.filter.matches()], keep)
+
+    def selected(self):
+        return self.library.minions[selected_id(self.table, "a minion")]
+
+    def _changed(self, *_):
+        self.refresh()
+        self.on_change()
+
+    def _editor(self, title, minion):
+        self.dialog(self, title, lambda window, close: MinionEditor(
+            window, self.library, self.prompts, minion, on_saved=self._changed,
+            on_close=close, dialog=self.dialog))
+
+    def add(self):
+        self._editor("New minion", None)
+
+    def edit(self):
+        minion = self.selected()
+        self._editor(f"Edit {minion.name}", minion)
+
+    def copy(self):
+        original = self.selected()
+        name = self.prompts.text("Copy minion", "Name for the copy:", f"{original.name} copy")
+        if not name:
+            return
+        clone = copy.deepcopy(original)
+        clone.name = name.strip()
+        self.library.put_minion(clone)
+        self.library.save()
+        self._changed()
+
+    def delete(self):
+        minion = self.selected()
+        if self.prompts.confirm(f"Delete {minion.name}?"):
+            self.library.delete_minion(minion.name)
+            self.library.save()
+            self._changed()
+
+    def reload_scripts(self, loader=load_scripts):
+        """Pick up effect files added or changed while the window is open."""
+        self.library.scripts = loader()
+        self.prompts.info(f"{len(self.library.scripts)} effect file(s) loaded.")
+
+    def edit_types(self):
+        self.dialog(self, "Minion types", lambda window, close: TypesEditor(
+            window, self.library, self.prompts, on_change=self._changed, on_close=close))
