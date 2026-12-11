@@ -50,6 +50,7 @@ class TavernTab(ttk.Frame):
         self.load = load
         self.art = art or ArtLoader()
         self.cards = None        # all pool cards (Duos-only included), loaded on first show
+        self.load_problem = None  # why the card list or the rules could not be loaded, shown on both pages
         self.rules = None
         self.feed = None
         self.watch_cards = set()
@@ -127,7 +128,7 @@ class TavernTab(ttk.Frame):
         """What the Odds page needs, from the boxes as they are now (DataError for a bad box).
         'random' lobby boxes are resolved with the seed box, so they match the shop list."""
         if self.cards is None:
-            raise DataError("Loading the card list ...")
+            raise DataError(self.load_problem or "Loading the card list ...")
         try:
             hidden, tier = int(self.hidden.get()), int(self.tier.get())
             seed = int(self.seed.get().strip() or 0)
@@ -142,16 +143,28 @@ class TavernTab(ttk.Frame):
     # --- loading and restarting ----------------------------------------
     def _loaded(self, value, error):
         if error is not None:
-            self.status.set(str(error))
+            self._not_loaded(str(error))
             return
-        self.cards, self.rules = value
+        cards, rules = value
+        self.cards, self.rules = cards, rules
         types = ts.lobby_types_in(self.cards)
         for box in self.type_boxes:
             box.configure(values=[ts.RANDOM, *types])
         self.watch_box.configure(values=["(none)", *types])
         for box in self.type_boxes:   # settings that change the list restart it
             box.bind("<<ComboboxSelected>>", lambda _: self.restart())
-        self.restart()
+        try:       # rules that lack a tier (missing or old rules file) are a message, never a crash
+            self.restart()
+        except DataError as problem:
+            self.cards = None
+            self._not_loaded(f"{problem}. Import the card data (File > Import card data) and restart.")
+            return
+        self.odds_panel.refresh()
+
+    def _not_loaded(self, text):
+        """The card list or the rules are unusable: say why on the list page and the Odds page."""
+        self.load_problem = text
+        self.status.set(text)
         self.odds_panel.refresh()
 
     def settings(self):

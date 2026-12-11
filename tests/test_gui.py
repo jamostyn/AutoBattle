@@ -1,6 +1,7 @@
 """The window, driven in code inside one never-shown window. No pop-ups appear:
 FakePrompts answers questions and dialogs are built straight into the hidden window."""
 
+import gc
 import json
 import tempfile
 import unittest
@@ -34,7 +35,8 @@ class WindowCase(unittest.TestCase):
         self.library = Library.load(self.path)
         self.root = hidden_root()
         self.holder = ttk.Frame(self.root)  # everything a test makes lives here
-        self.addCleanup(self.holder.destroy)
+        self.addCleanup(gc.collect)           # runs after the destroy below: the window's leftovers are freed
+        self.addCleanup(self.holder.destroy)  # here, on the main thread, not by whichever thread GC picks
         self.opened = []  # (title, content) of every dialog a test opened
 
     def dialog(self, parent, title, make_content):
@@ -433,8 +435,8 @@ class AppTests(WindowCase):
         self.assertEqual([notebook.tab(t, "text") for t in notebook.tabs()],
                          ["Minions", "Player cards", "Warbands", "Battle", "Game versions", "Game replay", "Tavern"])
         self.seed(warbands=[Warband("Fresh")])
-        notebook.event_generate("<<NotebookTabChanged>>")
         battle = notebook.nametowidget(notebook.tabs()[3])
+        notebook.select(battle)   # a real tab switch (a generated event is not always delivered to a hidden window)
         box = battle.pickers[0]   # a lone value comes back as one string, not a tuple
         shown = lambda: list(box.tk.splitlist(box["values"]))
         wait_until(notebook, lambda: shown() == ["Fresh"], seconds=5)   # Tk 9 delivers it a little later
@@ -462,6 +464,20 @@ class TavernTabTests(WindowCase):
         spot = cell_at(100, 10, tab.feed.count, tab.feed.slots)
         self.assertEqual(spot, (1, 0))
         self.assertIsNone(cell_at(5, 10, tab.feed.count, tab.feed.slots))
+
+    def test_missing_rules_show_a_message_not_an_error(self):
+        """Catches: a tab that raises in the background (or stays on "Loading") when the tavern rules
+        are missing a tier, as on a fresh install before the card data is imported."""
+        from autobattle.gui.art_loader import ArtLoader
+        from autobattle.gui.tavern_tab import TavernTab
+        from tests.test_tavern import CARDS
+        tab = TavernTab(self.holder, FakePrompts(), load=lambda: (CARDS, {}),
+                        art=ArtLoader(folder=self.path.parent, fetch=lambda url: b"", threaded=False))
+        tab.pack(fill="both", expand=True)
+        self.assertTrue(wait_until(tab, lambda: tab.load_problem is not None), "no message appeared")
+        self.assertIn("no copy count", tab.status.get() + tab.odds_panel.status.get())
+        self.assertIsNone(tab.cards)
+        self.assertEqual(tab.odds_panel.rows, [])
 
     def test_odds_page_follows_the_boxes_and_fills_the_small_tables(self):
         """Catches: an Odds page that ignores the tier / cards-taken boxes, shows no minion row,
