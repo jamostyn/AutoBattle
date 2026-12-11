@@ -1,5 +1,5 @@
 """Program start for every way of opening the app (``python3 -m autobattle``, ``run.py`` and the
-packaged app): picks the window, the overlay, or one of the headless helpers by its flag."""
+packaged app): picks the window or one of the headless helpers by its flag."""
 
 import sys
 
@@ -16,8 +16,5 @@ def run(argv=None):
     if flag == "--import-card-data": # headless copy of the card data (also in the File menu)
         from . import card_data_import
         return card_data_import.main(rest)
-    if flag == "--overlay":          # the small window over the game; optional Power.log path
-        from .gui import overlay
-        return overlay.main(rest)
     from .gui import app
     return app.main()

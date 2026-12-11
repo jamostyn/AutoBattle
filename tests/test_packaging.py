@@ -106,7 +106,7 @@ class ImportingCardData(TempFolderCase):
 class StartFlags(unittest.TestCase):
     def test_each_flag_starts_its_own_part(self):
         """Catches: the packaged app opening a window when the build, the updater or the
-        overlay asked for something else."""
+        card-data copy asked for something else."""
         with mock.patch("autobattle.selftest.run", return_value=0) as test:
             self.assertEqual(entry.run(["--self-test", "out.txt"]), 0)
             test.assert_called_once_with(["out.txt"])
@@ -116,9 +116,6 @@ class StartFlags(unittest.TestCase):
         with mock.patch("autobattle.card_data_import.main", return_value=0) as copy:
             entry.run(["--import-card-data", "folder"])
             copy.assert_called_once_with(["folder"])
-        with mock.patch("autobattle.gui.overlay.main", return_value=0) as overlay:
-            entry.run(["--overlay", "Power.log"])
-            overlay.assert_called_once_with(["Power.log"])
         with mock.patch("autobattle.gui.app.main", return_value=0) as window:
             entry.run([])
             window.assert_called_once_with()

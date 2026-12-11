@@ -35,16 +35,17 @@ Where the app keeps it: `card_data` inside the data folder (Mac: `~/Library/Appl
 Windows: `%APPDATA%\Autobattler Helper\`), next to the saved logs.
 
 ## Overlay
-In the app: File > Open the overlay (a second small window that stays on top of the game). From
-a terminal: `"Autobattler Helper" --overlay [Power.log]`.
+The overlay (a small window that stays on top of the game) opens by itself when Hearthstone starts
+and closes when it quits. File > "Open the overlay when Hearthstone starts" turns that off; File >
+Open the overlay / Close the overlay does it by hand. If you close it yourself while the game runs,
+it stays closed until the game next starts.
 
 ## Run from source
 Needs Python 3.10 or newer with tkinter (included in the python.org installers for Windows and
 Mac). Nothing else to install.
 
-- Mac: double-click `run_mac.command` (its Terminal window closes once the app
-  starts; any error messages go to `launch.log`), or run `python3 -m autobattle`.
-- Windows: double-click `run_windows.bat`, or run `py -3 -m autobattle` in this folder.
+- Mac: run `python3 -m autobattle` in this folder.
+- Windows: run `py -3 -m autobattle` in this folder.
 - From source the card data is read from this folder's `data/` instead.
 - Build the app yourself: `bash build_mac.sh` (Mac) or `powershell -ExecutionPolicy Bypass -File build_exe.ps1` (Windows).
 
@@ -69,9 +70,8 @@ and warband as the fight began), updated once a second, each card as its
 picture with the name under it. Hover a minion to see its whole card and rules text. Pictures are
 downloaded once from HearthstoneJSON's art site and kept in
 the card-data folder's `card_art/`; the text needs the card file (`cards/cards.json` there).
-Offline it still shows names (and text, if the card file is there). Start it with
-`run_overlay_mac.command` / `run_overlay_windows.bat`, or
-`python3 -m autobattle.gui.overlay` (add a `Power.log` path to pick one).
+Offline it still shows names (and text, if the card file is there). It opens by
+itself with the game (see "Overlay" above).
 Drag it anywhere; the ≡ button (or right-click) chooses a log file and how
 see-through it is. The game must have Power logging on: see "Turning it on"
 in `docs/DATA_FORMATS.md`. Play the game in windowed or borderless mode if

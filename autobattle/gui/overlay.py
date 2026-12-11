@@ -2,7 +2,7 @@
 it shows ONE line, the overall odds of the current / last fight ("Win 62% · Tie 8% · Loss 30%";
 a Duos fight: the team's), as small as the text. Right-click (or Ctrl-click) > "Show details"
 opens the full view, described next; "Hide details" goes back. The choice is not saved
-(no settings home exists in this project).
+(settings.py holds only the app's on / off switches).
 
 The full view shows your warband, the tavern (minions and spell) and the last opponent's
 warband, updated about once a second: each card as its whole card picture,
@@ -10,7 +10,8 @@ shrunk evenly (not cut), with its name under it; hovering one shows the whole ca
 and its rules text. Pictures are fetched in the background (art_loader.py)
 and the text comes from the private card file; without either, names only.
 
-Start it with `python3 -m autobattle.gui.overlay [path/to/Power.log]`.
+The app opens it (`open_overlay`): by itself when Hearthstone starts (gui/app_shell.py,
+hearthstone_watch.py) or from the File menu. It is a window of the one running app.
 Drag it anywhere; right-click (or the ≡ button in the full view) has the menu.
 What is shown comes from `board_now` and `live_odds` (no window); this file only draws it.
 Under the status row, the last few combats' simulated odds, one line each, newest
@@ -67,13 +68,14 @@ class Overlay:
     start: False in tests, which call tick() themselves."""
 
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
-                 saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None):
+                 saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
         odds: a live_odds.OddsBoard whose lines are shown (None: no odds section).
         odds_worker: the OddsWorker the board submits to; closed with the overlay.
         detailed: start in the full view (default: only the odds line).
+        on_close: called once when the overlay has closed (the app uses it to update its menu).
         games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are."""
         self.games_dir, self.recorder = games_dir, None
         self.detailed = detailed
@@ -93,6 +95,7 @@ class Overlay:
         self.problem = ""
         self.alpha = DEFAULT_ALPHA
         self._job = None
+        self.closed, self.on_close = False, on_close
         self._drag = (0, 0)
         self._build()
         if log_path is not None:
@@ -378,7 +381,14 @@ class Overlay:
         self.alpha = alpha
         self.window.attributes("-alpha", alpha)
 
+    @property
+    def is_open(self):
+        return not self.closed and bool(self.window.winfo_exists())
+
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         if self._job is not None:
             self.window.after_cancel(self._job)
             self._job = None
@@ -390,6 +400,8 @@ class Overlay:
         if self.saver is not None:
             self.saver.save()  # a background copy; finished next time if cut short
         self.window.destroy()
+        if self.on_close is not None:
+            self.on_close()
 
 
 def float_window(window, alpha=DEFAULT_ALPHA):
@@ -427,12 +439,12 @@ def _no_activate_on_windows(window):
         pass  # not fatal: the overlay may take focus when clicked
 
 
-def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    app_identity.set_name()  # before Tk exists
-    root = tk.Tk()
-    app_identity.set_icon(root, app_identity.APP_NAME + " — Overlay")
-    float_window(root)
+def open_overlay(parent, log_path=None, on_close=None):
+    """Open the overlay as a window of the running app (`parent`: the main window). Returns the
+    Overlay; its `is_open` says whether it is still there."""
+    window = tk.Toplevel(parent)
+    app_identity.set_icon(window, app_identity.APP_NAME + " — Overlay")
+    float_window(window)
     try:
         cards = load_cards()
     except DataError as err:  # a broken card file: names and pictures still work
@@ -444,12 +456,6 @@ def main(argv=None):
         print(err, file=sys.stderr)
         catalog, status = {}, {}
     worker = OddsWorker(cards, catalog)
-    Overlay(root, Prompts(root), log_path=argv[0] if argv else None, cards=cards, art=ArtLoader(),
-            saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
-            games_dir=GAMES_DIR)
-    root.mainloop()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(),
+                   saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
+                   games_dir=GAMES_DIR, on_close=on_close)

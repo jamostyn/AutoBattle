@@ -246,6 +246,12 @@ for any player-owned card that has rules text, and for any attached card
 whose text acts in combat (`card_file.ACTS_IN_COMBAT`). No file: cards are matched by
 hand, as before.
 
+## App settings: `settings.json` (user data folder, `app-state/`, made by the program)
+One small JSON object of the app's on / off choices, written by `autobattle/settings.py` (whole file
+swapped in at once). Today: `{"auto_open_overlay": true}` (open the overlay when Hearthstone starts;
+default true). A missing, unreadable or wrong-typed file gives the defaults; unknown names are
+ignored. Never committed, never shipped.
+
 ## `data/card_art/` (private, made by the program)
 Card pictures for the overlay, fetched while it runs from HearthstoneJSON's
 art site (`autobattle/card_art.py` `SOURCES`) and kept here so each is

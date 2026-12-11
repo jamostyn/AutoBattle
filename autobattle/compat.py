@@ -1,6 +1,7 @@
-"""What differs between Windows, macOS and Linux for the packaged app and its updater.
+"""What differs between Windows, macOS and Linux for the packaged app, its updater and the
+game-running check.
 
-Only the packaging and update code asks the system questions; the rest of the program stays
+Only the packaging, update and game-watching code asks the system questions; the rest of the program stays
 free of ``sys.platform`` checks. (Window look and the app name/icon are ``gui/app_identity.py``.)
 """
 
@@ -101,11 +102,13 @@ def user_data_folder() -> Path:
     return Path.home() / ".local" / "share" / APP_FOLDER_NAME
 
 
-def open_overlay() -> None:
-    """Open the overlay as its own program (a second copy of the packaged app started with
-    ``--overlay``, or this Python running the overlay module)."""
-    if IS_FROZEN:
-        launch_app(app_location(), "--overlay")
-    else:
-        subprocess.Popen([sys.executable, "-m", "autobattle.gui.overlay"],  # noqa: S603
-                         stdin=subprocess.DEVNULL, **DETACHED)
+def list_programs() -> str | None:
+    """What the system prints for the programs running now (``ps`` on Mac and Linux, ``tasklist``
+    in CSV form on Windows; neither needs a permission), or None when it could not be asked."""
+    command = ["tasklist", "/FO", "CSV", "/NH"] if IS_WIN else ["ps", "-axo", "comm="]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=3,  # noqa: S603
+                              stdin=subprocess.DEVNULL, **NO_CONSOLE)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None

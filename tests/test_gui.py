@@ -9,7 +9,9 @@ from pathlib import Path
 from tkinter import ttk
 
 from autobattle import vocabulary as V
+from autobattle import settings
 from autobattle.gui.app import build_app
+from autobattle.gui.app_shell import AppShell, CLOSE_OVERLAY, OPEN_OVERLAY
 from autobattle.gui.battle_tab import BattleTab
 from autobattle.gui.effect_editor import EffectEditor
 from autobattle.gui.minion_editor import MinionEditor
@@ -1108,3 +1110,70 @@ class BackgroundTests(unittest.TestCase):
         self.assertIsInstance(error, DataError)
         self.assertIn("disk full", str(error))
         self.assertEqual(self.wait(lambda: 5), (5, None))
+
+
+class FakeOverlay:
+    def __init__(self, on_close):
+        self.is_open, self.on_close = True, on_close
+
+    def close(self):
+        self.is_open = False
+        self.on_close()
+
+
+class OverlayInTheAppTests(unittest.TestCase):
+    """The app's own watch over the game, with a fake game and a fake overlay (nothing is shown)."""
+
+    def setUp(self):
+        import tkinter as tk
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = tk.Toplevel(hidden_root())
+        self.top.withdraw()
+        self.addCleanup(lambda: self.top.winfo_exists() and self.top.destroy())
+        self.above = ttk.Frame(self.top)
+        self.above.pack()
+        self.game, self.made = False, []
+        self.preferences = settings.Settings(Path(folder.name) / "settings.json")
+
+    def shell(self):
+        def open_overlay(parent, on_close=None):
+            self.made.append(FakeOverlay(on_close))
+            return self.made[-1]
+        return AppShell(self.top, FakePrompts(), self.above, backend=False, open_overlay=open_overlay,
+                        missing_text=lambda: None, preferences=self.preferences, game_running=lambda: self.game)
+
+    def test_the_overlay_follows_the_game_and_the_menu_follows_the_overlay(self):
+        """Catches: the game starting without the overlay, the overlay left after the game quit,
+        or the menu entry saying Open while the overlay is already there."""
+        shell = self.shell()
+        shell.watch()
+        self.assertEqual(self.made, [])
+        self.game = True
+        shell.watch()
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(shell.file_menu.entrycget(1, "label"), CLOSE_OVERLAY)
+        self.game = False
+        shell.watch()
+        self.assertFalse(self.made[0].is_open)
+        self.assertEqual(shell.file_menu.entrycget(1, "label"), OPEN_OVERLAY)
+        shell.quit()
+
+    def test_the_switch_is_saved_and_a_hand_closed_overlay_stays_closed(self):
+        """Catches: the checkbox not stopping the auto-open or not being saved, and the overlay
+        returning after the user closed it while the game runs."""
+        self.game = True
+        shell = self.shell()
+        shell.watch()
+        shell.overlay_clicked()          # the user closes it
+        shell.watch()
+        self.assertEqual(len(self.made), 1)
+        shell.auto_open.set(False)
+        shell.auto_open_clicked()
+        self.assertFalse(settings.Settings(self.preferences.path).get(settings.AUTO_OPEN_OVERLAY))
+        self.game = False
+        shell.watch()
+        self.game = True
+        shell.watch()
+        self.assertEqual(len(self.made), 1)
+        shell.quit()
