@@ -1,0 +1,74 @@
+name: Release
+
+# Runs only in the public repository, when a version tag (v0.2.0, ...) is pushed. On a Mac with an
+# Apple chip and on Windows: install the pinned tools, run the whole test suite, build the app, run
+# the built app's own --self-test, work out its SHA-256, and attach both to a DRAFT GitHub Release.
+# Any failing step stops that platform. The draft is published by hand once both are green; users'
+# apps only see a release after that. Nothing is signed (that costs money).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the draft release and attach files; nothing else
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false   # one system failing should not hide the other's result
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The tag must match the version inside the program
+        shell: bash
+        run: |
+          version="$(python -c "import autobattle; print(autobattle.__version__)")"
+          test "v$version" = "$TAG" || { echo "Tag $TAG but the program says version $version"; exit 1; }
+      - name: Check Tk works
+        run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
+      - name: Tests (the whole suite)
+        shell: bash
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+      # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
+      - name: Name the failing tests
+        if: failure()
+        shell: bash
+        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
+      - name: Build the Mac app
+        if: runner.os == 'macOS'
+        run: bash build_mac.sh
+      - name: Test the built Mac app
+        if: runner.os == 'macOS'
+        run: |
+          "dist/Autobattler Helper.app/Contents/MacOS/Autobattler Helper" --self-test
+          python -c "import platform; assert platform.machine() == 'arm64', platform.machine()"
+      - name: Build the Windows app
+        if: runner.os == 'Windows'
+        run: powershell -ExecutionPolicy Bypass -File build_exe.ps1 -NoShortcuts
+      - name: Test the built Windows app
+        if: runner.os == 'Windows'
+        run: |
+          $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--self-test", "$PWD\dist\check.txt" -Wait -PassThru
+          Get-Content dist\check.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Attach to the draft release
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then asset="AutobattlerHelper-mac-arm64.zip"; else asset="AutobattlerHelper-windows-x64.exe"; fi
+          cat "dist/$asset.sha256"
+          awk -v v="${TAG#v}" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+          # The other platform's job may have created the draft a moment ago.
+          gh release create "$TAG" --draft --title "Autobattler Helper ${TAG#v}" --notes-file notes.md \
+            || gh release view "$TAG" > /dev/null
+          gh release upload "$TAG" "dist/$asset" "dist/$asset.sha256" --clobber

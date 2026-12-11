@@ -1,0 +1,164 @@
+"""What the packaged app adds around the tabs: a menu bar (File: import card data, open / close the
+overlay, the switch that opens it by itself when Hearthstone starts; Help: check for updates), a note
+when card data is missing, and a bottom bar with the update button. It also owns the overlay: every
+few seconds it asks ``hearthstone_watch.AutoOverlay`` whether the game started or quit. ``main`` in
+app.py builds it once; tests give fakes for every outside action."""
+
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+from .. import card_data_import, hearthstone_watch, paths, settings
+from ..models import DataError
+from ..updates import current
+from . import overlay as overlay_window
+from . import update_button
+from .widgets import PAD
+
+IMPORT_TITLE = "Choose the folder that holds the card data (cards, effects, card_art)"
+OPEN_OVERLAY, CLOSE_OVERLAY = "Open the overlay", "Close the overlay"
+AUTO_LABEL = "Open the overlay when Hearthstone starts"
+RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the new card data."
+
+
+class AppShell:
+    def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
+                 open_overlay=None, missing_text=None, preferences=None, game_running=None):
+        """above: the widget the bars are packed before (the notebook).
+        backend: the updater (None: running from source, no update button).
+        preferences: the saved on / off choices (settings.Settings).
+        game_running: returns True / False / None, is Hearthstone running (hearthstone_watch.game_running).
+        The other arguments replace the real outside actions in tests."""
+        self.root, self.prompts, self.above = root, prompts, above
+        self.backend = current() if backend is None else (backend or None)
+        self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=root, title=IMPORT_TITLE))
+        self.import_data = import_data or card_data_import.import_card_data
+        self.open_overlay = open_overlay or overlay_window.open_overlay
+        self.preferences = preferences or settings.Settings()
+        self.overlay = None   # the open Overlay, or None
+        self.watcher = hearthstone_watch.AutoOverlay(
+            lambda: self.preferences.get(settings.AUTO_OPEN_OVERLAY), game_running or hearthstone_watch.game_running,
+            self.overlay_is_open, self._open_overlay, self.close_overlay)
+        self._job = None
+        root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.missing_text = missing_text or paths.missing_text
+        self.update_button = None
+        self.bottom = ttk.Frame(root)
+        self.bottom.pack(side="bottom", fill="x", before=above)
+        self.notice = ttk.Label(root, foreground="#a33", wraplength=900, justify="left")
+        self.notice.pack(side="top", fill="x", padx=PAD, before=above)
+        self.status = ttk.Label(self.bottom, text="")
+        self.status.pack(side="left", padx=PAD)
+        if self.backend:
+            self.update_button = update_button.UpdateButton(self.bottom, self._restart, self.backend, self._busy)
+            self.update_button.pack(side="right", padx=4, pady=2)
+        self._menus()
+        self.refresh_notice()
+
+    def _menus(self):
+        bar = tk.Menu(self.root)
+        file_menu = tk.Menu(bar, tearoff=False)
+        file_menu.add_command(label="Import card data from a folder...", command=self.import_clicked)
+        file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
+        self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
+        file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
+        self.file_menu = file_menu
+        bar.add_cascade(label="File", menu=file_menu)
+        self.help_menu = tk.Menu(bar, tearoff=False)
+        if self.update_button:
+            self.help_menu.add_command(label=f"{update_button.CHECK}...", command=self.update_button.clicked)
+        bar.add_cascade(label="Help", menu=self.help_menu)
+        self.root.configure(menu=bar)
+
+    def refresh_notice(self):
+        text = self.missing_text()
+        self.notice.configure(text=text or "")
+        if not text:
+            self.notice.pack_forget()
+        else:
+            self.notice.pack(side="top", fill="x", padx=PAD, before=self.above)
+        return text
+
+    def import_clicked(self):
+        folder = self.pick_folder()
+        if not folder:
+            return
+        try:
+            summary = self.import_data(folder)
+        except DataError as problem:
+            self.prompts.error(str(problem))
+            return
+        self.refresh_notice()
+        self.prompts.info(f"{summary.text()}\n\n{RESTART_NOTE}")
+
+    def overlay_is_open(self):
+        return self.overlay is not None and self.overlay.is_open
+
+    def overlay_clicked(self):
+        """The File menu entry: opens the overlay, or closes it when it is open."""
+        if self.overlay_is_open():
+            self.close_overlay()
+        else:
+            self._open_overlay()
+
+    def _open_overlay(self):
+        if self.overlay_is_open():
+            return
+        try:
+            self.overlay = self.open_overlay(self.root, on_close=self._overlay_closed)
+        except (OSError, tk.TclError) as problem:
+            self.overlay = None
+            self.prompts.error(f"The overlay couldn't be opened ({problem}).")
+            return
+        self.file_menu.entryconfigure(OPEN_OVERLAY, label=CLOSE_OVERLAY)
+
+    def close_overlay(self):
+        if self.overlay is not None:
+            self.overlay.close()   # calls _overlay_closed
+
+    def _overlay_closed(self):
+        self.overlay = None
+        try:
+            self.file_menu.entryconfigure(CLOSE_OVERLAY, label=OPEN_OVERLAY)
+        except tk.TclError:   # the menu is already gone: the app is closing
+            pass
+
+    def auto_open_clicked(self):
+        self.preferences.set(settings.AUTO_OPEN_OVERLAY, bool(self.auto_open.get()))
+        self.watch()   # switched on while the game runs: the overlay opens now
+
+    def watch(self):
+        """One look at whether the game started or quit, then the next look in a few seconds."""
+        if self._job is not None:
+            self.root.after_cancel(self._job)
+        self.watcher.check()
+        self._job = self.root.after(hearthstone_watch.CHECK_SECONDS * 1000, self.watch)
+
+    def quit(self):
+        """Close the overlay properly (its last game record and log copy), then the app."""
+        if self._job is not None:
+            self.root.after_cancel(self._job)
+            self._job = None
+        self.close_overlay()
+        self.root.destroy()
+
+    def start(self):
+        """After the window is up: say how the last update went (once), then look quietly for a new one."""
+        note = getattr(self.backend, "take_note", lambda: None)()
+        if note:
+            self.prompts.info(note)
+        if self.update_button:
+            self.update_button.auto_check()
+        self.watch()   # the game may already be running: the overlay opens at once
+
+    def _busy(self, label):
+        if self.update_button:
+            self.help_menu.entryconfigure(0, state="disabled" if label else "normal")
+        self.status.configure(text="Updating... the app will close and open again by itself."
+                              if label == "Updating…" else "")
+
+    def _restart(self):
+        """The new files are in place; a helper starts the app again once this one has quit."""
+        try:
+            self.backend.start_again()
+        finally:
+            self.quit()

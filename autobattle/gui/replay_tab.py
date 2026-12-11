@@ -1,0 +1,297 @@
+"""Game replay tab: pick a game log, then a game and a turn; shows the
+taverns seen, buys, sells, level-ups, the fight and its result. Each log
+can be marked keep / get rid of (undecided until the user marks it)."""
+
+import tkinter as tk
+from pathlib import Path
+from tkinter import ttk
+
+from ..card_file import load_cards
+from ..export_game import export_game
+from ..game_record import GAMES_DIR, convert_log, is_record, read_stories as read_record_stories
+from ..game_story import describe_game, describe_turn, read_stories, turn_summary
+from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, delete_dropped,
+                           load_decisions, session_of, set_decision, still_there)
+from ..models import DataError
+from .battle_view import BattleViewer
+from .widgets import PAD, in_background, button_row, guarded, open_dialog
+
+
+
+def _read_file(path):
+    """Runs in the background thread: touches no widgets."""
+    try:
+        if is_record(path):   # a saved game record (game_record.py)
+            return read_record_stories(path), None
+        with open(path, encoding="utf-8", errors="replace") as log:
+            return read_stories(log), None
+    except OSError as problem:
+        return None, DataError(f"Could not read the game log {path}: {problem}")
+
+
+def _card_names():
+    """Card id -> name from the private card file, for cards the log kept
+    hidden. Empty if there is no card file."""
+    try:
+        return {card_id: info.name for card_id, info in load_cards().items()}
+    except (DataError, OSError):
+        return {}
+
+
+def _cards():
+    """The card file (only for the lobby types in a record). {} if there is none."""
+    try:
+        return load_cards()
+    except (DataError, OSError):
+        return {}
+
+
+SHOW_ALL = "all"
+RECORD_LABEL = "saved game"
+
+
+class ReplayTab(ttk.Frame):
+    """Logs (newest first) -> games -> turns, and the chosen turn as text."""
+
+    def __init__(self, parent, prompts, logs=all_logs, read=_read_file, names=_card_names,
+                 archive=ARCHIVE_DIR, export=export_game, dialog=open_dialog, viewer=BattleViewer,
+                 games=GAMES_DIR, convert=convert_log):
+        super().__init__(parent, padding=PAD)
+        self.prompts = prompts
+        self.archive = archive
+        self.export = export
+        self.dialog = dialog
+        self.viewer = viewer
+        self.games, self.convert = games, convert   # the saved game records' folder; log -> records
+        self.read_path = None   # the file last read: the fight viewer opens it again
+        self.show_choice = tk.StringVar(value=SHOW_ALL)
+        self.find = logs
+        self.read = read
+        self.load_names = names
+        self.names = None      # card id -> name, loaded on first use
+        self.logs = []
+        self.labels = []   # the list's lines, kept here: a combobox hands a lone line back as one string
+        self.stories = []
+        self.log_choice = tk.StringVar()
+        self.status = tk.StringVar(value="Pick a game log and press Read.")
+        self._layout()
+        self.refresh()
+
+    def _layout(self):
+        top = ttk.Frame(self)
+        top.pack(fill="x")
+        ttk.Label(top, text="Game log").pack(side="left")
+        self.log_box = ttk.Combobox(top, textvariable=self.log_choice, state="readonly", width=50)
+        self.log_box.pack(side="left", padx=PAD)
+        button_row(top, [("Read", guarded(self.prompts, self.read_chosen)),
+                         ("Watch this fight", guarded(self.prompts, self.watch_selected)),
+                         ("Other file ...", guarded(self.prompts, self.read_other)),
+                         ("Look again", guarded(self.prompts, self.refresh))]).pack(side="left")
+        marks = ttk.Frame(self)
+        marks.pack(fill="x", pady=(PAD, 0))
+        ttk.Label(marks, text="Show").pack(side="left")
+        show = ttk.Combobox(marks, textvariable=self.show_choice, state="readonly", width=12,
+                            values=[SHOW_ALL, *DECISION_LABELS.values()])
+        show.pack(side="left", padx=PAD)
+        show.bind("<<ComboboxSelected>>", lambda _: guarded(self.prompts, self.refresh)())
+        button_row(marks, [("Keep", guarded(self.prompts, lambda: self.mark(KEEP))),
+                           ("Get rid of", guarded(self.prompts, lambda: self.mark(DROP))),
+                           ("Undecided", guarded(self.prompts, lambda: self.mark(None))),
+                           ("Delete 'get rid of' copies ...", guarded(self.prompts, self.delete_dropped)),
+                           ("Save a test copy", guarded(self.prompts, self.export_chosen)),
+                           ("Save game records", guarded(self.prompts, self.convert_chosen))
+                           ]).pack(side="left")
+        ttk.Label(self, textvariable=self.status, foreground="gray").pack(fill="x", pady=(PAD, 0))
+        body = ttk.Panedwindow(self, orient="horizontal")
+        body.pack(fill="both", expand=True, pady=PAD)
+        left = ttk.Frame(body)
+        self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
+        bar = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=bar.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda _: self.show_selected())
+        right = ttk.Frame(body)
+        self.text = tk.Text(right, wrap="word", width=70, state="disabled")
+        text_bar = ttk.Scrollbar(right, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=text_bar.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        text_bar.pack(side="right", fill="y")
+        body.add(left, weight=1)
+        body.add(right, weight=3)
+
+    def refresh(self):
+        """Look for game logs again (newest first), each with its mark,
+        only those the Show choice asks for."""
+        decisions = load_decisions(self.archive)
+        wanted = self.show_choice.get()
+        marked = [(p, DECISION_LABELS[decisions.get(session_of(p))]) for p in self.find()]
+        if wanted == SHOW_ALL:   # games saved as records, whatever became of their log
+            marked += [(p, RECORD_LABEL) for p in sorted(Path(self.games).glob("*.json"), reverse=True)]
+        self.logs = [p for p, label in marked if wanted in (SHOW_ALL, label)]
+        labels = self.labels = [f"{p.parent.name}/{p.name}  [{label}]" for p, label in marked
+                                if wanted in (SHOW_ALL, label)]
+        self.log_box.configure(values=labels)
+        chosen = self._chosen_session()
+        again = [i for i, p in enumerate(self.logs) if session_of(p) == chosen]
+        self.log_choice.set(labels[again[0]] if again else labels[0] if labels else "")
+        undecided = sum(1 for _, label in marked if label == DECISION_LABELS[None])
+        self.status.set(f"{undecided} of {len(marked)} game log(s) undecided.")
+
+    def _chosen_session(self):
+        """The session of the log picked in the list (its mark may have changed)."""
+        return self.log_choice.get().split("/")[0] if self.log_choice.get() else None
+
+    def mark(self, decision):
+        """Mark the chosen log keep / get rid of / undecided."""
+        session = self._chosen_session()
+        if not session:
+            raise DataError("Pick a game log first.")
+        if "[" + RECORD_LABEL + "]" in self.log_choice.get():
+            raise DataError("A saved game has no keep / get rid of mark; those are for game logs.")
+        set_decision(session, decision, self.archive)
+        self.refresh()
+
+    def delete_dropped(self):
+        """Delete the saved copies of logs marked 'get rid of', after asking."""
+        dropped = sorted(s for s, d in load_decisions(self.archive).items() if d == DROP)
+        if not dropped:
+            raise DataError("No game logs are marked 'get rid of'.")
+        if not self.prompts.confirm(f"Delete the saved copies of {len(dropped)} game log(s) marked "
+                                    "'get rid of'? This cannot be undone. The game's own logs are "
+                                    "left alone."):
+            return
+        gone = delete_dropped(self.archive)
+        self.refresh()
+        self.status.set(f"Deleted {len(gone)} saved copy(ies). " + self.status.get())
+
+    def _chosen_log(self):
+        labels = self.labels
+        if self.log_choice.get() not in labels:
+            raise DataError("No game log found. Use \"Other file ...\" to pick one.")
+        return still_there(self.logs[labels.index(self.log_choice.get())], self.archive)
+
+    def read_chosen(self, background=True):
+        self.read_log(self._chosen_log(), background)
+
+    def export_chosen(self, background=True):
+        """Save an anonymous test copy of the chosen log (export_game); only a log
+        picked from the list, not one opened with "Other file ...". A long log
+        takes seconds, so it runs in the background."""
+        path = self._chosen_log()
+        self.status.set(f"Saving a test copy of {session_of(path)} ...")
+        if not background:
+            self._exported(*self._export_result(path))
+            return
+        in_background(self, lambda: self.export(path),
+                      lambda value, error: self._exported(value, error))
+
+    def convert_chosen(self, background=True):
+        """Save a record of every game in the chosen log (game_record.convert_log): the game stays
+        usable after the game deletes its log. A long log takes seconds, so it runs in the background."""
+        path = self._chosen_log()
+        if is_record(path):
+            raise DataError("That is already a saved game record. Pick a game log.")
+        self.status.set(f"Saving game records from {session_of(path)} ...")
+
+        def work():
+            return self.convert(path, self.games, cards=_cards())
+        if not background:
+            try:
+                self._converted(work(), None)
+            except DataError as problem:
+                self._converted(None, problem)
+            return
+        in_background(self, work, lambda value, error: self._converted(value, error))
+
+    def _converted(self, saved, problem):
+        self.status.set("")
+        if problem is not None:
+            self.prompts.error(str(problem))
+            return
+        kept = sum(1 for s in saved if s.path is None)
+        self.refresh()
+        self.prompts.info(f"{len(saved)} game(s) read; {len(saved) - kept} record(s) saved in:\n{self.games}"
+                          + (f"\n{kept} already held as much and were left as they were." if kept else ""))
+
+    def _export_result(self, path):
+        try:
+            return self.export(path), None
+        except DataError as problem:
+            return None, problem
+
+    def _exported(self, done, problem):
+        self.status.set("")
+        if problem is not None:
+            self.prompts.error(str(problem))
+            return
+        self.prompts.info(f"Saved a test copy with player names replaced:\n{done.path}\n\n"
+                          "Copy this file into the project's inbox folder to have it checked.")
+
+    def watch_selected(self):
+        """Open the battle viewer on the file last read, at the chosen turn's fight
+        (the first-listed fight if no turn is chosen)."""
+        if self.read_path is None:
+            raise DataError("Read a game log first.")
+        first, chosen = None, self.tree.selection()
+        if chosen and "t" in chosen[0]:
+            g, t = map(int, chosen[0][1:].split("t"))
+            turn = self.stories[g].turns[t]
+            if not turn.combat_number:
+                raise DataError("That turn has no fight. Pick a turn with a result.")
+            first = (self.stories[g].number, turn.combat_number)
+        path, prompts, viewer = still_there(self.read_path, self.archive), self.prompts, self.viewer
+        self.dialog(self, "Battle replay", lambda window, close: viewer(window, prompts, path, first))
+
+    def read_other(self):
+        path = self.prompts.open_file("Choose a Power.log")
+        if path:
+            self.read_log(Path(path))
+
+    def read_log(self, path, background=True):
+        """Read one log (in the background: a long log takes seconds)."""
+        self.status.set(f"Reading {path} ...")
+        self.read_path = path
+        if not background:
+            self._done(*self.read(path))
+            return
+        in_background(self, lambda: self.read(path),
+                      lambda value, error: self._done(*(value if error is None else (None, error))))
+
+    def _done(self, stories, problem):
+        if problem is not None:
+            self.status.set("")
+            self.prompts.error(str(problem))
+            return
+        self.stories = stories
+        self.tree.delete(*self.tree.get_children())
+        for g, story in enumerate(stories):
+            game = self.tree.insert("", "end", iid=f"g{g}", text=story.title(), open=g == len(stories) - 1)
+            for t, turn in enumerate(story.turns):
+                self.tree.insert(game, "end", iid=f"g{g}t{t}", text=turn_summary(turn))
+        self.status.set(f"{len(stories)} Battlegrounds game(s) in this log."
+                        if stories else "No Battlegrounds games in this log.")
+        self._show([])
+
+    def show_selected(self):
+        chosen = self.tree.selection()
+        if not chosen:
+            self._show([])
+            return
+        if "t" not in chosen[0]:  # a game: its hero choice and turns
+            self._show(describe_game(self.stories[int(chosen[0][1:])]))
+            return
+        g, t = map(int, chosen[0][1:].split("t"))
+        if self.names is None:
+            self.names = self.load_names()
+        self._show(describe_turn(self.stories[g].turns[t], self.names))
+
+    def _show(self, lines):
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", "\n".join(lines))
+        self.text.configure(state="disabled")
+
+    def shown_text(self):
+        """What the text pane shows (for tests)."""
+        return self.text.get("1.0", "end").rstrip("\n")

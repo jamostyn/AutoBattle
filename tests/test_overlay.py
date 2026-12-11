@@ -1,0 +1,528 @@
+"""The overlay: what is on your warband and in the tavern right now, read from a
+made-up log (game's line format, invented card ids and names), and the overlay
+window drawing it inside the shared hidden window. Card pictures use a fake
+fetcher and hand-made PNGs: no network."""
+
+import json
+import struct
+import tempfile
+import threading
+import time
+import tkinter as tk
+import unittest
+from unittest import mock
+import urllib.error
+import zlib
+from pathlib import Path
+
+from autobattle import card_art
+from autobattle.board_now import BoardNow, Seen, board_now
+from autobattle.card_art import CARD, SOURCES, art_path, cached, fetch_art
+from autobattle.card_file import CardInfo
+from autobattle.game_log import LogReader
+from autobattle.gui.art_loader import MAX_HEIGHT, ArtLoader
+from autobattle.gui.log_saver import LogSaver
+from autobattle.gui.overlay import CELL_HEIGHT, NEW_LOG_TICKS, NO_CARD_FILE, TICK_MS, Overlay
+from autobattle.live import LogFollower
+from autobattle.live_odds import OddsBoard, OddsEntry
+from autobattle.simulate import Stats
+from autobattle.models import DataError
+from tests.helpers import FakePrompts, FreedOn, hidden_root
+from tests.test_import import P, SHADOW, entity
+
+ME, INNKEEPER = 7, 15
+
+
+def named(entity_id, card, name, player):
+    """A PowerTaskList line naming a card: the only place these test cards get a name."""
+    return (f"{SHADOW}    FULL_ENTITY - Updating [entityName={name} id={entity_id} zone=PLAY "
+            f"zonePos=1 cardId={card} player={player}] CardID={card}")
+
+
+def zone(entity_id, value):
+    return f"{P}TAG_CHANGE Entity={entity_id} tag=ZONE value={value} "
+
+
+def view(value):
+    return f"{P}TAG_CHANGE Entity=GameEntity tag=BOARD_VISUAL_STATE value={value} "
+
+
+def recruit_log(game_type="GT_BATTLEGROUNDS"):
+    """You have two minions in play (listed right one first), one in hand and an
+    enchantment; the tavern has two minions, one never named in the log."""
+    return [
+        f"D 00:00:00.0000000 GameState.DebugPrintGame() - GameType={game_type}",
+        f"{P}CREATE_GAME",
+        f"{P}    Player EntityID=2 PlayerID={ME} GameAccountId=[hi=123 lo=4]",
+        f"{P}    Player EntityID=3 PlayerID={INNKEEPER} GameAccountId=[hi=0 lo=0]",
+        view(1),
+        *entity(20, "FAKE_A", CONTROLLER=ME, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=2),
+        *entity(21, "FAKE_B", CONTROLLER=ME, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1),
+        *entity(22, "FAKE_C", CONTROLLER=ME, CARDTYPE="MINION", ZONE="HAND", ZONE_POSITION=1),
+        *entity(23, "FAKE_E", CONTROLLER=ME, CARDTYPE="ENCHANTMENT", ZONE="PLAY", ATTACHED=20),
+        *entity(30, "FAKE_S1", CONTROLLER=INNKEEPER, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1),
+        *entity(31, "FAKE_S2", CONTROLLER=INNKEEPER, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=2),
+        named(20, "FAKE_A", "Made Up Alpha", ME),
+        named(21, "FAKE_B", "Made Up Beta", ME),
+        named(22, "FAKE_C", "Made Up In Hand", ME),
+        named(30, "FAKE_S1", "Made Up Shop One", INNKEEPER),
+        # The tavern's spell; a spell of yours being cast is not the tavern's.
+        *entity(33, "FAKE_SP", CONTROLLER=INNKEEPER, CARDTYPE="BATTLEGROUND_SPELL", ZONE="PLAY", ZONE_POSITION=1),
+        *entity(34, "FAKE_SP2", CONTROLLER=ME, CARDTYPE="BATTLEGROUND_SPELL", ZONE="PLAY", ZONE_POSITION=2),
+    ]
+
+
+def refresh_lines():
+    """The tavern is refreshed: both old minions leave, one new one comes."""
+    return [zone(30, "SETASIDE"), zone(31, "SETASIDE"),
+            *entity(32, "FAKE_S3", CONTROLLER=INNKEEPER, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1),
+            named(32, "FAKE_S3", "Made Up Shop Three", INNKEEPER)]
+
+
+def combat_lines():
+    """Combat: the shop leaves, the opponent's board is made under the same
+    player, and your copy of Beta dies in the fight."""
+    return [view(2), zone(30, "SETASIDE"), zone(31, "SETASIDE"), zone(33, "SETASIDE"),
+            *entity(41, "FAKE_HERO", CONTROLLER=INNKEEPER, CARDTYPE="HERO", ZONE="PLAY"),
+            named(41, "FAKE_HERO", "Made Up Foe", INNKEEPER),
+            *entity(40, "FAKE_O", CONTROLLER=INNKEEPER, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1),
+            f"{P}BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x",  # the fight's first action
+            zone(21, "GRAVEYARD")]
+
+
+def names(seen):
+    return [s.name for s in seen]
+
+
+def read(lines):
+    reader = LogReader()
+    for line in lines:
+        reader.feed(line + "\n")
+    return reader
+
+
+class BoardNowTests(unittest.TestCase):
+    def test_recruit_board_and_tavern_in_order(self):
+        # Catches: sorting by entity id instead of board position, showing
+        # hand minions or enchantments, mixing up whose minions are whose.
+        board = board_now(read(recruit_log()))
+        self.assertTrue(board.in_game)
+        self.assertFalse(board.in_combat)
+        self.assertEqual(names(board.warband), ["Made Up Beta", "Made Up Alpha"])
+        self.assertEqual(board.tavern, [Seen("Made Up Shop One", "FAKE_S1"), Seen("FAKE_S2", "FAKE_S2")])
+
+    def test_names_come_from_powertasklist_lines(self):
+        # Catches: reading names only from GameState lines (a new shop minion
+        # then shows its card id for seconds in a real game).
+        reader = read(recruit_log())
+        self.assertEqual(reader.card_names.get("FAKE_S1"), "Made Up Shop One")
+
+    def test_refresh_replaces_the_tavern(self):
+        # Catches: keeping minions that left the tavern's zone.
+        board = board_now(read(recruit_log() + refresh_lines()))
+        self.assertEqual(names(board.tavern), ["Made Up Shop Three"])
+        self.assertEqual(names(board.warband), ["Made Up Beta", "Made Up Alpha"])
+
+    def test_combat_hides_tavern_and_keeps_the_board_from_before(self):
+        # Catches: listing the opponent's board as the tavern, and showing
+        # the fight's copies dying instead of your real warband.
+        lines = recruit_log()
+        before = board_now(read(lines))
+        board = board_now(read(lines + combat_lines()), before)
+        self.assertTrue(board.in_combat)
+        self.assertEqual(board.tavern, [])
+        self.assertEqual(names(board.warband), ["Made Up Beta", "Made Up Alpha"])
+        # Without the board from before, the fight's copies are all there is.
+        self.assertEqual(names(board_now(read(lines + combat_lines())).warband), ["Made Up Alpha"])
+
+    def test_tavern_spell_and_opponent(self):
+        # Catches: no tavern spell, your own spell shown as the tavern's, the
+        # opponent's board missing, read before the fight's boards were
+        # built, or forgotten once the fight ends.
+        lines = recruit_log()
+        before = board_now(read(lines))
+        self.assertEqual(before.spells, [Seen("FAKE_SP", "FAKE_SP")])
+        self.assertEqual((before.opponent, before.opponent_hero), ([], ""))
+        early = board_now(read(lines + combat_lines()[:2]), before)  # boards not built yet
+        self.assertEqual((early.opponent, early.spells), ([], []))
+        fight = board_now(read(lines + combat_lines()), early)
+        self.assertEqual((names(fight.opponent), fight.opponent_hero), (["FAKE_O"], "Made Up Foe"))
+        after = board_now(read(lines + combat_lines() + [view(1)]), fight)
+        self.assertFalse(after.in_combat)
+        self.assertEqual((names(after.opponent), after.opponent_hero), (["FAKE_O"], "Made Up Foe"))
+        # The next fight shows the next opponent, not the first one.
+        second = [zone(40, "SETASIDE"), zone(41, "SETASIDE"), view(2),  # the first opponent leaves
+                  *entity(51, "FAKE_HERO2", CONTROLLER=INNKEEPER, CARDTYPE="HERO", ZONE="PLAY"),
+                  named(51, "FAKE_HERO2", "Made Up Second", INNKEEPER),
+                  *entity(50, "FAKE_O2", CONTROLLER=INNKEEPER, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1),
+                  f"{P}BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x"]
+        later = board_now(read(lines + combat_lines() + [view(1)] + second), after)
+        self.assertEqual((names(later.opponent), later.opponent_hero), (["FAKE_O2"], "Made Up Second"))
+
+    def test_other_game_modes_show_nothing(self):
+        # Catches: showing a constructed game's board as a warband.
+        self.assertEqual(board_now(read(recruit_log("GT_RANKED"))), BoardNow())
+
+
+class FollowerPieceTests(unittest.TestCase):
+    def test_reading_in_small_pieces_gives_the_same_board(self):
+        # Catches: losing or doubling a line cut between two reads of max_bytes.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "Power.log"
+        path.write_text("\n".join(recruit_log()) + "\n")
+        follower = LogFollower(path)
+        follower.poll(max_bytes=7)
+        self.assertGreater(follower.behind, 0)
+        while follower.behind:
+            follower.poll(max_bytes=7)
+        self.assertEqual(board_now(follower.reader), board_now(read(recruit_log())))
+
+
+class OverlayWindowTests(unittest.TestCase):
+    """Drawn inside the shared hidden window: nothing appears on screen."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.log = self.folder / "old" / "Power.log"
+        self.log.parent.mkdir()
+        self.log.write_text("\n".join(recruit_log()) + "\n")
+        self.logs = [self.log]
+        self.prompts = FakePrompts()
+        self.frame = tk.Frame(hidden_root())
+        self.addCleanup(lambda: self.frame.winfo_exists() and self.frame.destroy())
+
+    def overlay(self, **options):
+        options.setdefault("detailed", True)   # most tests look at the full view
+        return Overlay(self.frame, self.prompts, find=lambda: list(self.logs), start=False, **options)
+
+    def test_shows_names_after_a_tick(self):
+        # Catches: drawing before reading, or the two lists swapped.
+        overlay = self.overlay()
+        self.assertEqual(overlay.tick(), TICK_MS)
+        self.assertEqual(overlay.shown("warband"), ["Made Up Beta", "Made Up Alpha"])
+        self.assertEqual(overlay.shown("tavern"), ["Made Up Shop One", "FAKE_S2"])
+        self.assertEqual(overlay.status.cget("text"), "Recruit")
+
+    def test_odds_lines_show_newest_first_and_hide_when_empty(self):
+        # Catches: odds lines missing, in the wrong order, left behind after switching logs,
+        # or an odds section drawn when there is no odds board.
+        board = OddsBoard({}, {}, lambda *args: None)
+        stats = Stats(runs=10, wins_a=10, damage_a=30)
+        overlay = self.overlay(odds=board, log_path=self.log)   # following a log resets the board, so fill it after
+        board.entries = [OddsEntry(1, 1, "First", stats=stats), OddsEntry(1, 2, "Second", stats=stats)]
+        overlay.tick()
+        shown = overlay.shown_odds()
+        self.assertEqual([line.split(":")[0] for line in shown], ["vs Second", "vs First"])
+        overlay.use_log(self.log, follow_newest=False)
+        overlay.render()
+        self.assertEqual(overlay.shown_odds(), [])
+        self.assertEqual(self.overlay().shown_odds(), [])
+
+    def test_default_view_is_one_odds_line_and_details_toggle(self):
+        # Catches: anything but the odds line shown by default, pictures fetched while compact,
+        # a toggle that leaves the lists empty or the menu label stale.
+        board = OddsBoard({}, {}, lambda *args: None)
+        art = mock.Mock()
+        art.image.return_value = None   # a Mock is no picture; the window would reject it
+        overlay = self.overlay(odds=board, detailed=False, art=art, log_path=self.log)   # fill the board after this
+        board.entries = [OddsEntry(1, 1, "H", stats=Stats(runs=10, wins_a=6, ties=1, wins_b=3))]
+        overlay.tick()
+        self.assertEqual(overlay.compact_line(), "Win 60% · Tie 10% · Loss 30%")
+        self.assertEqual(overlay.shown("warband"), [])
+        art.image.assert_not_called()
+        self.assertFalse(overlay.full.winfo_manager())
+        overlay.toggle_details()
+        self.assertTrue(overlay.full.winfo_manager())
+        self.assertEqual(overlay.shown("warband"), ["Made Up Beta", "Made Up Alpha"])
+        self.assertEqual(overlay.menu.entrycget(0, "label"), "Hide details")
+        overlay.toggle_details()
+        self.assertEqual(overlay.menu.entrycget(0, "label"), "Show details")
+        self.assertEqual(self.overlay(detailed=False).compact_line(), "waiting for fight…")
+
+    def test_saves_log_copies_at_start_on_a_new_session_and_on_close(self):
+        # Catches: the overlay never saving the logs the game will delete,
+        # or not saving the finished session when a new one starts.
+        saves = []
+        saver = LogSaver(lambda: saves.append(len(saves)), threaded=False)
+        overlay = self.overlay(saver=saver)
+        overlay.tick()
+        self.assertEqual(len(saves), 2)  # the first tick, and taking up the newest log
+        newer = self.folder / "new" / "Power.log"
+        newer.parent.mkdir()
+        newer.write_text("")
+        self.logs = [newer, self.log]
+        for _ in range(NEW_LOG_TICKS):
+            overlay.tick()
+        self.assertEqual(len(saves), 3)
+        overlay.close()
+        self.assertEqual(len(saves), 4)
+
+    def test_no_log_says_how_to_choose_one(self):
+        # Catches: a blank window with no hint when the game's log folder is missing.
+        self.logs = []
+        overlay = self.overlay()
+        overlay.tick()
+        self.assertIn("Choose log file", overlay.status.cget("text"))
+        self.assertEqual(overlay.shown("warband"), [])
+
+    def test_switches_to_a_newer_log_only_when_following_the_newest(self):
+        # Catches: staying on last session's log after the game starts a new
+        # one, and dropping a log the user chose by hand.
+        overlay = self.overlay()
+        overlay.tick()
+        newer = self.folder / "new" / "Power.log"
+        newer.parent.mkdir()
+        newer.write_text("")
+        self.logs = [newer, self.log]
+        for _ in range(NEW_LOG_TICKS):
+            overlay.tick()
+        self.assertEqual(overlay.follower.path, newer)
+        self.assertEqual(overlay.shown("warband"), [])
+
+        self.prompts.files.append(str(self.log))
+        overlay.choose_log()
+        for _ in range(NEW_LOG_TICKS + 1):
+            overlay.tick()
+        self.assertEqual(overlay.follower.path, self.log)
+        self.assertEqual(overlay.shown("tavern"), ["Made Up Shop One", "FAKE_S2"])
+
+    def test_close_removes_the_overlay(self):
+        # Catches: a close button that leaves the window (or its timer) behind.
+        overlay = self.overlay()
+        overlay.close()
+        self.assertFalse(self.frame.winfo_exists())
+
+
+
+# ---- card pictures and text -------------------------------------------------
+def png(width, height):
+    """A plain grey PNG made by hand (no network, no picture files in the repo)."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\x80" * width for _ in range(height))  # filter 0, grey pixels
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def card_png():
+    """A made-up whole-card picture, the size of the real ones (256 x 388)."""
+    return png(256, 388)
+
+
+class FakeFetch:
+    """Stands in for the network: records each URL and thread; answers with a
+    picture, or fails like an offline computer."""
+
+    def __init__(self, offline=False, data=None):
+        self.offline = offline
+        self.data = data if data is not None else png(4, 44)
+        self.card = card_png()  # whole-card pictures: the size portraits are cut from
+        self.urls = []
+        self.threads = []
+
+    def __call__(self, url):
+        self.urls.append(url)
+        self.threads.append(threading.current_thread())
+        if self.offline:
+            raise urllib.error.URLError("no network")
+        return self.card if "/bgs/" in url and self.data.startswith(b"\x89PNG") else self.data
+
+
+def fake_cards():
+    return {"FAKE_A": CardInfo("FAKE_A", "Made Up Alpha", "MINION", 1, 1, 1, [], [],
+                               "<b>Made-up:</b> does\na thing.[x]", False)}
+
+
+class FolderCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+
+class CardArtTests(FolderCase):
+    def test_fetches_once_then_uses_the_saved_picture(self):
+        # Catches: downloading the same picture every time it is shown, or
+        # asking the wrong address for a kind.
+        fetch = FakeFetch()
+        path = fetch_art("FAKE_A", CARD, self.folder, fetch)
+        self.assertEqual(path.read_bytes(), fetch.card)
+        self.assertEqual(fetch_art("FAKE_A", CARD, self.folder, fetch), path)
+        self.assertEqual(fetch.urls, [SOURCES[CARD].format(card="FAKE_A")])
+
+    def test_offline_or_not_a_png_leaves_nothing_behind(self):
+        # Catches: saving an error page as a picture, or crashing when offline.
+        for fetch in (FakeFetch(offline=True), FakeFetch(data=b"<html>404</html>")):
+            with self.assertRaises(DataError):
+                fetch_art("FAKE_A", CARD, self.folder, fetch)
+        self.assertEqual(list(self.folder.rglob("*")), [])
+
+    def test_golden_card_uses_its_normal_cards_file(self):
+        # Catches: Jack's missing pictures — the art site has none for golden
+        # ids ("_G": 404). A golden id must use the normal file: no download
+        # of "_G", no second copy.
+        png = b"\x89PNG\r\n\x1a\nnormal"
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return png
+        self.assertIsNone(cached("FAKE_A_G", CARD, self.folder))
+        path = fetch_art("FAKE_A_G", CARD, self.folder, fetch)
+        self.assertEqual(path, art_path("FAKE_A", CARD, self.folder))
+        self.assertEqual(asked, [SOURCES[CARD].format(card="FAKE_A")])
+        self.assertEqual(cached("FAKE_A_G", CARD, self.folder), path)
+        self.assertEqual(fetch_art("FAKE_A_G", CARD, self.folder, fetch), path)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["FAKE_A.png"])
+
+    def test_fetch_all_skips_saved_and_reports_missing(self):
+        # Catches: the bulk tool re-downloading saved pictures, or dying on a
+        # picture the site lacks.
+        from tools.fetch_all_art import fetch_all
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            if "GONE" in url:
+                raise OSError("HTTP Error 404: Not Found")
+            return b"\x89PNG\r\n\x1a\nx"
+        fetch_art("HAVE", CARD, self.folder, fetch)
+        asked.clear()
+        saved, there, missing = fetch_all(["HAVE", "NEW", "GONE"], 2, 0, self.folder, fetch)
+        self.assertEqual((saved, there, sorted(missing)), (1, 1, ["GONE"]))
+        self.assertEqual(len(asked), 2)
+
+    def test_older_golden_ids_use_the_normal_picture(self):
+        # Catches: Jack's missing overlay pictures — golden ids without "_G"
+        # (e.g. TB_BaconUps_093) have no picture on the site, nor a mapping.
+        def card(cid, name, golden):
+            return CardInfo(cid, name, "MINION", 1, 1, 1, [], [], "", golden, battlegrounds=True)
+        cards = {"FAKE_N": card("FAKE_N", "Made Up Cat", False),
+                 "OLD_UPS_1": card("OLD_UPS_1", "Made Up Cat", True),
+                 "FAKE_Nt": card("FAKE_Nt", "Made Up Kitten", False),
+                 "FAKE_N_Gt": card("FAKE_N_Gt", "Made Up Kitten", True)}
+        found = card_art.build_golden_map(cards)
+        self.assertEqual(found, {"OLD_UPS_1": "FAKE_N", "FAKE_N_Gt": "FAKE_Nt"})
+        (self.folder / card_art.GOLDEN_MAP).write_text(json.dumps(found))
+        self.assertEqual(art_path("OLD_UPS_1", CARD, self.folder), art_path("FAKE_N", CARD, self.folder))
+
+    def test_ids_from_the_log_cannot_leave_the_folder(self):
+        # Catches: a card id like "../x" writing outside data/card_art.
+        with self.assertRaises(DataError):
+            art_path("../x", CARD, self.folder)
+
+
+class ArtLoaderTests(FolderCase):
+    def test_picture_is_shrunk_to_fit(self):
+        # Catches: a picture drawn past its largest size, making each row huge.
+        loader = ArtLoader(self.folder, FakeFetch(), threaded=False)
+        image = loader.image("FAKE_A", CARD, hidden_root())
+        self.assertLessEqual(image.height(), MAX_HEIGHT[CARD])
+
+    def test_failed_picture_is_not_asked_for_again(self):
+        # Catches: hitting the network every second for a picture that does not exist.
+        fetch = FakeFetch(offline=True)
+        loader = ArtLoader(self.folder, fetch, threaded=False)
+        for _ in range(3):
+            self.assertIsNone(loader.image("FAKE_A", CARD, hidden_root()))
+        self.assertEqual(len(fetch.urls), 1)
+
+    def test_download_runs_off_the_window_thread(self):
+        # Catches: fetching on the window's thread, which freezes it while it waits.
+        fetch = FakeFetch()
+        loader = ArtLoader(self.folder, fetch)
+        self.addCleanup(loader.stop)
+        self.assertIsNone(loader.image("FAKE_A", CARD, hidden_root()))
+        deadline = time.monotonic() + 5
+        while not loader.collect(hidden_root()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertIsNotNone(loader.image("FAKE_A", CARD, hidden_root()))
+        self.assertNotEqual(fetch.threads, [threading.main_thread()])
+        self.assertEqual(len(fetch.threads), 1)
+
+    def test_pictures_are_freed_on_the_window_thread(self):
+        # Catches: the download thread holding the loader, so the loader and its pictures are
+        # freed on that thread when it stops ("main thread is not in main loop" in Tk). No window.
+        freed = []
+        loader = ArtLoader(self.folder, FakeFetch(offline=True))
+        loader.image("FAKE_A", CARD, None)       # starts the download thread
+        worker = loader._worker
+        loader.images["stand-in"] = FreedOn(freed)
+        loader.stop()
+        del loader
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(freed, [threading.main_thread()])
+
+
+class OverlayCardTests(FolderCase):
+    def setUp(self):
+        super().setUp()
+        self.log = self.folder / "Power.log"
+        self.log.write_text("\n".join(recruit_log()) + "\n")
+        self.frame = tk.Frame(hidden_root())
+        self.addCleanup(lambda: self.frame.winfo_exists() and self.frame.destroy())
+
+    def overlay(self, fetch, cards):
+        art = ArtLoader(self.folder / "art", fetch, threaded=False)
+        overlay = Overlay(self.frame, FakePrompts(), find=lambda: [self.log], start=False, cards=cards, art=art, detailed=True)
+        overlay.tick()
+        return overlay
+
+    def row(self, overlay, which, index):
+        return overlay._rows[which][index]
+
+    def test_cells_get_the_card_picture_and_hover_shows_it_bigger(self):
+        # Catches: no picture in the cells, a cut or stretched picture, or a
+        # second download of the card for the hover.
+        fetch = FakeFetch()
+        overlay = self.overlay(fetch, fake_cards())
+        image = self.row(overlay, "warband", 0).cget("image")
+        self.assertTrue(str(image))
+        # The whole card, shrunk evenly: 256 x 388 at a quarter.
+        size = [int(self.frame.tk.call("image", d, image)) for d in ("width", "height")]
+        self.assertEqual(size, [64, CELL_HEIGHT])
+        self.assertTrue(all("/bgs/" in url for url in fetch.urls))
+        fetched = len(fetch.urls)
+        overlay.show_details(self.row(overlay, "warband", 1).seen)  # Alpha
+        self.assertTrue(str(overlay.details_image.cget("image")))
+        self.assertEqual(overlay.details_text.cget("text"), "Made-up: does a thing.")
+        self.assertEqual(len(fetch.urls), fetched)
+        overlay.hide_details()
+        self.assertFalse(overlay.details.winfo_manager())
+
+    def test_spell_named_from_card_file_and_opponent_heading(self):
+        # Catches: a tavern spell shown by its card id when the log gave no
+        # name, or the opponent's list or hero not drawn.
+        cards = {**fake_cards(), "FAKE_SP": CardInfo("FAKE_SP", "Made Up Spell", "BATTLEGROUND_SPELL",
+                                                     1, 0, 0, [], [], "Does magic.", False)}
+        overlay = self.overlay(FakeFetch(offline=True), cards)
+        self.assertEqual(overlay.shown("spells"), ["Made Up Spell"])
+        self.log.write_text("\n".join(recruit_log() + combat_lines()) + "\n")
+        overlay.use_log(self.log, follow_newest=False)
+        overlay.tick()
+        self.assertEqual(overlay.shown("opponent"), ["FAKE_O"])
+        self.assertEqual(overlay.headings["opponent"].cget("text"), "Opponent: Made Up Foe")
+
+    def test_offline_shows_names_and_text(self):
+        # Catches: an empty or broken overlay when pictures can't be had.
+        overlay = self.overlay(FakeFetch(offline=True), fake_cards())
+        self.assertEqual(overlay.shown("warband"), ["Made Up Beta", "Made Up Alpha"])
+        self.assertFalse(str(self.row(overlay, "warband", 0).cget("image")))
+        overlay.show_details(self.row(overlay, "warband", 1).seen)
+        self.assertEqual(overlay.details_text.cget("text"), "Made Up Alpha\nMade-up: does a thing.")
+
+    def test_without_card_file_says_where_text_comes_from(self):
+        # Catches: a silent blank hover when data/cards/cards.json is missing.
+        overlay = self.overlay(FakeFetch(offline=True), {})
+        overlay.show_details(self.row(overlay, "tavern", 0).seen)
+        self.assertIn(NO_CARD_FILE, overlay.details_text.cget("text"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+

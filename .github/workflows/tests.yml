@@ -1,0 +1,59 @@
+name: Tests
+
+# Runs the test suite on Windows and a Mac for every pull request and every
+# push to main or to dev-tests. (Pushes to other branches are covered by their pull request;
+# testing both would run everything twice.) dev-tests is where the workspace pushes its
+# in-progress files to be tested between releases; users' copies never update from it.
+# Tests only: nothing is built or released. Uses made-up data only.
+# Window tests run here (a real screen session). Tests that drive other Mac apps skip when
+# CI=true (GitHub sets it) and are listed as "Mac only" in the run summary.
+on:
+  push:
+    branches: [main, dev-tests]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false   # one system failing should not hide the other's result
+      matrix:
+        os: [windows-latest, macos-latest]
+        # 3.10 is the oldest Python the README supports; 3.12 is the one the release build uses;
+        # 3.x is the newest release.
+        python-version: ['3.10', '3.12', '3.x']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # The window tests skip themselves when Tk is missing. Here that would
+      # hide a real gap, so fail loudly first instead.
+      - name: Check Tk works
+        run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
+      - name: Tests
+        shell: bash
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+      # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
+      - name: Name the failing tests
+        if: failure()
+        shell: bash
+        # GitHub shows at most 10 annotations per step, so the test names are one each (8 at most) and the
+        # places and error messages are joined into one more.
+        run: |
+          grep -E '^(FAIL|ERROR):|Fatal Python error' tests.log | sort -u | head -8 | sed 's/^/::error title=Failing test::/' || true
+          where=$(grep -E 'File ".*tests|^[A-Za-z_.]*(Error|Exception)(:|$)' tests.log | head -40 | tr -d '\r' | sed 's/^ *//' | paste -sd'|' - | cut -c1-3000)
+          echo "::error title=Where and why::$where"
+      - name: List the tests that only run on a Mac
+        if: always()
+        shell: bash
+        run: |
+          echo "### Mac-only tests skipped on ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "skipped 'Mac only" tests.log | sed 's/ \.\.\. skipped.*//' >> "$GITHUB_STEP_SUMMARY" || true
