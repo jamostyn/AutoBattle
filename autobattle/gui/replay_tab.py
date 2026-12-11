@@ -70,6 +70,7 @@ class ReplayTab(ttk.Frame):
         self.load_names = names
         self.names = None      # card id -> name, loaded on first use
         self.logs = []
+        self.labels = []   # the list's lines, kept here: a combobox hands a lone line back as one string
         self.stories = []
         self.log_choice = tk.StringVar()
         self.status = tk.StringVar(value="Pick a game log and press Read.")
@@ -128,7 +129,8 @@ class ReplayTab(ttk.Frame):
         if wanted == SHOW_ALL:   # games saved as records, whatever became of their log
             marked += [(p, RECORD_LABEL) for p in sorted(Path(self.games).glob("*.json"), reverse=True)]
         self.logs = [p for p, label in marked if wanted in (SHOW_ALL, label)]
-        labels = [f"{p.parent.name}/{p.name}  [{label}]" for p, label in marked if wanted in (SHOW_ALL, label)]
+        labels = self.labels = [f"{p.parent.name}/{p.name}  [{label}]" for p, label in marked
+                                if wanted in (SHOW_ALL, label)]
         self.log_box.configure(values=labels)
         chosen = self._chosen_session()
         again = [i for i, p in enumerate(self.logs) if session_of(p) == chosen]
@@ -164,7 +166,7 @@ class ReplayTab(ttk.Frame):
         self.status.set(f"Deleted {len(gone)} saved copy(ies). " + self.status.get())
 
     def _chosen_log(self):
-        labels = list(self.log_box.cget("values"))
+        labels = self.labels
         if self.log_choice.get() not in labels:
             raise DataError("No game log found. Use \"Other file ...\" to pick one.")
         return still_there(self.logs[labels.index(self.log_choice.get())], self.archive)

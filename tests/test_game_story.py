@@ -162,7 +162,10 @@ class ReplayTabTests(unittest.TestCase):
         prompts = FakePrompts()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        tab = ReplayTab(hidden_root(), prompts, logs=lambda: [Path("Logs/Session/Power.log")],
+        log = Path(folder.name) / "Logs" / "Session" / "Power.log"   # must exist: the tab reads the file it lists
+        log.parent.mkdir(parents=True)
+        log.write_text("")
+        tab = ReplayTab(hidden_root(), prompts, logs=lambda: [log],
                         read=lambda path: (stories, None), names=lambda: {"FAKE_HIDDEN": "Fern"},
                         archive=Path(folder.name))
         self.assertEqual(tab.log_choice.get(), "Session/Power.log  [undecided]")
@@ -190,11 +193,15 @@ class ReplayTabTests(unittest.TestCase):
             if len(asked) > 1:
                 raise DataError("nothing to save")
             return SimpleNamespace(path=Path("exports/copy.log"))
-        tab = ReplayTab(hidden_root(), prompts, logs=lambda: [Path("Logs/A/Power.log"), Path("Logs/B/Power.log")],
-                        read=lambda path: ([], None), archive=Path(folder.name), export=export)
+        logs = [Path(folder.name) / "Logs" / name / "Power.log" for name in "AB"]   # must exist (still_there)
+        for log in logs:
+            log.parent.mkdir(parents=True)
+            log.write_text("")
+        tab = ReplayTab(hidden_root(), prompts, logs=lambda: logs,
+                        read=lambda path: ([], None), archive=Path(folder.name) / "saved", export=export)
         tab.log_choice.set("B/Power.log  [undecided]")
         tab.export_chosen(background=False)
-        self.assertEqual(asked, [Path("Logs/B/Power.log")])
+        self.assertEqual(asked, [logs[1]])
         self.assertIn("exports/copy.log", prompts.infos[0])
         tab.export_chosen(background=False)
         self.assertEqual(prompts.errors, ["nothing to save"])
@@ -220,7 +227,7 @@ class ReplayTabTests(unittest.TestCase):
         self.assertEqual(load_decisions(archive), {"A": KEEP, "B": DROP})
         tab.show_choice.set("undecided")
         tab.refresh()
-        self.assertEqual(list(tab.log_box.cget("values")), ["C/Power.log  [undecided]"])
+        self.assertEqual(list(tab.log_box.tk.splitlist(tab.log_box.cget("values"))), ["C/Power.log  [undecided]"])
         self.assertIn("1 of 3", tab.status.get())
         tab.delete_dropped()  # answered no
         self.assertTrue((archive / "B").is_dir())

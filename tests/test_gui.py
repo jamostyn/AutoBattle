@@ -21,7 +21,7 @@ from autobattle.library import Library
 from autobattle.models import DataError, Slot, Warband, validate_effect
 from autobattle.gui.widgets import guarded
 
-from .helpers import FakePrompts, hidden_root, mk
+from .helpers import FakePrompts, hidden_root, mk, wait_until
 
 
 class WindowCase(unittest.TestCase):
@@ -432,8 +432,10 @@ class AppTests(WindowCase):
                          ["Minions", "Player cards", "Warbands", "Battle", "Game versions", "Game replay", "Tavern"])
         self.seed(warbands=[Warband("Fresh")])
         notebook.event_generate("<<NotebookTabChanged>>")
+        notebook.update()
         battle = notebook.nametowidget(notebook.tabs()[3])
-        self.assertEqual(list(battle.pickers[0]["values"]), ["Fresh"])
+        box = battle.pickers[0]   # a lone value comes back as one string, not a tuple
+        self.assertEqual(list(box.tk.splitlist(box["values"])), ["Fresh"])
 
 
 
@@ -447,8 +449,7 @@ class TavernTabTests(WindowCase):
         tab = TavernTab(self.holder, FakePrompts(), load=lambda: (CARDS, RULES),
                         art=ArtLoader(folder=self.path.parent, fetch=lambda url: None, threaded=False))
         tab.pack(fill="both", expand=True)
-        tab.update()
-        tab._loaded((CARDS, RULES), None)
+        self.assertTrue(wait_until(tab, lambda: tab.cards is not None), "the card list never loaded")
         self.assertGreaterEqual(tab.feed.count, 50)
         tab.seed.set("5")
         tab.restart()
@@ -468,8 +469,7 @@ class TavernTabTests(WindowCase):
         tab = TavernTab(self.holder, FakePrompts(), load=lambda: (CARDS, GOLD_RULES),
                         art=ArtLoader(folder=self.path.parent, fetch=lambda url: None, threaded=False))
         tab.pack(fill="both", expand=True)
-        tab.update()
-        tab._loaded((CARDS, GOLD_RULES), None)
+        self.assertTrue(wait_until(tab, lambda: tab.cards is not None), "the card list never loaded")
         panel = tab.odds_panel
         tab.tier.set("2")
         tab.hidden.set("0")

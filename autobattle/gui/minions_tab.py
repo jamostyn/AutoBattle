@@ -44,8 +44,9 @@ class MinionFilter(ttk.Frame):
         self.refresh_types()
 
     def refresh_types(self):
-        self.kind_box["values"] = [ALL_TYPES] + self.library.types
-        if self.kind.get() not in self.kind_box["values"]:
+        kinds = [ALL_TYPES] + self.library.types
+        self.kind_box["values"] = kinds
+        if self.kind.get() not in kinds:
             self.kind.set(ALL_TYPES)
 
     def matches(self):

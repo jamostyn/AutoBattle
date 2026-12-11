@@ -14,7 +14,7 @@ from autobattle.models import Slot, Warband
 from autobattle.replay_file import read_replay
 from autobattle.replay_fight import (ScratchLibrary, attack_steps, card_lines, frame_at, outcome_lines, play,
                                      setup_fight, simulate)
-from tests.helpers import FakePrompts, hidden_root, mk
+from tests.helpers import FakePrompts, hidden_root, mk, wait_until
 from tests.test_game_story import story_log
 from tests.test_inbox_check import CARDS
 
@@ -164,10 +164,7 @@ class ViewerWindowTests(unittest.TestCase):
         root = hidden_root()
         viewer = BattleViewer(root, FakePrompts(), path, first=(1, 2), load=lambda: (cards, {}),
                               art=ArtLoader(Path(folder.name) / "art", fetch=lambda url: b"", threaded=False))
-        for _ in range(100):
-            root.update()
-            if viewer.recording is not None:
-                break
+        self.assertTrue(wait_until(root, lambda: viewer.recording is not None), "the fight never loaded")
         self.assertEqual(len(viewer.fights), 2)
         self.assertEqual(viewer.fight_box.current(), 1)
         total = frame_at(viewer.recording, 0).total
@@ -179,10 +176,7 @@ class ViewerWindowTests(unittest.TestCase):
         viewer.mode.set("simulate")
         viewer._mode_changed()
         viewer.run_simulation()
-        for _ in range(100):
-            root.update()
-            if "Simulator odds" in viewer.shown_text(viewer.details):
-                break
+        wait_until(root, lambda: "Simulator odds" in viewer.shown_text(viewer.details))
         self.assertIn("not checked against real games", viewer.shown_text(viewer.details))
         viewer.destroy()
         self.assertFalse(viewer.alive)

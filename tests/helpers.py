@@ -116,6 +116,18 @@ def hidden_root():
     return _ROOT
 
 
+def wait_until(widget, done, seconds=20):
+    """Let the window run (its background-work checks fire every 100 ms) until done() is true.
+    Returns done(). A fixed count of update() calls is not enough: on a fast machine they all run
+    before the background work finishes."""
+    import time
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        widget.update()
+        time.sleep(0.01)
+    return done()
+
+
 class TempFolderCase(unittest.TestCase):
     """Gives each test its own empty folder at ``self.tmp`` (inside the project's git-ignored
     .scratch folder, which is made if missing)."""

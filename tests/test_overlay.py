@@ -211,8 +211,8 @@ class OverlayWindowTests(unittest.TestCase):
         # or an odds section drawn when there is no odds board.
         board = OddsBoard({}, {}, lambda *args: None)
         stats = Stats(runs=10, wins_a=10, damage_a=30)
+        overlay = self.overlay(odds=board, log_path=self.log)   # following a log resets the board, so fill it after
         board.entries = [OddsEntry(1, 1, "First", stats=stats), OddsEntry(1, 2, "Second", stats=stats)]
-        overlay = self.overlay(odds=board)
         overlay.tick()
         shown = overlay.shown_odds()
         self.assertEqual([line.split(":")[0] for line in shown], ["vs Second", "vs First"])
@@ -225,9 +225,9 @@ class OverlayWindowTests(unittest.TestCase):
         # Catches: anything but the odds line shown by default, pictures fetched while compact,
         # a toggle that leaves the lists empty or the menu label stale.
         board = OddsBoard({}, {}, lambda *args: None)
-        board.entries = [OddsEntry(1, 1, "H", stats=Stats(runs=10, wins_a=6, ties=1, wins_b=3))]
         art = mock.Mock()
-        overlay = self.overlay(odds=board, detailed=False, art=art)
+        overlay = self.overlay(odds=board, detailed=False, art=art, log_path=self.log)   # fill the board after this
+        board.entries = [OddsEntry(1, 1, "H", stats=Stats(runs=10, wins_a=6, ties=1, wins_b=3))]
         overlay.tick()
         self.assertEqual(overlay.compact_line(), "Win 60% · Tie 10% · Loss 30%")
         self.assertEqual(overlay.shown("warband"), [])

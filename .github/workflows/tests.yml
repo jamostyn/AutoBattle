@@ -45,7 +45,12 @@ jobs:
       - name: Name the failing tests
         if: failure()
         shell: bash
-        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
+        # GitHub shows at most 10 annotations per step, so the test names are one each (8 at most) and the
+        # places and error messages are joined into one more.
+        run: |
+          grep -E '^(FAIL|ERROR):|Fatal Python error' tests.log | sort -u | head -8 | sed 's/^/::error title=Failing test::/' || true
+          where=$(grep -E 'File ".*tests|^[A-Za-z_.]*(Error|Exception)(:|$)' tests.log | head -40 | tr -d '\r' | sed 's/^ *//' | paste -sd'|' - | cut -c1-3000)
+          echo "::error title=Where and why::$where"
       - name: List the tests that only run on a Mac
         if: always()
         shell: bash
