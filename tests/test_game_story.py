@@ -202,7 +202,7 @@ class ReplayTabTests(unittest.TestCase):
         tab.log_choice.set("B/Power.log  [undecided]")
         tab.export_chosen(background=False)
         self.assertEqual(asked, [logs[1]])
-        self.assertIn("exports/copy.log", prompts.infos[0])
+        self.assertIn(str(Path("exports/copy.log")), prompts.infos[0])   # the OS's own separator
         tab.export_chosen(background=False)
         self.assertEqual(prompts.errors, ["nothing to save"])
         tab.destroy()

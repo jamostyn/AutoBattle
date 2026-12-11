@@ -434,10 +434,11 @@ class AppTests(WindowCase):
                          ["Minions", "Player cards", "Warbands", "Battle", "Game versions", "Game replay", "Tavern"])
         self.seed(warbands=[Warband("Fresh")])
         notebook.event_generate("<<NotebookTabChanged>>")
-        notebook.update()
         battle = notebook.nametowidget(notebook.tabs()[3])
         box = battle.pickers[0]   # a lone value comes back as one string, not a tuple
-        self.assertEqual(list(box.tk.splitlist(box["values"])), ["Fresh"])
+        shown = lambda: list(box.tk.splitlist(box["values"]))
+        wait_until(notebook, lambda: shown() == ["Fresh"], seconds=5)   # Tk 9 delivers it a little later
+        self.assertEqual(shown(), ["Fresh"])
 
 
 
@@ -449,7 +450,7 @@ class TavernTabTests(WindowCase):
         from autobattle.gui.tavern_tab import TavernTab, cell_at
         from tests.test_tavern import CARDS, RULES
         tab = TavernTab(self.holder, FakePrompts(), load=lambda: (CARDS, RULES),
-                        art=ArtLoader(folder=self.path.parent, fetch=lambda url: None, threaded=False))
+                        art=ArtLoader(folder=self.path.parent, fetch=lambda url: b"", threaded=False))
         tab.pack(fill="both", expand=True)
         self.assertTrue(wait_until(tab, lambda: tab.cards is not None), "the card list never loaded")
         self.assertGreaterEqual(tab.feed.count, 50)
@@ -469,7 +470,7 @@ class TavernTabTests(WindowCase):
         from autobattle.gui.tavern_tab import TavernTab
         from tests.test_tavern import CARDS, GOLD_RULES
         tab = TavernTab(self.holder, FakePrompts(), load=lambda: (CARDS, GOLD_RULES),
-                        art=ArtLoader(folder=self.path.parent, fetch=lambda url: None, threaded=False))
+                        art=ArtLoader(folder=self.path.parent, fetch=lambda url: b"", threaded=False))
         tab.pack(fill="both", expand=True)
         self.assertTrue(wait_until(tab, lambda: tab.cards is not None), "the card list never loaded")
         panel = tab.odds_panel
@@ -484,7 +485,7 @@ class TavernTabTests(WindowCase):
         panel.search.set("bravo")
         self.assertEqual(list(panel.table.get_children()), ["B1"])
         panel.table.selection_set("B1")
-        panel.update()
+        wait_until(panel, lambda: panel.tier_table.get_children(), seconds=5)   # the selection event can arrive late
         self.assertEqual(len(panel.tier_table.get_children()), 6)
         self.assertEqual(len(panel.turn_table.get_children()), 10)
         self.assertEqual(len(panel.roll_table.get_children()), 5)

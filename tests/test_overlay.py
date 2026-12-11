@@ -226,6 +226,7 @@ class OverlayWindowTests(unittest.TestCase):
         # a toggle that leaves the lists empty or the menu label stale.
         board = OddsBoard({}, {}, lambda *args: None)
         art = mock.Mock()
+        art.image.return_value = None   # a Mock is no picture; the window would reject it
         overlay = self.overlay(odds=board, detailed=False, art=art, log_path=self.log)   # fill the board after this
         board.entries = [OddsEntry(1, 1, "H", stats=Stats(runs=10, wins_a=6, ties=1, wins_b=3))]
         overlay.tick()
