@@ -11,10 +11,10 @@ Personal identifiers are removed: each player name / BattleTag becomes
 account) or 0 (the game's own), which is all the reader uses it for
 (DATA_FORMATS.md, "Exporting a game for testing").
 
-Files go to <data folder>/exports/<date>_<id>.log, next to logs/, one per saved
-game log (the date is the log's last-written day; the id is a short code of its
+Files go to the test-copy folder (export_folder.py: the folder chosen in the app, else the project's
+inbox/ from source, else <data folder>/exports) as <date>_<id>.log, one per saved game log (the date is the log's last-written day; the id is a short code of its
 session name, so exporting the same game again replaces the file).
-Run without the window:  python3 -m autobattle.export_game [session or file] [--list]
+Run without the window:  python3 -m autobattle.export_game [session or file] [--list] [--out FOLDER]
 """
 
 import hashlib
@@ -25,11 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .game_log import BATTLEGROUNDS, BUILD, CREATE_GAME, GAME_TYPE, LINE, PLAYER_NAME
-from .log_archive import ARCHIVE_DIR, all_logs, session_of
+from . import export_folder
+from .log_archive import all_logs, session_of
 from .models import DataError
 
-# The ONE place exports go: next to the saved logs folder, in the user's data folder.
-EXPORT_DIR = ARCHIVE_DIR.parent / "exports"
 LABEL = "Player{}"
 ACCOUNT = re.compile(r"(GameAccountId=\[hi=)(\d+)( lo=)\d+")
 # Where a player's name can stand in an event line (the reader takes any other
@@ -154,11 +153,13 @@ def _leftover(labels, line):
     return None
 
 
-def export_game(log, out_dir=EXPORT_DIR):
-    """Write the anonymous test copy of one game log into out_dir. Returns an
+def export_game(log, out_dir=None):
+    """Write the anonymous test copy of one game log into out_dir (None: the test-copy folder,
+    export_folder.export_folder()). Returns an
     Export. Raises DataError if the log can't be read, has no Battlegrounds
     game, or the copy can't be written."""
-    log, out_dir = Path(log), Path(out_dir)
+    log = Path(log)
+    out_dir = export_folder.export_folder() if out_dir is None else Path(out_dir)
     if log.suffix.lower() == ".json":
         return _copy_record(log, out_dir)
     try:
@@ -224,10 +225,24 @@ def choose_log(choice, logs):
     return matches[0]
 
 
-def main(argv=None, logs=None, out_dir=EXPORT_DIR):
+def _split_out(args):
+    """(args without --out FOLDER, the folder or None)."""
+    if "--out" not in args:
+        return args, None
+    at = args.index("--out")
+    if at + 1 >= len(args):
+        raise DataError("--out needs a folder: --out FOLDER")
+    return args[:at] + args[at + 2:], args[at + 1]
+
+
+def main(argv=None, logs=None, out_dir=None):
+    """out_dir: replaces the setting (tests); --out FOLDER on the command line does too."""
     args = list(sys.argv[1:] if argv is None else argv)
     found = list(all_logs() if logs is None else logs)
     try:
+        args, named = _split_out(args)
+        if named:
+            out_dir = export_folder.check(named)
         if "--list" in args:
             for path in found:
                 print(session_of(path))

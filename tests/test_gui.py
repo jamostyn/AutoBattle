@@ -1232,6 +1232,25 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertNotIn("copied", prompts.infos[1])
         shell.quit()
 
+    def test_choose_test_copy_folder_saves_it_and_says_where(self):
+        """Catches: the menu item missing, not saving the folder, or the pop-up not naming it."""
+        from autobattle import export_folder
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        pointer = root / "pointer.json"
+
+        class Folders:
+            save_choice = staticmethod(lambda f: export_folder.save_choice(f, pointer))
+        prompts = FakePrompts()
+        shell = AppShell(self.top, prompts, self.above, backend=False, missing_text=lambda: None,
+                         preferences=self.preferences, game_running=lambda: False,
+                         pick_test_folder=lambda: str(root), test_folder_choice=Folders)
+        shell.file_menu.invoke(shell.file_menu.index("Choose test-copy folder..."))
+        self.assertEqual(export_folder.saved_folder(pointer), root)
+        self.assertIn(str(root), prompts.infos[0])
+        shell.quit()
+
     def test_skipped_card_effects_show_in_the_status_line_and_a_menu_never_a_pop_up(self):
         """Catches: a bad catalog entry blocking start-up with a pop-up, the status line or Help entry
         missing, or the entry shown when nothing was skipped."""
