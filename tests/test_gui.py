@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from dataclasses import replace
+from unittest import mock
 from pathlib import Path
 from tkinter import ttk
 
@@ -1197,6 +1198,38 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell.watch()
         self.assertFalse(self.made[0].is_open)
         self.assertEqual(shell.file_menu.entrycget(1, "label"), OPEN_OVERLAY)
+        shell.quit()
+
+    def test_choose_data_folder_saves_it_and_offers_the_copy_once(self):
+        """Catches: the menu item not saving the folder, copying without asking, overwriting, or
+        asking again for the same folder."""
+        from autobattle import data_folder
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        old, new, pointer = root / "old", root / "new", root / "pointer.json"
+        (old / "logs" / "S1").mkdir(parents=True)
+        (old / "logs" / "S1" / "Power.log").write_text("a")
+
+        class Data:   # the real data_folder functions, aimed at temp places
+            save_choice = staticmethod(lambda f: data_folder.save_choice(f, pointer))
+            offer_due = staticmethod(lambda o, n: data_folder.offer_due(o, n, pointer))
+            mark_offered = staticmethod(lambda n: data_folder.mark_offered(n, pointer))
+            copy_over = staticmethod(data_folder.copy_over)
+            resolve = staticmethod(lambda: (new, "saved choice"))
+        prompts = FakePrompts(confirms=[True])
+        shell = AppShell(self.top, prompts, self.above, backend=False, missing_text=lambda: None,
+                         preferences=self.preferences, game_running=lambda: False,
+                         pick_data_folder=lambda: str(new), data_folder_choice=Data)
+        with mock.patch("autobattle.gui.app_shell.compat.user_data_folder", return_value=old):
+            shell.data_folder_clicked()
+            shell.data_folder_clicked()   # same folder again: saved again, no second offer
+        self.assertEqual(data_folder.saved_folder(pointer), new)
+        self.assertEqual((new / "logs" / "S1" / "Power.log").read_text(), "a")
+        self.assertTrue((old / "logs" / "S1" / "Power.log").exists())
+        self.assertEqual(prompts.confirms, [])
+        self.assertIn("1 file(s) copied", prompts.infos[0])
+        self.assertNotIn("copied", prompts.infos[1])
         shell.quit()
 
     def test_skipped_card_effects_show_in_the_status_line_and_a_menu_never_a_pop_up(self):

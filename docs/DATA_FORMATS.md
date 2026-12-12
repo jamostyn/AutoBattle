@@ -276,9 +276,11 @@ Card-data import copies the whole folder, `tile/` included.
 ## Saved logs folder (private user data, made by the program)
 Where: ONE setting, `ARCHIVE_DIR` in `autobattle/log_archive.py`; env
 `AUTOBATTLE_LOGS_DIR` overrides it (tests point it at a scratch folder).
-Without the env: `<data folder>/logs/`. The data folder is the one line in
-`data_folder.local.txt` (project root, git-ignored, never shipped); if that
-file is missing: the OS app-data folder `Autobattler Helper`.
+Without the env: `<data folder>/logs/`. The data folder, in order: the one line in
+`data_folder.local.txt` (project root, git-ignored, never shipped; source copy only), else
+the folder saved by File > Choose data folder... (`data_folder.json`, `{"data_folder": path,
+"offered_for": path}`, in the OS user folder `Autobattler Helper`, never inside the data folder),
+else the OS app-data folder. `offered_for` records that the one-time copy offer for that folder was made.
 Copies of the game's logs: `<session folder>/Power.log`, the same name as
 in the game's own Logs folder (`autobattle/log_archive.py`). The game
 deletes its oldest session folders when it starts (seen 2026-12-10), so

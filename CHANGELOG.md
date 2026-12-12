@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.3] - 2026-12-11
+- One data folder for your saved game logs and game records, used the same way by the installed app and
+  by the source copy. New File > Choose data folder...: pick the folder once, and the app uses it from the
+  next start (the overlay's log saving and game records too). If the old default folder holds logs or
+  records the new one lacks, the app offers once to copy them over; nothing is moved, deleted or overwritten.
+- Game replay: Read, and opening the Game replay tab, look for new games again, so a game you just played
+  is in the list without pressing "Look again".
+
+## [0.1.2] - 2026-12-11
+- Summons can go up to 100 per effect (some golden and Undead builds summon more than the board
+  holds; the extra still count for effects that use them). A chain that tries more than 100 is cut
+  and the fight's results say the odds are not exact.
+- No pop-up at start-up for a bad card-data entry: skipped entries show in the status line and in
+  Help > Card data problems.
+- Each release now has one draft on GitHub instead of two.
+
 ## [0.1.1] - 2026-12-11
 - The Minions tab lists every Battlegrounds minion from the card catalog (read-only, with a
   Catalog / Custom column; golden versions behind "Show golden"). Copy makes an editable custom
