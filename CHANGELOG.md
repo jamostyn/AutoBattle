@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3] - 2026-12-11
+- One data folder for your saved game logs and game records, used the same way by the installed app and
+  by the source copy. New File > Choose data folder...: pick the folder once, and the app uses it from the
+  next start (the overlay's log saving and game records too). If the old default folder holds logs or
+  records the new one lacks, the app offers once to copy them over; nothing is moved, deleted or overwritten.
+- Game replay: Read, and opening the Game replay tab, look for new games again, so a game you just played
+  is in the list without pressing "Look again".
+
 ## [0.1.2] - 2026-12-11
 - Summons can go up to 100 per effect (some golden and Undead builds summon more than the board
   holds; the extra still count for effects that use them). A chain that tries more than 100 is cut

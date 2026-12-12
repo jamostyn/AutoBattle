@@ -49,7 +49,12 @@ def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=N
                        (battle, "Battle"), (versions, "Game versions"), (replay, "Game replay"),
                        (tavern, "Tavern")]:
         notebook.add(tab, text=label)
-    notebook.bind("<<NotebookTabChanged>>", lambda _: library_changed())
+
+    def tab_changed(_):
+        library_changed()
+        if notebook.select() == str(replay):
+            replay.refresh()   # a game played since the app started shows up without "Look again"
+    notebook.bind("<<NotebookTabChanged>>", tab_changed)
     return notebook
 
 

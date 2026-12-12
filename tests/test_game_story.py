@@ -235,6 +235,24 @@ class ReplayTabTests(unittest.TestCase):
         self.assertFalse((archive / "B").exists())
         tab.destroy()
 
+    def test_read_looks_again_so_a_new_game_needs_no_look_again_press(self):
+        """Catches: Read using the list built at start-up, so a game played since then is missing."""
+        from autobattle.gui.replay_tab import ReplayTab
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        first, second = (Path(folder.name) / "Logs" / name / "Power.log" for name in ("S1", "S2"))
+        for log in (first, second):
+            log.parent.mkdir(parents=True)
+            log.write_text("")
+        found = [first]
+        tab = ReplayTab(hidden_root(), FakePrompts(), logs=lambda: list(found),
+                        read=lambda path: ([], None), archive=Path(folder.name), games=Path(folder.name) / "g")
+        self.assertEqual(tab.labels, ["S1/Power.log  [undecided]"])
+        found.append(second)        # a game is played after the app started
+        tab.read_chosen(background=False)
+        self.assertEqual(tab.labels, ["S1/Power.log  [undecided]", "S2/Power.log  [undecided]"])
+        tab.destroy()
+
     def test_no_logs(self):
         """Catches: a crash instead of a message when no game log exists."""
         from autobattle.gui.replay_tab import ReplayTab

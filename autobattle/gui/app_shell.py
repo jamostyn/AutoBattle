@@ -7,7 +7,7 @@ app.py builds it once; tests give fakes for every outside action."""
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from .. import card_data_import, hearthstone_watch, paths, settings
+from .. import card_data_import, compat, data_folder, hearthstone_watch, paths, settings
 from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
@@ -18,6 +18,9 @@ IMPORT_TITLE = "Choose the folder that holds the card data (cards, effects, card
 OPEN_OVERLAY, CLOSE_OVERLAY = "Open the overlay", "Close the overlay"
 AUTO_LABEL = "Open the overlay when Hearthstone starts"
 PROBLEMS_LABEL = "Card data problems..."
+DATA_FOLDER_LABEL = "Choose data folder..."
+DATA_FOLDER_TITLE = "Choose the folder for your saved game logs and game records"
+DATA_RESTART_NOTE = "Close and open Autobattler Helper again so it uses the new data folder."
 RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the new card data."
 
 
@@ -48,18 +51,22 @@ def show_problems(parent, problems):
 class AppShell:
     def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
                  open_overlay=None, missing_text=None, preferences=None, game_running=None,
-                 card_problems=(), dialog=None):
+                 card_problems=(), dialog=None, pick_data_folder=None, data_folder_choice=None):
         """above: the widget the bars are packed before (the notebook).
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
         game_running: returns True / False / None, is Hearthstone running (hearthstone_watch.game_running).
         card_problems: sentences about card effects skipped at start-up (shown on request, never as a pop-up).
         dialog: shows them in a window, dialog(parent, problems) (tests pass a fake).
-        The other arguments replace the real outside actions in tests."""
+        pick_data_folder / data_folder_choice: ask for a folder; the module with save_choice / offer_due /
+        copy_over (data_folder). The other arguments replace the real outside actions in tests."""
         self.root, self.prompts, self.above = root, prompts, above
         self.backend = current() if backend is None else (backend or None)
         self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=root, title=IMPORT_TITLE))
         self.import_data = import_data or card_data_import.import_card_data
+        self.pick_data_folder = pick_data_folder or (
+            lambda: filedialog.askdirectory(parent=root, title=DATA_FOLDER_TITLE))
+        self.data = data_folder_choice or data_folder
         self.open_overlay = open_overlay or overlay_window.open_overlay
         self.preferences = preferences or settings.Settings()
         self.card_problems, self.dialog = list(card_problems), dialog or show_problems
@@ -91,6 +98,7 @@ class AppShell:
         file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
         self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
         file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
+        file_menu.add_command(label=DATA_FOLDER_LABEL, command=self.data_folder_clicked)
         self.file_menu = file_menu
         bar.add_cascade(label="File", menu=file_menu)
         self.help_menu = tk.Menu(bar, tearoff=False)
@@ -128,6 +136,31 @@ class AppShell:
             return
         self.refresh_notice()
         self.prompts.info(f"{summary.text()}\n\n{RESTART_NOTE}")
+
+    def data_folder_clicked(self):
+        """Pick the data folder, save it, offer once to copy what the OS default folder holds."""
+        folder = self.pick_data_folder()
+        if not folder:
+            return
+        try:
+            self.data.save_choice(folder)
+            old = compat.user_data_folder()
+            due = self.data.offer_due(old, folder)
+            copied = ""
+            if due:
+                self.data.mark_offered(folder)
+                if self.prompts.confirm(f"The old folder holds {len(due)} saved log / game record file(s) "
+                                        f"that {folder} lacks. Copy them over? The old ones stay where "
+                                        "they are; nothing is overwritten."):
+                    copied = f"{self.data.copy_over(old, folder)} file(s) copied.\n\n"
+        except DataError as problem:
+            self.prompts.error(str(problem))
+            return
+        _, source = self.data.resolve()
+        override = ("" if source in ("saved choice", "OS default") else
+                    f"\n\nNote: the {source} still decides which folder is used, so the choice has no "
+                    "effect while it is set.")
+        self.prompts.info(f"{copied}Data folder saved: {folder}\n\n{DATA_RESTART_NOTE}{override}")
 
     def overlay_is_open(self):
         return self.overlay is not None and self.overlay.is_open

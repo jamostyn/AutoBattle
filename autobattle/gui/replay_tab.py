@@ -172,6 +172,7 @@ class ReplayTab(ttk.Frame):
         return still_there(self.logs[labels.index(self.log_choice.get())], self.archive)
 
     def read_chosen(self, background=True):
+        self.refresh()   # a game played since the last look is in the list; the choice stays
         self.read_log(self._chosen_log(), background)
 
     def export_chosen(self, background=True):
