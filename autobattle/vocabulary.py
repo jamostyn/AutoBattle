@@ -6,7 +6,8 @@ keyword or action starts in this file (see docs/CHANGE_PROTOCOL.md).
 
 # --- Limits -----------------------------------------------------------------
 BOARD_SIZE = 7      # most minions one side can hold; summons past this are lost
-MAX_SUMMON = 2 * BOARD_SIZE  # most one summon effect may ask for (a golden card doubles: "summon ten"); the board caps it in combat
+MAX_SUMMON = 100    # most minions one summon effect may ask for, and most summon attempts in one chain of
+                    # effects in combat (more are cut and flagged); the board caps what is placed
 MIN_TIER = 1        # lowest minion / player tier
 MAX_TIER = 7        # highest minion / player tier
 HAND_SIZE = 10      # most minions a warband's hand can hold

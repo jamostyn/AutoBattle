@@ -5,6 +5,7 @@ result does not depend on a coin flip."""
 
 import random
 import tempfile
+import time
 from dataclasses import replace
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ from autobattle.actions import ACTION_RUNNERS, Moment, pick_targets
 from autobattle.auras import refresh_auras
 from autobattle.combat import Battle, Side, make_fighter
 from autobattle.custom import EXAMPLES_DIR, load_scripts
+from autobattle.simulate import run_many, summary_lines
 from autobattle.models import (DataError, PlayerCard, Slot, Warband, describe_effect, validate_effect,
                                validate_minion, validate_player_card)
 
@@ -2137,6 +2139,48 @@ class OverflowTests(unittest.TestCase):
         self.assertEqual(side.game_bonus.get("Undead"), [4, 0])  # 10 summoned, 6 fit, 4 did not
         self.assertEqual(side.fighters[0].attack, 5)  # "would summon an excess minion" fired once per attempt
 
+
+
+class BigSummonTests(unittest.TestCase):
+    BONUS = {"trigger": V.DEATHRATTLE, "action": V.GAME_BUFF, "group": "Undead", "attack": 1, "health": 0}
+
+    def fight(self, **fields):
+        popper = mk("Pop", 1, 1, types=["Undead"], effects=[
+            fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=fields.pop("count", 100), overflow=self.BONUS, **fields)])
+        return battle([popper], [mk("Foe", 2, 50)], extra=[mk("Bone", 1, 1, types=["Undead"])])
+
+    def test_a_count_of_100_is_accepted_and_101_refused(self):
+        """Catches: the summon limit tied to the board size, or no upper limit at all."""
+        validate_effect(fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=100))
+        with self.assertRaisesRegex(DataError, "Summon count"):
+            validate_effect(fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=101))
+
+    def test_a_chain_past_100_summons_is_cut_flagged_and_reaches_the_results(self):
+        """Catches: a chain over the limit running on (or crashing), not being flagged, or the flag
+        not reaching the odds output the user reads."""
+        over = self.fight(count=60, times=2).run()   # 120 attempts from one effect
+        self.assertTrue(over.capped)
+        self.assertTrue(any("went past 100" in line for line in over.log))
+        self.assertFalse(self.fight(count=50, times=2).run().capped)   # exactly 100: fine
+        stats = run_many(*self._setup(self.fight(count=60, times=2)), runs=3)
+        self.assertEqual(stats.capped, 3)
+        self.assertTrue(any("WARNING" in line for line in summary_lines(stats, "A", "B")))
+        quiet = run_many(*self._setup(self.fight(count=50, times=2)), runs=3)
+        self.assertFalse(any("WARNING" in line for line in summary_lines(quiet, "A", "B")))
+
+    @staticmethod
+    def _setup(fight):
+        return fight.minions, *[Warband(s.label, 1, [Slot(f.name) for f in s.fighters]) for s in fight.sides]
+
+    def test_a_summon_of_100_does_not_slow_a_combat(self):
+        """Catches: the overflow and excess-summon loops (one per extra minion) making a big summon slow.
+        Measured when written: about 4 ms per combat here (0.1 ms with a summon of 1); the limit is 75x that."""
+        start = time.perf_counter()
+        for seed in range(20):
+            fight = self.fight()
+            fight.rng.seed(seed)
+            fight.run()
+        self.assertLess((time.perf_counter() - start) / 20, 0.3)
 
 
 class AuraTests(unittest.TestCase):

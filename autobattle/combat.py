@@ -170,6 +170,7 @@ class Result:
     winner: str | None   # "A", "B", or None for a tie
     damage: int          # damage the winner deals to the loser's hero
     log: list            # play-by-play lines (empty unless asked for)
+    capped: bool = False  # a chain of effects tried more than V.MAX_SUMMON summons: the rest were cut
 
 
 class Battle:
@@ -192,6 +193,9 @@ class Battle:
         self.last_targets = {}  # id(owner) -> minions its last targeted or summoning effect picked
         self.returning = []     # (side, copy, position, only_when_empty): destroyed minions coming back
         self._draining = False
+        self.capped = False         # a summon chain went past V.MAX_SUMMON and was cut
+        self._chain_depth = 0       # how deep inside _run_effect we are
+        self._chain_summons = 0     # summon attempts since the outermost effect began
         self.sides = [self._make_side("A", warband_a), self._make_side("B", warband_b)]
         for side in self.sides:  # a warband's stats are as shown in the game: auras included
             refresh_auras(side, already_counted=True)
@@ -221,6 +225,15 @@ class Battle:
 
     def summon_into(self, side, enemy, position, newcomers):
         """Place summoned minions, then tell their friends. Returns how many fit."""
+        if self._chain_depth:  # inside an effect: all its summons and what they set off share one allowance
+            allowed = max(V.MAX_SUMMON - self._chain_summons, 0)
+            self._chain_summons += min(len(newcomers), allowed)
+        else:
+            allowed = V.MAX_SUMMON
+        if len(newcomers) > allowed:
+            self.capped = True
+            self.note(f"   Summon chain went past {V.MAX_SUMMON}: the rest were cut.")
+            newcomers = newcomers[:allowed]
         placed = side.insert(position, newcomers)
         for new in placed:
             if new.fresh:  # from its card, not a copy: this game's bonuses apply
@@ -410,10 +423,12 @@ class Battle:
     # --- The battle ---------------------------------------------------------
     def run(self):
         try:
-            return self._play()
+            result = self._play()
         except (Stalled, RecursionError):
             self.note("Battle stopped: effects kept setting each other off. Scored as a tie.")
-            return Result(None, 0, self.log)
+            result = Result(None, 0, self.log)
+        result.capped = self.capped
+        return result
 
     def _play(self):
         a, b = self.sides
@@ -727,13 +742,19 @@ class Battle:
         repeats = effect.get("times", 1)
         if effect.get(V.PER_TYPE):
             repeats *= len({kind for f in moment.side.fighters if f.alive for kind in f.template.types})
-        for _ in range(repeats):
-            self.effect_runs += 1
-            if self.effect_runs > V.MAX_EFFECT_RUNS:
-                raise Stalled
-            if self.keep_log:
-                self.note(f"   {moment.side.label}: {moment.owner.name} - {describe_effect(effect)}")
-            moment.position += run_action(self, effect, moment)
+        if not self._chain_depth:
+            self._chain_summons = 0
+        self._chain_depth += 1
+        try:
+            for _ in range(repeats):
+                self.effect_runs += 1
+                if self.effect_runs > V.MAX_EFFECT_RUNS:
+                    raise Stalled
+                if self.keep_log:
+                    self.note(f"   {moment.side.label}: {moment.owner.name} - {describe_effect(effect)}")
+                moment.position += run_action(self, effect, moment)
+        finally:
+            self._chain_depth -= 1
         self._drain()
 
     def _drain(self):

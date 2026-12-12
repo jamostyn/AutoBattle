@@ -4,6 +4,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 
+from . import vocabulary as V
 from .combat import Battle
 
 DEFAULT_RUNS = 1000  # enough that the win % moves by only ~1-2 points between runs
@@ -15,6 +16,7 @@ class Stats:
     wins_a: int = 0
     wins_b: int = 0
     ties: int = 0
+    capped: int = 0    # battles where a chain of effects tried more than V.MAX_SUMMON summons (cut)
     damage_a: int = 0  # total damage A dealt across the battles A won
     damage_b: int = 0
     outcomes: Counter = field(default_factory=Counter)  # (winner "A"/"B"/None, damage) -> battles
@@ -47,6 +49,7 @@ def run_many(minions, warband_a, warband_b, runs=DEFAULT_RUNS, seed=None, script
         result = Battle(minions, warband_a, warband_b, rng=rng, scripts=scripts,
                         player_cards=player_cards).run()
         stats.runs += 1
+        stats.capped += result.capped
         stats.outcomes[(result.winner, result.damage if result.winner else 0)] += 1
         if result.winner == "A":
             stats.wins_a += 1
@@ -67,4 +70,7 @@ def summary_lines(stats, name_a, name_b):
         lines.append(f"  {name} wins: {stats.percent(wins):5.1f}%   "
                      f"average damage when winning: {stats.average_damage(damage, wins):.1f}")
     lines.append(f"  Ties: {stats.percent(stats.ties):5.1f}%")
+    if stats.capped:
+        lines.append(f"  WARNING: in {stats.capped} of {stats.runs} battles effects tried more than "
+                     f"{V.MAX_SUMMON} summons in one chain; the extra were cut, so these odds are not exact.")
     return lines
