@@ -16,6 +16,7 @@ from pathlib import Path
 from .card_effects import add_pool, apply_catalog, build_creations, resolve_copies
 from .game_log import LogReader
 from .importer import auto_match, to_warband
+from .log_stats import patched
 from .models import DataError
 from .simulate import DEFAULT_RUNS, run_many
 
@@ -117,5 +118,7 @@ def odds(combat, library, cards, catalog, runs=DEFAULT_RUNS, seed=None, stop=Non
     the counts so far are returned (Stats.runs says how many)."""
     prepare(combat, library, cards, catalog)
     you, opponent = warbands_for(combat, library, names)
-    return run_many(library.minions, you, opponent, runs, seed=seed, scripts=library.scripts,
+    # The log's base stats for cards the game changed (never written to the library itself).
+    minions, _ = patched(library.minions, library.card_ids, getattr(combat, "base_stats", {}), cards or {})
+    return run_many(minions, you, opponent, runs, seed=seed, scripts=library.scripts,
                     player_cards=library.player_cards, stop=stop)

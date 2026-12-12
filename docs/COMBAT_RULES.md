@@ -9,7 +9,7 @@ fix the rule here and in `autobattle/combat.py` (flow, timing) or
 `autobattle/actions.py` (what effects do) together.
 
 ## Turn order
-- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 100 summoning effects (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
+- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 1,000 summoning effects (100 until R57; Jack raised it) (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
 - "Start of combat" effects run first (sides in random order; on each side the
   player cards first, then minions left to right).
 - The side with more minions attacks first. Equal sizes: coin flip.
@@ -36,6 +36,11 @@ See `autobattle/vocabulary.py` for the list and wording. Details:
 - Divine shield blocks one hit of any size, including poison.
 - Poisonous kills anything it damages, when attacking or when hit.
 - Venomous does the same once, then is gone.
+- Base stats of a card (R57, Jack: "take from the log"): when the game log creates new copies of a card
+  (in the shop or hand, not copies of another minion) at least twice in one game, all with the same attack,
+  health and tier, and these differ from the card file, a fight of that game uses the log's values for every
+  minion made from the card during the fight (reborn, summons, copies made from the card) and for its tier.
+  Minions on the board already come from the log. The difference is listed in Help > Card data problems.
 - Reborn: returns in the same position as a fresh copy of the library minion
   (base stats, not buffed ones) with 1 health and no reborn, plus its
   side's "this game" bonuses (see What effects do).

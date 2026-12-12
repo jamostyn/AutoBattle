@@ -17,6 +17,7 @@ from .card_file import plain_text
 from .game_log import Combat
 from .library import Library
 from .live import prepare, warbands_for
+from .log_stats import patched
 from .simulate import run_many, summary_lines
 
 SPREAD_SHOWN = 6   # damage values listed per side
@@ -42,6 +43,7 @@ class FightSetup:
     scripts: dict = field(default_factory=dict)
     player_cards: dict = field(default_factory=dict)
     card_ids: dict = field(default_factory=dict)   # minion name -> game card id (for pictures and text)
+    notes: list = field(default_factory=list)      # cards whose base stats were taken from the log (log_stats)
 
     def options(self):
         return {"scripts": self.scripts, "player_cards": self.player_cards}
@@ -62,8 +64,9 @@ def setup_fight(combat, cards, catalog, names=None):
     library = ScratchLibrary()
     prepare(combat, library, cards, catalog)
     you, opponent = warbands_for(combat, library, names)
-    return FightSetup(library.minions, you, opponent, library.scripts, library.player_cards,
-                      card_ids_by_name(library, cards))
+    minions, notes = patched(library.minions, library.card_ids, getattr(combat, "base_stats", {}), cards)
+    return FightSetup(minions, you, opponent, library.scripts, library.player_cards,
+                      card_ids_by_name(library, cards), notes)
 
 
 @dataclass
@@ -78,6 +81,7 @@ class DuosSetup:
     # False: the log did not show which board of that team enters first; the odds weigh both orders equally.
     order_known_a: bool = False
     order_known_b: bool = False
+    notes: list = field(default_factory=list)      # as FightSetup.notes
 
     def options(self):
         return {"scripts": self.scripts, "player_cards": self.player_cards}
@@ -93,9 +97,10 @@ def setup_duos(duos, cards, catalog, names=None):
     for pair in pairs:
         prepare(pair, library, cards, catalog)
     first, second = (warbands_for(pair, library, names) for pair in pairs)
-    return DuosSetup(library.minions, (first[0], second[0]), (first[1], second[1]), library.scripts,
+    minions, notes = patched(library.minions, library.card_ids, getattr(duos, "base_stats", {}), cards)
+    return DuosSetup(minions, (first[0], second[0]), (first[1], second[1]), library.scripts,
                      library.player_cards, card_ids_by_name(library, cards),
-                     getattr(duos, "order_known_you", False), getattr(duos, "order_known_opponent", False))
+                     getattr(duos, "order_known_you", False), getattr(duos, "order_known_opponent", False), notes)
 
 
 def play(setup, seed):

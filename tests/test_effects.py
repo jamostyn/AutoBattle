@@ -8,6 +8,7 @@ import tempfile
 import time
 from dataclasses import replace
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from autobattle import vocabulary as V
@@ -2219,9 +2220,12 @@ class BigSummonTests(unittest.TestCase):
         self.assertTrue(fight.capped and fight.last_cut)
         self.assertEqual(len(side.fighters), before)
 
+    @mock.patch.object(V, "MAX_CHAIN_SUMMONS", 50)
     def test_an_endless_chain_is_cut_flagged_and_reaches_the_results(self):
         """Catches: a chain over the limit running on (or crashing), not being flagged, or the flag
-        not reaching the odds output the user reads."""
+        not reaching the odds output the user reads. The limit is lowered here: an endless chain nests
+        each summon inside the last, and Python's own depth limit (about 140 such steps) would stop it
+        first at the real limit of 1000 (the battle then ends as a stalled tie)."""
         echo = mk("Echo", 0, 50, effects=[fx(V.EXCESS_SUMMON, V.SUMMON, minion="Bone", count=1)])
         popper = mk("Pop", 1, 1, keywords=[V.TAUNT], effects=[fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10)])
         endless = battle([popper, echo] + [mk("F", 0, 9)] * 5,

@@ -351,7 +351,8 @@ Fields (version 1; a reader refuses a newer version):
 - `combats`: one per fight: `game`, `number`, `time`, `build`, `teams_unread`, `you` and `opponent` (the logged
   side: `tier`, `hero_card`, `minions` / `hand` ({card_id, attack, health, keywords, tier, values, attached
   [{card, count, values}] = enchantments incl. Dark Gifts, parts, creation}), `player_cards`, hero health /
-  armor / damage, `gems`, `spell_bonus`), `duos` (null, or {`start`: the DuosCombat from the start copies with
+  armor / damage, `gems`, `spell_bonus`), `base_stats` (R57: card id -> [attack, health, tier] as the game
+  created new copies of it so far, only cards seen at least twice with one value; older records lack it = {}), `duos` (null, or {`start`: the DuosCombat from the start copies with
   its four boards in entering order, player numbers and order flags; `stages`: the same fight again for each
   real-fight-start / board-in reading, R35}), `shown_odds` (null, or {"first" / "fight start" / "board in":
   {runs, win, tie, loss, duos}}: the simulator's own percentages as the overlay showed them; only a record made

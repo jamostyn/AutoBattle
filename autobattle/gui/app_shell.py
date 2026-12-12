@@ -29,15 +29,24 @@ RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the n
 
 
 def problems_note(count):
-    """The status line when card effects were skipped at start-up."""
-    return f"{count} card effect{'s' if count != 1 else ''} skipped (Help > {PROBLEMS_LABEL})"
+    """The status line when there are card-data problems (skipped effects, stats the log corrects)."""
+    return f"{count} card data problem{'s' if count != 1 else ''} (Help > {PROBLEMS_LABEL})"
+
+
+def merge_problems(problems, new):
+    """Add the lines of new that problems lacks (in place, in order, once each); returns those added."""
+    added = [line for line in dict.fromkeys(new) if line not in problems]
+    problems.extend(added)
+    return added
 
 
 def show_problems(parent, problems):
     """A scrollable window listing every skipped card effect, one per line."""
     def content(window, close):
         frame = ttk.Frame(window)
-        ttk.Label(frame, text="These card effects did not load; their minions work without the effect.").pack(anchor="w")
+        ttk.Label(frame, text="Card effects that did not load (their minions work without the effect), and cards "
+                              "whose stats in the game log differ from the card file (the log's are used).",
+                  wraplength=700, justify="left").pack(anchor="w")
         box = ttk.Frame(frame)
         box.pack(fill="both", expand=True, pady=PAD)
         text = tk.Text(box, width=100, height=16, wrap="word")
@@ -61,7 +70,8 @@ class AppShell:
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
         game_running: returns True / False / None, is Hearthstone running (hearthstone_watch.game_running).
-        card_problems: sentences about card effects skipped at start-up (shown on request, never as a pop-up).
+        card_problems: sentences about card effects skipped at start-up (shown on request, never as a pop-up);
+            the overlay adds cards whose base stats the game log corrects (add_card_problems).
         dialog: shows them in a window, dialog(parent, problems) (tests pass a fake).
         pick_data_folder / data_folder_choice: ask for a folder; the module with save_choice / offer_due /
         copy_over (data_folder). The other arguments replace the real outside actions in tests."""
@@ -115,10 +125,22 @@ class AppShell:
         self.help_menu = tk.Menu(bar, tearoff=False)
         if self.update_button:
             self.help_menu.add_command(label=f"{update_button.CHECK}...", command=self.update_button.clicked)
-        if self.card_problems:
-            self.help_menu.add_command(label=PROBLEMS_LABEL, command=self.problems_clicked)
+        self._problems_entry = False
+        self._add_problems_entry()
         bar.add_cascade(label="Help", menu=self.help_menu)
         self.root.configure(menu=bar)
+
+    def _add_problems_entry(self):
+        """The Help entry, once there is something to list (never twice)."""
+        if self.card_problems and not self._problems_entry:
+            self.help_menu.add_command(label=PROBLEMS_LABEL, command=self.problems_clicked)
+            self._problems_entry = True
+
+    def add_card_problems(self, lines):
+        """New card-data lines found while the app runs (the overlay calls this on the window thread)."""
+        if merge_problems(self.card_problems, lines):
+            self._add_problems_entry()
+            self._show_status("")
 
     def problems_clicked(self):
         self.dialog(self.root, self.card_problems)
@@ -224,7 +246,8 @@ class AppShell:
         if self.overlay_is_open():
             return
         try:
-            self.overlay = self.open_overlay(self.root, on_close=self._overlay_closed)
+            self.overlay = self.open_overlay(self.root, on_close=self._overlay_closed,
+                                             on_problems=self.add_card_problems)
         except (OSError, tk.TclError) as problem:
             self.overlay = None
             self.prompts.error(f"The overlay couldn't be opened ({problem}).")

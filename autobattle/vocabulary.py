@@ -7,7 +7,7 @@ keyword or action starts in this file (see docs/CHANGE_PROTOCOL.md).
 # --- Limits -----------------------------------------------------------------
 BOARD_SIZE = 7      # most minions one side can hold; summons past this are lost
 MAX_SUMMON = 100    # most minions one summon effect may ask for; the board caps what is placed
-MAX_CHAIN_SUMMONS = 100  # most summoning effects (each one call that places minions, however many) in one
+MAX_CHAIN_SUMMONS = 1000  # most summoning effects (each one call that places minions, however many) in one
                          # chain: an effect plus everything it sets off in combat; more are cut and flagged
 MIN_TIER = 1        # lowest minion / player tier
 MAX_TIER = 7        # highest minion / player tier

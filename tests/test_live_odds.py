@@ -214,3 +214,19 @@ class WorkerTests(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardDataNoteTests(unittest.TestCase):
+    def test_log_stat_lines_reach_the_app_once(self):
+        """Catches: a card-data line (stats the log corrects) handed to the app again each combat, lost,
+        or the app's problems list taking a line twice. No window: the overlay only forwards these."""
+        from autobattle.gui.app_shell import merge_problems, problems_note
+        board = OddsBoard({}, {}, lambda *a: None)
+        board.entries = [OddsEntry(1, 1, notes=["Card A: using the log"]),
+                         OddsEntry(1, 2, notes=["Card A: using the log", "Card B: using the log"])]
+        self.assertEqual(board.new_notes(), ["Card A: using the log", "Card B: using the log"])
+        self.assertEqual(board.new_notes(), [])
+        problems = ["Effect catalog, card X: bad."]
+        self.assertEqual(merge_problems(problems, ["Card A: using the log"] * 2), ["Card A: using the log"])
+        self.assertEqual(merge_problems(problems, ["Card A: using the log"]), [])
+        self.assertEqual(problems_note(len(problems)), "2 card data problems (Help > Card data problems...)")

@@ -44,6 +44,7 @@ class OddsEntry:
                                                    # stats are DuosStats, and no "real:" part is shown (see format_line)
     refined: str = ""                              # when the stats come from the real fight entities rather than the
                                                    # start copies: "fight start" / "board in" (DuosCombat.stage), shown
+    notes: list = field(default_factory=list)      # cards whose base stats came from the log (FightSetup.notes)
 
 
 def side_cards(side):
@@ -96,6 +97,7 @@ def simulate_entry(entry, combat, cards, catalog, names=None, stages=STAGES, see
         # the replay viewer's way of building boards
         setup, fight = (setup_duos(combat, cards, catalog, names), simulate_duos) if entry.duos \
             else (setup_fight(combat, cards, catalog, names), simulate)
+        entry.notes = list(setup.notes)   # replaced whole: the window thread reads it
         total = DuosStats() if entry.duos else Stats()
         for step, runs in enumerate(stages):
             _add(total, fight(setup, runs, seed=None if seed is None else seed + step, stop=stop))
@@ -172,6 +174,7 @@ class OddsBoard:
         self._held = None   # the newest combat read while the log was still being caught up
         self._looked = 0    # how many of the reader's refined fights were handled
         self.history = {}   # (game, combat number) -> {stage: the estimate shown}, for the game record (game_record.py)
+        self._noted = set()  # card-data lines already handed out by new_notes (kept across logs: said once)
 
     def reset(self):
         """A different log is followed: forget everything."""
@@ -236,6 +239,13 @@ class OddsBoard:
                 entry = waiting.get((story.number, turn.combat_number))
                 if entry is not None and turn.result:
                     entry.result, entry.damage = turn.result, turn.damage
+
+    def new_notes(self):
+        """Card-data lines (log_stats) from the entries that were not handed out before, once each."""
+        fresh = [n for e in self.entries for n in e.notes if n not in self._noted]
+        fresh = list(dict.fromkeys(fresh))
+        self._noted.update(fresh)
+        return fresh
 
     def lines(self):
         """Lines to show, newest first."""
