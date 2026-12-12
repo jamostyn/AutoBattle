@@ -4,9 +4,10 @@ can be marked keep / get rid of (undecided until the user marks it)."""
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from ..card_file import load_cards
+from .. import export_folder
 from ..export_game import export_game
 from ..game_record import GAMES_DIR, convert_log, is_record, read_stories as read_record_stories
 from ..game_story import describe_game, describe_turn, read_stories, turn_summary
@@ -48,6 +49,7 @@ def _cards():
 
 SHOW_ALL = "all"
 RECORD_LABEL = "saved game"
+EXPORT_TITLE = "Choose the folder for test copies"
 
 
 class ReplayTab(ttk.Frame):
@@ -55,13 +57,15 @@ class ReplayTab(ttk.Frame):
 
     def __init__(self, parent, prompts, logs=all_logs, read=_read_file, names=_card_names,
                  archive=ARCHIVE_DIR, export=export_game, dialog=open_dialog, viewer=BattleViewer,
-                 games=GAMES_DIR, convert=convert_log):
+                 games=GAMES_DIR, convert=convert_log, pick_folder=None, folders=export_folder):
         super().__init__(parent, padding=PAD)
         self.prompts = prompts
         self.archive = archive
         self.export = export
         self.dialog = dialog
         self.viewer = viewer
+        self.folders = folders   # the test-copy folder setting (export_folder)
+        self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=self, title=EXPORT_TITLE))
         self.games, self.convert = games, convert   # the saved game records' folder; log -> records
         self.read_path = None   # the file last read: the fight viewer opens it again
         self.show_choice = tk.StringVar(value=SHOW_ALL)
@@ -180,12 +184,29 @@ class ReplayTab(ttk.Frame):
         picked from the list, not one opened with "Other file ...". A long log
         takes seconds, so it runs in the background."""
         path = self._chosen_log()
+        self._offer_folder()
         self.status.set(f"Saving a test copy of {session_of(path)} ...")
         if not background:
             self._exported(*self._export_result(path))
             return
         in_background(self, lambda: self.export(path),
                       lambda value, error: self._exported(value, error))
+
+    def _offer_folder(self):
+        """The installed app cannot know where the project's inbox is: the first time, offer to pick the
+        test-copy folder (nothing pre-filled). Declining keeps <data folder>/exports; asked only once."""
+        if not self.folders.offer_due():
+            return
+        self.folders.mark_offered()
+        if self.prompts.confirm("Test copies go to the exports folder inside your data folder. "
+                                "Choose another folder for them now? (File > Choose test-copy folder... "
+                                "does this any time.)"):
+            folder = self.pick_folder()
+            if folder:
+                try:
+                    self.folders.save_choice(folder)
+                except DataError as problem:
+                    self.prompts.error(str(problem))
 
     def convert_chosen(self, background=True):
         """Save a record of every game in the chosen log (game_record.convert_log): the game stays
@@ -226,8 +247,8 @@ class ReplayTab(ttk.Frame):
         if problem is not None:
             self.prompts.error(str(problem))
             return
-        self.prompts.info(f"Saved a test copy with player names replaced:\n{done.path}\n\n"
-                          "Copy this file into the project's inbox folder to have it checked.")
+        self.prompts.info(f"Saved a test copy with player names replaced, in the folder:\n{done.path.parent}\n\n"
+                          f"File: {done.path.name}")
 
     def watch_selected(self):
         """Open the battle viewer on the file last read, at the chosen turn's fight

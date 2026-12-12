@@ -293,7 +293,7 @@ undecided; nothing is marked automatically. A "drop" session is not
 copied again; its copy is deleted only by "Delete 'get rid of' copies"
 (after a yes), and the game's own file is never touched.
 
-## Exporting a game for testing (`<data folder>/exports/`)
+## Exporting a game for testing (the test-copy folder)
 One file per saved game log: `<date>_<id>.log` (the log's last-written day; id = first 6
 hex of the sha1 of its session folder name, so exporting again replaces it). Same line
 format as the game's `Power.log`, so `game_log`, `game_story`, `importer` and the replay
@@ -305,8 +305,13 @@ part before `#`, which event lines use) by `Player<N>`; `GameAccountId=[hi=X lo=
 `hi=1 lo=0` when X is not 0, else `hi=0 lo=0` (the reader only asks whether it is 0). Not
 done: card names, hero names, timestamps and ids of the game stay. The copy is refused if a
 name shorter than 4 letters still stands as a whole word after replacing.
-Jack copies chosen files into the project's git-ignored `inbox/` (real data: never
-committed, never in tests or releases) for `tools/inbox_check.py`.
+Where it goes (`autobattle/export_folder.py`): the folder chosen with File > "Choose test-copy folder..."
+(key `test_copy_folder` in `data_folder.json`, the OS user folder, next to the data folder choice); else, from
+source, the project's own git-ignored `inbox/` (real data: never committed, never in tests or releases;
+`tools/inbox_check.py` reads it); else, in the installed app, `<data folder>/exports/` (it cannot know where the
+project is; the first "Save a test copy" offers once to pick a folder, `test_copy_offered`). A chosen folder must
+exist and be writable (a missing or unwritable one is reported, never re-made); a default one is made on first use.
+`python3 -m autobattle.export_game --out FOLDER` uses FOLDER instead (same checks).
 
 ## Game record (`<data folder>/games/`, private user data, made by the program)
 Where: ONE setting, `GAMES_DIR` in `autobattle/log_archive.py` (`<data folder>/games/`, next to `logs/` and

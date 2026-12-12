@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4] - 2026-12-11
+- Test copies ("Save a test copy", `--out FOLDER` on the command line) go to a folder you choose with
+  File > Choose test-copy folder.... Until you choose, the installed app uses the exports folder in your
+  data folder, and the first "Save a test copy" offers to pick one. The confirmation names the folder.
+- File > Reset test-copy folder to default and Reset data folder to default undo those choices (each
+  only while set; nothing is moved or deleted; the data folder reset applies after a restart).
+
 ## [0.1.3] - 2026-12-11
 - One data folder for your saved game logs and game records, used the same way by the installed app and
   by the source copy. New File > Choose data folder...: pick the folder once, and the app uses it from the
@@ -23,12 +30,6 @@
 - Golden minion pictures show straight after importing card data, without restarting.
 - The Tavern tab says plainly when the shop rules are missing instead of failing quietly.
 - Fixes for window objects being freed from background work (could crash on closing windows).
-
-## [Unreleased]
-- The Minions tab lists every Battlegrounds minion from the card data (read-only; "Show golden" shows the
-  golden ones) next to your own minions. Copy makes an editable version, and catalog minions can be used
-  in warbands and battles.
-- Older golden minions found their pictures only after a restart when card data was imported while the app ran; fixed.
 
 ## [0.1.0] - 2026-12-11
 - First packaged release: a standalone app for Macs with an Apple chip and for Windows. Install it

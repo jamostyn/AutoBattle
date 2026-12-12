@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from autobattle import export_folder
 from autobattle.models import DataError
 from autobattle.game_story import Minion, Seen, Turn, describe_game, describe_turn, read_stories
 from tests.helpers import FakePrompts, hidden_root
@@ -202,9 +203,38 @@ class ReplayTabTests(unittest.TestCase):
         tab.log_choice.set("B/Power.log  [undecided]")
         tab.export_chosen(background=False)
         self.assertEqual(asked, [logs[1]])
-        self.assertIn(str(Path("exports/copy.log")), prompts.infos[0])   # the OS's own separator
+        self.assertIn(str(Path("exports")), prompts.infos[0])   # names the folder (the OS's own separator)
+        self.assertIn("copy.log", prompts.infos[0])
         tab.export_chosen(background=False)
         self.assertEqual(prompts.errors, ["nothing to save"])
+        tab.destroy()
+
+    def test_first_test_copy_in_the_installed_app_offers_a_folder_once(self):
+        """Catches: the offer missing, repeated, or the picked folder not saved."""
+        from autobattle.gui.replay_tab import ReplayTab
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        pointer = root / "pointer.json"
+        picked = root / "picked"
+        picked.mkdir()
+
+        class Folders:   # the real functions, aimed at temp places, as the installed app
+            offer_due = staticmethod(lambda: export_folder.offer_due(pointer, frozen=True))
+            mark_offered = staticmethod(lambda: export_folder.mark_offered(pointer))
+            save_choice = staticmethod(lambda f: export_folder.save_choice(f, pointer))
+        log = root / "Logs" / "A" / "Power.log"
+        log.parent.mkdir(parents=True)
+        log.write_text("")
+        prompts = FakePrompts(confirms=[True])
+        tab = ReplayTab(hidden_root(), prompts, logs=lambda: [log], read=lambda path: ([], None),
+                        archive=root / "saved", export=lambda path: __import__("types").SimpleNamespace(path=picked / "x.log"),
+                        pick_folder=lambda: str(picked), folders=Folders)
+        tab.log_choice.set("A/Power.log  [undecided]")
+        tab.export_chosen(background=False)
+        tab.export_chosen(background=False)
+        self.assertEqual(export_folder.saved_folder(pointer), picked)
+        self.assertEqual(prompts.confirms, [])   # one offer only
         tab.destroy()
 
     def test_mark_logs_and_show_only_undecided(self):

@@ -7,7 +7,7 @@ app.py builds it once; tests give fakes for every outside action."""
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from .. import card_data_import, compat, data_folder, hearthstone_watch, paths, settings
+from .. import card_data_import, compat, data_folder, export_folder, hearthstone_watch, paths, settings
 from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
@@ -20,6 +20,10 @@ AUTO_LABEL = "Open the overlay when Hearthstone starts"
 PROBLEMS_LABEL = "Card data problems..."
 DATA_FOLDER_LABEL = "Choose data folder..."
 DATA_FOLDER_TITLE = "Choose the folder for your saved game logs and game records"
+TEST_COPY_LABEL = "Choose test-copy folder..."
+TEST_COPY_RESET = "Reset test-copy folder to default"
+DATA_RESET = "Reset data folder to default"
+TEST_COPY_TITLE = "Choose the folder where test copies of games are saved"
 DATA_RESTART_NOTE = "Close and open Autobattler Helper again so it uses the new data folder."
 RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the new card data."
 
@@ -51,7 +55,8 @@ def show_problems(parent, problems):
 class AppShell:
     def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
                  open_overlay=None, missing_text=None, preferences=None, game_running=None,
-                 card_problems=(), dialog=None, pick_data_folder=None, data_folder_choice=None):
+                 card_problems=(), dialog=None, pick_data_folder=None, data_folder_choice=None,
+                 pick_test_folder=None, test_folder_choice=None):
         """above: the widget the bars are packed before (the notebook).
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
@@ -67,6 +72,9 @@ class AppShell:
         self.pick_data_folder = pick_data_folder or (
             lambda: filedialog.askdirectory(parent=root, title=DATA_FOLDER_TITLE))
         self.data = data_folder_choice or data_folder
+        self.pick_test_folder = pick_test_folder or (
+            lambda: filedialog.askdirectory(parent=root, title=TEST_COPY_TITLE))
+        self.test_folders = test_folder_choice or export_folder
         self.open_overlay = open_overlay or overlay_window.open_overlay
         self.preferences = preferences or settings.Settings()
         self.card_problems, self.dialog = list(card_problems), dialog or show_problems
@@ -93,12 +101,15 @@ class AppShell:
 
     def _menus(self):
         bar = tk.Menu(self.root)
-        file_menu = tk.Menu(bar, tearoff=False)
+        file_menu = tk.Menu(bar, tearoff=False, postcommand=self.refresh_resets)
         file_menu.add_command(label="Import card data from a folder...", command=self.import_clicked)
         file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
         self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
         file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
         file_menu.add_command(label=DATA_FOLDER_LABEL, command=self.data_folder_clicked)
+        file_menu.add_command(label=DATA_RESET, command=self.data_reset_clicked)
+        file_menu.add_command(label=TEST_COPY_LABEL, command=self.test_folder_clicked)
+        file_menu.add_command(label=TEST_COPY_RESET, command=self.test_reset_clicked)
         self.file_menu = file_menu
         bar.add_cascade(label="File", menu=file_menu)
         self.help_menu = tk.Menu(bar, tearoff=False)
@@ -161,6 +172,43 @@ class AppShell:
                     f"\n\nNote: the {source} still decides which folder is used, so the choice has no "
                     "effect while it is set.")
         self.prompts.info(f"{copied}Data folder saved: {folder}\n\n{DATA_RESTART_NOTE}{override}")
+
+    def test_folder_clicked(self):
+        """Pick the folder "Save a test copy" writes to; takes effect at once."""
+        folder = self.pick_test_folder()
+        if not folder:
+            return
+        try:
+            self.test_folders.save_choice(folder)
+        except DataError as problem:
+            self.prompts.error(str(problem))
+            return
+        self.prompts.info(f"Test copies will be saved in:\n{folder}")
+
+    def refresh_resets(self):
+        """Each reset entry is usable only while its folder is set (runs each time the menu opens)."""
+        for label, saved in ((DATA_RESET, self.data.saved_folder()), (TEST_COPY_RESET, self.test_folders.saved_folder())):
+            self.file_menu.entryconfigure(label, state="normal" if saved else "disabled")
+
+    def test_reset_clicked(self):
+        """Back to the default test-copy folder; the data folder choice is untouched."""
+        try:
+            self.test_folders.clear_choice()
+            folder, _ = self.test_folders.resolve()
+        except DataError as problem:
+            self.prompts.error(str(problem))
+            return
+        self.prompts.info(f"Test copies will be saved in the default folder:\n{folder}")
+
+    def data_reset_clicked(self):
+        """Back to the default data folder (the OS app-data folder, unless the env or the local file names one);
+        files are never moved or deleted; the test-copy choice is untouched."""
+        try:
+            self.data.clear_choice()
+        except DataError as problem:
+            self.prompts.error(str(problem))
+            return
+        self.prompts.info(f"Data folder choice reset to the default. Nothing was moved or deleted.\n\n{DATA_RESTART_NOTE}")
 
     def overlay_is_open(self):
         return self.overlay is not None and self.overlay.is_open
