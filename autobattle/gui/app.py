@@ -79,12 +79,9 @@ def main(path=DEFAULT_PATH):
         problems = add_from_card_data(library)  # the card catalog's minions, in memory (never saved)
     except DataError as problem:  # the Minions list then shows only the user's own minions
         problems = [str(problem)]
-    if problems:
-        shown = "\n".join(problems[:5]) + (f"\n... and {len(problems) - 5} more" if len(problems) > 5 else "")
-        messagebox.showwarning("Problem with the card data", shown, parent=root)
     LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
     notebook = build_app(root, library, prompts)
-    shell = AppShell(root, prompts, notebook)
+    shell = AppShell(root, prompts, notebook, card_problems=problems)
     root.after(500, shell.start)
     root.mainloop()
     return 0

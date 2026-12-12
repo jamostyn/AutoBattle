@@ -233,7 +233,7 @@ def _stats(label, low=0):
     return check
 
 
-def _count(effect, high=V.BOARD_SIZE, label="Summon count"):
+def _count(effect, high=V.MAX_SUMMON, label="Summon count"):
     _check_int(label, effect["count"], 1, high)
 
 

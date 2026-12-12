@@ -12,21 +12,49 @@ from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
 from . import update_button
-from .widgets import PAD
+from .widgets import PAD, open_dialog
 
 IMPORT_TITLE = "Choose the folder that holds the card data (cards, effects, card_art)"
 OPEN_OVERLAY, CLOSE_OVERLAY = "Open the overlay", "Close the overlay"
 AUTO_LABEL = "Open the overlay when Hearthstone starts"
+PROBLEMS_LABEL = "Card data problems..."
 RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the new card data."
+
+
+def problems_note(count):
+    """The status line when card effects were skipped at start-up."""
+    return f"{count} card effect{'s' if count != 1 else ''} skipped (Help > {PROBLEMS_LABEL})"
+
+
+def show_problems(parent, problems):
+    """A scrollable window listing every skipped card effect, one per line."""
+    def content(window, close):
+        frame = ttk.Frame(window)
+        ttk.Label(frame, text="These card effects did not load; their minions work without the effect.").pack(anchor="w")
+        box = ttk.Frame(frame)
+        box.pack(fill="both", expand=True, pady=PAD)
+        text = tk.Text(box, width=100, height=16, wrap="word")
+        bar = ttk.Scrollbar(box, command=text.yview)
+        text.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        text.pack(side="left", fill="both", expand=True)
+        text.insert("1.0", "\n".join(problems))
+        text.configure(state="disabled")
+        ttk.Button(frame, text="Close", command=close).pack(anchor="e")
+        return frame
+    return open_dialog(parent, "Card data problems", content)
 
 
 class AppShell:
     def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
-                 open_overlay=None, missing_text=None, preferences=None, game_running=None):
+                 open_overlay=None, missing_text=None, preferences=None, game_running=None,
+                 card_problems=(), dialog=None):
         """above: the widget the bars are packed before (the notebook).
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
         game_running: returns True / False / None, is Hearthstone running (hearthstone_watch.game_running).
+        card_problems: sentences about card effects skipped at start-up (shown on request, never as a pop-up).
+        dialog: shows them in a window, dialog(parent, problems) (tests pass a fake).
         The other arguments replace the real outside actions in tests."""
         self.root, self.prompts, self.above = root, prompts, above
         self.backend = current() if backend is None else (backend or None)
@@ -34,6 +62,7 @@ class AppShell:
         self.import_data = import_data or card_data_import.import_card_data
         self.open_overlay = open_overlay or overlay_window.open_overlay
         self.preferences = preferences or settings.Settings()
+        self.card_problems, self.dialog = list(card_problems), dialog or show_problems
         self.overlay = None   # the open Overlay, or None
         self.watcher = hearthstone_watch.AutoOverlay(
             lambda: self.preferences.get(settings.AUTO_OPEN_OVERLAY), game_running or hearthstone_watch.game_running,
@@ -53,6 +82,7 @@ class AppShell:
             self.update_button.pack(side="right", padx=4, pady=2)
         self._menus()
         self.refresh_notice()
+        self._show_status("")
 
     def _menus(self):
         bar = tk.Menu(self.root)
@@ -66,8 +96,17 @@ class AppShell:
         self.help_menu = tk.Menu(bar, tearoff=False)
         if self.update_button:
             self.help_menu.add_command(label=f"{update_button.CHECK}...", command=self.update_button.clicked)
+        if self.card_problems:
+            self.help_menu.add_command(label=PROBLEMS_LABEL, command=self.problems_clicked)
         bar.add_cascade(label="Help", menu=self.help_menu)
         self.root.configure(menu=bar)
+
+    def problems_clicked(self):
+        self.dialog(self.root, self.card_problems)
+
+    def _show_status(self, busy_text):
+        """The bottom-left line: the update message while updating, else the card-problems note."""
+        self.status.configure(text=busy_text or (problems_note(len(self.card_problems)) if self.card_problems else ""))
 
     def refresh_notice(self):
         text = self.missing_text()
@@ -153,8 +192,8 @@ class AppShell:
     def _busy(self, label):
         if self.update_button:
             self.help_menu.entryconfigure(0, state="disabled" if label else "normal")
-        self.status.configure(text="Updating... the app will close and open again by itself."
-                              if label == "Updating…" else "")
+        self._show_status("Updating... the app will close and open again by itself."
+                          if label == "Updating…" else "")
 
     def _restart(self):
         """The new files are in place; a helper starts the app again once this one has quit."""

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2] - 2026-12-11
+- Summons can go up to 100 per effect (some golden and Undead builds summon more than the board
+  holds; the extra still count for effects that use them). A chain that tries more than 100 is cut
+  and the fight's results say the odds are not exact.
+- No pop-up at start-up for a bad card-data entry: skipped entries show in the status line and in
+  Help > Card data problems.
+- Each release now has one draft on GitHub instead of two.
+
 ## [0.1.1] - 2026-12-11
 - The Minions tab lists every Battlegrounds minion from the card catalog (read-only, with a
   Catalog / Custom column; golden versions behind "Show golden"). Copy makes an editable custom
