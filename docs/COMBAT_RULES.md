@@ -9,7 +9,7 @@ fix the rule here and in `autobattle/combat.py` (flow, timing) or
 `autobattle/actions.py` (what effects do) together.
 
 ## Turn order
-- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits; each extra still counts as a summon attempt ("each that doesn't fit" and "would summon an excess minion" effects fire once per extra). Safety cap: one effect and everything it sets off may make at most 100 summon attempts; the rest are cut, the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it).
+- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 100 summoning effects (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
 - "Start of combat" effects run first (sides in random order; on each side the
   player cards first, then minions left to right).
 - The side with more minions attacks first. Equal sizes: coin flip.
@@ -96,7 +96,7 @@ deathrattle.
 | After a friendly minion is summoned | Right after it is placed (reborn counts) | the new minion |
 | After a friendly minion loses divine shield | After the hit or effect finishes; includes this minion's own shield | the minion that lost it |
 | After a friendly divine shield blocks damage | Right after the one above. Amount: the hit it blocked, after resilient halving (log: the gain matched the blocked hit 4 of 4) | the minion that lost it |
-| Whenever you would summon a minion with no room | Once per minion that did not fit, after the ones that fit are placed | none |
+| Whenever you would summon a minion with no room | Once per summoning effect that had extras (or once per extra with `each_excess`), after the ones that fit are placed and heard of | the first extra minion (each one with `each_excess`) |
 | Once you have space (each combat) | Once per combat, the first time deaths have settled with fewer than 7 minions on its side (right after start of combat if there is room already). Player cards first, then minions left to right. A summon of several that fills the board owes the rest: it runs again at the next space for those only (log: 1 of 1) | none |
 
 Per combat: any effect may have a limit ("at most N times each combat";
@@ -175,6 +175,12 @@ count only one minion type; for avenge, other deaths do not count toward X.
   biggest count among living minions and player cards applies. Player cards (a spell's enchantment) may also own
   "your deathrattles trigger extra times". "The rightmost other friendly minion with a battlecry" only knows
   battlecries that have an effect in the catalog (a battlecry that does nothing in a fight is not one here).
+- "Set off a neighbour's deathrattle" (R57; targets `random_adjacent_deathrattle_friend` and
+  `adjacent_deathrattle_friends` with `trigger_deathrattles`): a dying minion's neighbours are the two that
+  stood next to it. Only neighbours with a deathrattle count, never a copy of the owner's own card. The random
+  one is picked once per death; the extra runs ("deathrattles trigger extra times") set off that same one, and
+  each set-off deathrattle runs its own extra times too (log, one real game: 7 deaths, 2-3 runs each, every
+  run the same neighbour; left and right both picked across deaths; 3 runs x 3 = 9 set-offs of one neighbour).
 - A summon may need hand cards ("discard your N right-most cards to summon"): with fewer than N cards in the
   hand nothing happens, else the right-most N leave the hand first. The hand here holds minions only.
 - Buff filters (`with_keyword`, `tier_parity` "odd" / "even"): the buff reaches only friendly minions that have the

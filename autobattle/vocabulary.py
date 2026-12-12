@@ -6,8 +6,9 @@ keyword or action starts in this file (see docs/CHANGE_PROTOCOL.md).
 
 # --- Limits -----------------------------------------------------------------
 BOARD_SIZE = 7      # most minions one side can hold; summons past this are lost
-MAX_SUMMON = 100    # most minions one summon effect may ask for, and most summon attempts in one chain of
-                    # effects in combat (more are cut and flagged); the board caps what is placed
+MAX_SUMMON = 100    # most minions one summon effect may ask for; the board caps what is placed
+MAX_CHAIN_SUMMONS = 100  # most summoning effects (each one call that places minions, however many) in one
+                         # chain: an effect plus everything it sets off in combat; more are cut and flagged
 MIN_TIER = 1        # lowest minion / player tier
 MAX_TIER = 7        # highest minion / player tier
 HAND_SIZE = 10      # most minions a warband's hand can hold
@@ -132,7 +133,7 @@ TRIGGERS = {
     REACHES_ATTACK: "Once this reaches an Attack (set it in 'At least')",
     GAINS_STATS: "Whenever this gains stats",
     SHIELD_BLOCKS: "After a friendly divine shield blocks damage",
-    EXCESS_SUMMON: "Whenever you would summon a minion with no room",
+    EXCESS_SUMMON: "Whenever you would summon a minion with no room (once per summoning effect)",
     SUMMONED: "When this is summoned (during combat)",
     GAME_SO_FAR: "Before combat: this game's bonus so far (minions there already have it)",
     ALWAYS: "While this is on the board (always on)",
@@ -143,7 +144,7 @@ TRIGGERS = {
 EVENT_TYPE_TRIGGERS = (FRIEND_DIES, AVENGE, FRIEND_SUMMONED, FRIEND_LOSES_SHIELD, FRIEND_ATTACKS,
                        FRIEND_KILLS, SHIELD_BLOCKS, FRIEND_ATTACKED, FRIEND_GAINS_KEYWORD,
                        FRIEND_GAINS_ATTACK, FRIEND_DEATHRATTLE, FRIEND_DEALS_DAMAGE, FRIEND_AFTER_ATTACK,
-                       FRIEND_BATTLECRY, FRIEND_GEM_PLAYED)
+                       FRIEND_BATTLECRY, FRIEND_GEM_PLAYED, EXCESS_SUMMON)
 # An effect on these may also require the event minion to have an effect with
 # a given trigger: effect "event_trigger" ("whenever a friendly Rally minion attacks").
 EVENT_TRIGGER = "event_trigger"
@@ -239,6 +240,10 @@ PER_TYPE = "per_type"            # repeat once per minion type among your living
 EXTRA_HITS = "extra_hits"  # give divine shield: one that already has it takes this many more hits
 DISCARD_HAND = "discard_hand"  # summon: only if the hand has this many cards; the right-most ones are discarded
 OVERFLOW = "overflow"  # summon: one whole effect, run once for each newcomer that does not fit
+# excess_summon trigger only: fire once for each minion that does not fit, instead of once per
+# summoning effect that has any (the game's "would summon an excess minion" fires once per effect:
+# log, 39 two-minion summons with no room set such cards off 39-40 times, not 78).
+EACH_EXCESS = "each_excess"
 KEEP_KEYWORDS = "keep_keywords"  # summon: newcomers get this minion's bonus keywords
 # summon / attack_now: each minion makes one extra attack right away (out of
 # turn: the attack order is unchanged). Log: a hero power's left minion first.
@@ -325,6 +330,11 @@ ONE_OF_EACH_TYPE = "one_of_each_type"
 LEFTMOST_DEATHRATTLE_FRIEND = "leftmost_deathrattle_friend"    # never the owner
 RIGHTMOST_DEATHRATTLE_FRIEND = "rightmost_deathrattle_friend"
 RIGHTMOST_BATTLECRY_FRIEND = "rightmost_battlecry_friend"
+# Next to the owner, with a deathrattle, never a copy of the owner's own card (golden or not).
+# The random one is picked once per run of the effect's trigger: repeat runs ("deathrattles
+# trigger an extra time") reuse it (log: 7 of 7 deaths, every repeat set off the same neighbour).
+RANDOM_ADJACENT_DEATHRATTLE_FRIEND = "random_adjacent_deathrattle_friend"
+ADJACENT_DEATHRATTLE_FRIENDS = "adjacent_deathrattle_friends"
 # The minion a player card wakes (an avenge summon whose stats come from the
 # card's counters, like the hidden rule's): a buff raises those stored stats,
 # and buffs that minion too if it is on the board ("give the woken minion +2/+1").
@@ -360,6 +370,9 @@ FRIEND_TARGETS = {
     LEFTMOST_DEATHRATTLE_FRIEND: "the leftmost other friendly minion with a deathrattle",
     RIGHTMOST_DEATHRATTLE_FRIEND: "the rightmost other friendly minion with a deathrattle",
     RIGHTMOST_BATTLECRY_FRIEND: "the rightmost other friendly minion with a battlecry",
+    RANDOM_ADJACENT_DEATHRATTLE_FRIEND: "a random minion next to this one with a deathrattle (not a copy of this card; "
+                                        "repeats keep the same one)",
+    ADJACENT_DEATHRATTLE_FRIENDS: "the minions next to this one with a deathrattle (not copies of this card)",
 }
 DAMAGE_TARGETS = {
     ALL_ENEMIES: "all enemy minions",
@@ -443,7 +456,7 @@ TAVERN_SPELL = "tavern_spell"
 # (so an option is never accepted and then silently ignored), and any
 # required field that is missing. Fields any effect may have:
 COMMON_FIELDS = {"trigger", "action", "times", "limit", PER_TYPE, "avenge", AVENGE_COUNTER,
-                 "event_type", EVENT_TRIGGER, "at_least"}
+                 "event_type", EVENT_TRIGGER, "at_least", EACH_EXCESS}
 # action: (required fields, optional fields). "counters" and "plus_stat" are
 # allowed where COUNTER_FIELDS lists the action. "type" limits it to one minion type.
 ACTION_FIELDS = {
@@ -482,7 +495,7 @@ ACTION_FIELDS = {
     GROW_COUNTER: ({"counter", "amount"}, set()),
 }
 # On/off fields: true or left out.
-SWITCHES = {PER_TYPE, KEEP_KEYWORDS, EXCEPT_SUMMONED, RETURN_COPY, RETURN_AFTER_LAST, ONLY_ONE, POOL_ONLY,
+SWITCHES = {PER_TYPE, EACH_EXCESS, KEEP_KEYWORDS, EXCEPT_SUMMONED, RETURN_COPY, RETURN_AFTER_LAST, ONLY_ONE, POOL_ONLY,
             WITH_DEATHRATTLE, OWN_TIER, ATTACKS_NOW, TAVERN_SPELL, PLAIN, ALSO_GET}
 # Actions that may be limited to one minion type ("give your Beasts +1/+1").
 TYPE_FILTER_ACTIONS = {action for action, (_, optional) in ACTION_FIELDS.items() if "type" in optional}
@@ -515,7 +528,8 @@ PLAYER_TRIGGERS = (START_OF_COMBAT, FRIEND_DIES, AVENGE, FRIEND_SUMMONED, FRIEND
 # Triggers only a player card can use.
 PLAYER_ONLY_TRIGGERS = (GAME_SO_FAR,)
 # Targets that only make sense for a minion ("this minion", "next to this").
-MINION_ONLY_TARGETS = (SELF, ADJACENT_FRIENDS, FRIEND_TO_LEFT, FRIEND_TO_RIGHT)
+MINION_ONLY_TARGETS = (SELF, ADJACENT_FRIENDS, FRIEND_TO_LEFT, FRIEND_TO_RIGHT,
+                       RANDOM_ADJACENT_DEATHRATTLE_FRIEND, ADJACENT_DEATHRATTLE_FRIENDS)
 
 
 def display(key):

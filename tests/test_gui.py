@@ -736,6 +736,18 @@ class PerCombatWindowTests(WindowCase):
         editor.show_details()
         self.assertNotIn("at_least", editor.get_effect())
 
+    def test_form_saves_for_each_minion_with_no_room(self):
+        """Catches: the 'for each minion with no room' box not reaching the stored effect, or sticking on other triggers."""
+        editor = EffectEditor(self.holder, self.library, FakePrompts(), own_name="Me")
+        editor.trigger.set(V.TRIGGERS[V.EXCESS_SUMMON])
+        editor.show_details()
+        self.assertNotIn(V.EACH_EXCESS, editor.get_effect())
+        editor.each_excess.set(True)
+        self.assertIs(editor.get_effect()[V.EACH_EXCESS], True)
+        editor.trigger.set(V.TRIGGERS[V.FRIEND_DIES])
+        editor.show_details()
+        self.assertNotIn(V.EACH_EXCESS, editor.get_effect())
+
     def test_form_saves_buff_filters_aura_tier_and_hand_discard(self):
         """Catches: the keyword / odd-even tier / highest tier / discard choices not reaching the stored effect,
         or sticking when left on 'any'."""

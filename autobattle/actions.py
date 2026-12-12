@@ -4,7 +4,7 @@ Every function here gets the running Battle and a Moment (whose effect it
 is and what set it off). The battle flow itself lives in combat.py.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from . import vocabulary as V
 from .custom import EffectContext
@@ -25,6 +25,7 @@ class Moment:
     values: list | None = None   # counters of the card the effect comes from (None: the owner's)
     amount: int = 0              # a number the event carries (V.EVENT_AMOUNT)
     gain: tuple = (0, 0)         # (attack, health) the owner just gained (V.GAIN_STATS)
+    kept: dict = field(default_factory=dict)  # id(effect) -> a pick that repeat runs of this moment reuse
 
 
 def number(effect, field, moment):
@@ -82,6 +83,21 @@ def _beside(moment):
 
 def _neighbours(moment):
     return [f for f in _beside(moment) if f is not None]
+
+
+def _deathrattle_neighbours(moment, friends):
+    """Living neighbours with a deathrattle that are not copies of the owner's own card."""
+    own = _base_name(moment.owner.name)
+    return [f for f in _neighbours(moment) if f in friends and has_deathrattle(f) and _base_name(f.name) != own]
+
+
+def _kept_pick(battle, effect, moment, pool):
+    """One random minion of pool, picked once per moment: repeat runs of the same trigger
+    (extra deathrattles) reuse it while it is still on the board."""
+    kept = moment.kept.get(id(effect))
+    if kept is None:
+        kept = moment.kept[id(effect)] = [battle.choose(pool)] if pool else []
+    return [f for f in kept if f in moment.side.fighters and f.alive]
 
 
 def _event_neighbours(moment):
@@ -186,6 +202,9 @@ def pick_targets(battle, effect, moment):
         V.LEFTMOST_DEATHRATTLE_FRIEND: lambda: [f for f in others if has_deathrattle(f)][:1],
         V.RIGHTMOST_DEATHRATTLE_FRIEND: lambda: [f for f in others if has_deathrattle(f)][-1:],
         V.RIGHTMOST_BATTLECRY_FRIEND: lambda: [f for f in others if has_battlecry(f)][-1:],
+        V.RANDOM_ADJACENT_DEATHRATTLE_FRIEND: lambda: _kept_pick(battle, effect, moment,
+                                                                 _deathrattle_neighbours(moment, friends)),
+        V.ADJACENT_DEATHRATTLE_FRIENDS: lambda: _deathrattle_neighbours(moment, friends),
         V.EVENT_AND_NEIGHBOURS: lambda: (_living([event]) if event is not None else []) + _event_neighbours(moment),
         V.ALL_ENEMIES: lambda: foes,
         V.RANDOM_ENEMY: lambda: one(foes),
@@ -224,7 +243,7 @@ def summon(battle, effect, moment):
             newcomer.keywords |= passed
     placed = battle.summon_into(moment.side, moment.enemy, moment.position, newcomers)
     battle.last_targets[id(moment.owner)] = newcomers[:placed]  # "give them ..." next
-    for _ in newcomers[placed:]:  # "any that don't fit ..."
+    for _ in [] if battle.last_cut else newcomers[placed:]:  # "any that don't fit ..." (not when cut)
         if V.OVERFLOW in effect:
             battle._run_effect(effect[V.OVERFLOW], moment)
     if effect.get(V.ATTACKS_NOW):

@@ -16,7 +16,7 @@ class Stats:
     wins_a: int = 0
     wins_b: int = 0
     ties: int = 0
-    capped: int = 0    # battles where a chain of effects tried more than V.MAX_SUMMON summons (cut)
+    capped: int = 0    # battles where a chain of effects had more than V.MAX_CHAIN_SUMMONS summoning effects (cut)
     damage_a: int = 0  # total damage A dealt across the battles A won
     damage_b: int = 0
     outcomes: Counter = field(default_factory=Counter)  # (winner "A"/"B"/None, damage) -> battles
@@ -71,6 +71,6 @@ def summary_lines(stats, name_a, name_b):
                      f"average damage when winning: {stats.average_damage(damage, wins):.1f}")
     lines.append(f"  Ties: {stats.percent(stats.ties):5.1f}%")
     if stats.capped:
-        lines.append(f"  WARNING: in {stats.capped} of {stats.runs} battles effects tried more than "
-                     f"{V.MAX_SUMMON} summons in one chain; the extra were cut, so these odds are not exact.")
+        lines.append(f"  WARNING: in {stats.capped} of {stats.runs} battles a chain of effects had more than "
+                     f"{V.MAX_CHAIN_SUMMONS} summoning effects; the extra were cut, so these odds are not exact.")
     return lines

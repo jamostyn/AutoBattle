@@ -170,7 +170,7 @@ class Result:
     winner: str | None   # "A", "B", or None for a tie
     damage: int          # damage the winner deals to the loser's hero
     log: list            # play-by-play lines (empty unless asked for)
-    capped: bool = False  # a chain of effects tried more than V.MAX_SUMMON summons: the rest were cut
+    capped: bool = False  # a chain of effects had more than V.MAX_CHAIN_SUMMONS summoning effects: the rest were cut
 
 
 class Battle:
@@ -193,9 +193,10 @@ class Battle:
         self.last_targets = {}  # id(owner) -> minions its last targeted or summoning effect picked
         self.returning = []     # (side, copy, position, only_when_empty): destroyed minions coming back
         self._draining = False
-        self.capped = False         # a summon chain went past V.MAX_SUMMON and was cut
+        self.capped = False         # a summon chain went past V.MAX_CHAIN_SUMMONS and was cut
         self._chain_depth = 0       # how deep inside _run_effect we are
-        self._chain_summons = 0     # summon attempts since the outermost effect began
+        self._chain_summons = 0     # summoning effects since the outermost effect began
+        self.last_cut = False       # the last summon_into call was cut by the chain limit
         self.sides = [self._make_side("A", warband_a), self._make_side("B", warband_b)]
         for side in self.sides:  # a warband's stats are as shown in the game: auras included
             refresh_auras(side, already_counted=True)
@@ -224,16 +225,16 @@ class Battle:
         return next((s for s in self.sides if fighter in s.fighters), None)
 
     def summon_into(self, side, enemy, position, newcomers):
-        """Place summoned minions, then tell their friends. Returns how many fit."""
-        if self._chain_depth:  # inside an effect: all its summons and what they set off share one allowance
-            allowed = max(V.MAX_SUMMON - self._chain_summons, 0)
-            self._chain_summons += min(len(newcomers), allowed)
-        else:
-            allowed = V.MAX_SUMMON
-        if len(newcomers) > allowed:
-            self.capped = True
-            self.note(f"   Summon chain went past {V.MAX_SUMMON}: the rest were cut.")
-            newcomers = newcomers[:allowed]
+        """Place one summoning effect's minions, then tell their friends. Returns how many fit.
+        Inside an effect, each call counts once toward the chain's allowance, however many
+        minions it asks for; past the allowance the whole call is cut (last_cut says so)."""
+        self.last_cut = False
+        if self._chain_depth and newcomers:
+            if self._chain_summons >= V.MAX_CHAIN_SUMMONS:
+                self.capped = self.last_cut = True
+                self.note(f"   Summon chain went past {V.MAX_CHAIN_SUMMONS} summoning effects: the rest were cut.")
+                return 0
+            self._chain_summons += 1
         placed = side.insert(position, newcomers)
         for new in placed:
             if new.fresh:  # from its card, not a copy: this game's bonuses apply
@@ -246,8 +247,13 @@ class Battle:
         for new in placed:
             self._fire_own(V.SUMMONED, new, side, enemy)
             self._fire_friends(V.FRIEND_SUMMONED, side, enemy, event=new, skip=new)
-        for _ in newcomers[len(placed):]:  # "whenever you would summon a minion with no room"
-            self._fire_friends(V.EXCESS_SUMMON, side, enemy)
+        extra = newcomers[len(placed):]
+        if extra:  # "whenever you would summon an excess minion": once for this summoning effect
+            self._fire_friends(V.EXCESS_SUMMON, side, enemy, event=extra[0],
+                               when=lambda effect: not effect.get(V.EACH_EXCESS))
+            for one in extra:  # effects marked "for each that doesn't fit": once per extra minion
+                self._fire_friends(V.EXCESS_SUMMON, side, enemy, event=one,
+                                   when=lambda effect: effect.get(V.EACH_EXCESS))
         return len(placed)
 
     @staticmethod
@@ -281,10 +287,11 @@ class Battle:
             if effect["trigger"] == V.DEATHRATTLE and fighter in side.fighters \
                     and self._may_run(fighter, index, effect, None):
                 runs = self.deathrattle_runs(side)
+                moment = Moment(fighter, side, enemy, 0, None, values)  # one for all runs: picks kept
                 for _ in range(runs):
                     if fighter in side.fighters:
-                        self._run_effect(effect, Moment(fighter, side, enemy, side.fighters.index(fighter) + 1,
-                                                        None, values))
+                        moment.position = side.fighters.index(fighter) + 1
+                        self._run_effect(effect, moment)
         for _ in range(runs):
             self._fire_friends(V.FRIEND_DEATHRATTLE, side, enemy, event=fighter)
 
@@ -705,19 +712,21 @@ class Battle:
             self._run_or_owe(owner, index, effect,
                              Moment(owner, side, enemy, position, event, values, amount, gain))
 
-    def _fire_friends(self, trigger, side, enemy, event=None, skip=None, amount=0):
-        """A 'friendly minion ...' event: tell the side's minions, then its player cards."""
+    def _fire_friends(self, trigger, side, enemy, event=None, skip=None, amount=0, when=None):
+        """A 'friendly minion ...' event: tell the side's minions, then its player cards.
+        when: a test each effect must pass."""
         for friend in list(side.fighters):
             if friend is not skip:
-                self._fire_own(trigger, friend, side, enemy, event, amount)
+                self._fire_own(trigger, friend, side, enemy, event, amount, when=when)
         for player in side.players:
-            self._fire_player(trigger, player, side, enemy, event, amount)
+            self._fire_player(trigger, player, side, enemy, event, amount, when=when)
 
-    def _fire_player(self, trigger, player, side, enemy, event=None, amount=0):
+    def _fire_player(self, trigger, player, side, enemy, event=None, amount=0, when=None):
         """Run a player card's effects with this trigger. Its summons go to
         the right end of the board."""
         for index, (effect, values) in enumerate(player.effects):
-            if effect["trigger"] == trigger and self._may_run(player, index, effect, event):
+            if effect["trigger"] == trigger and (when is None or when(effect)) \
+                    and self._may_run(player, index, effect, event):
                 self._run_or_owe(player, index, effect,
                                  Moment(player, side, enemy, len(side.fighters), event, values, amount))
 

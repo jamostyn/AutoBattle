@@ -104,6 +104,8 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   "target_attack", "target_half_attack" (rounded down), "target_health":
   each target's own stat); optional `at_least` (only with trigger
   `reaches_attack`, required there: the Attack that sets it off when crossed);
+  optional `each_excess: true` (only with trigger `excess_summon`: fire once for each minion that
+  did not fit instead of once per summoning effect);
   optional `limit` (most runs each combat,
   left out when there is none); optional `event_trigger` (a trigger: only
   minions with an effect on it set the effect off, e.g. "a friendly Rally
@@ -114,8 +116,8 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   a field an action does not take, a misspelt one included, is refused when
   the effect is saved, never ignored):
   - `summon`: `minion`, `count` (1 to `MAX_SUMMON`, 100: a golden card may say "summon ten"; the board holds 7, so
-    extras are not placed and each one counts as a summon attempt that did not fit: `overflow` runs and
-    "would summon an excess minion" triggers fire once per extra; same limit for the other summon actions), optional `keep_keywords: true` (they get this
+    extras are not placed: `overflow` runs once per extra, "would summon an excess minion" triggers fire once
+    for the whole summon (per extra with `each_excess`); same limit for the other summon actions), optional `keep_keywords: true` (they get this
     minion's bonus keywords), optional `attack`/`health` (their stats; left
     out = the card's own), optional `only_one: true` (skipped while one is on
     the board), optional `except_summoned: true` (avenge only: its own
@@ -163,7 +165,10 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   - `trigger_battlecries`: `target` (runs their `battlecry` effects where
     they stand; a battlecry never runs in combat otherwise)
   - `trigger_deathrattles`: `target` (runs their deathrattles; they stay);
-    `times` repeats it
+    `times` repeats it. Targets `random_adjacent_deathrattle_friend` / `adjacent_deathrattle_friends`:
+    the owner's neighbours (for a deathrattle, the minions that stood next to it) that have a deathrattle
+    and are not copies of the owner's own card; the random one is picked once and kept for the extra
+    runs of the same deathrattle
   - `grant`: `target`, optional `type`, `effect` (one whole effect, as in
     this list, given to each target; it may not itself be a `grant`)
   - `set_health`: `target` (an enemy or event target, as for `damage`), `amount` (the new health)
