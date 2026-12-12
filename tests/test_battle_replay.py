@@ -5,6 +5,7 @@ import json
 import random
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from autobattle import vocabulary as V
@@ -127,6 +128,22 @@ class ReplayFightTests(unittest.TestCase):
         self.assertIn("only shows what is possible", text)
         fight.turn.damage = 3
         self.assertIn("Possible in the simulator", "\n".join(outcome_lines(stats, fight)))
+
+    def test_log_base_stats_reach_every_way_a_fight_is_built(self):
+        """Catches: the viewer / overlay fight (setup_fight) or the odds and inbox check (live.odds)
+        still using the card file's stats for a card the log shows changed, or no line for the app."""
+        from dataclasses import replace as changed
+        from autobattle.live import odds
+        combat = changed(read_replay(self.path).fights[0].combat, base_stats={"FAKE_1": [9, 9, 2]})
+        setup = setup_fight(combat, self.cards, {}, {})
+        pebble = setup.minions["Pebble"]
+        self.assertEqual((pebble.attack, pebble.health, pebble.tier), (9, 9, 2))
+        self.assertEqual(len(setup.notes), 1)
+        self.assertIn("using the log", setup.notes[0])
+        seen = {}
+        with mock.patch("autobattle.live.run_many", lambda minions, *a, **k: seen.update(minions)):
+            odds(combat, ScratchLibrary(), self.cards, {}, runs=1)
+        self.assertEqual(seen["Pebble"].attack, 9)
 
     def test_scratch_library_never_saves(self):
         """Catches: the in-memory library writing a file."""

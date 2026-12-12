@@ -50,6 +50,7 @@ class DuosResult:
     wiped: tuple = ()           # boards wiped, in order: "B1", "A1", "B2" ...
     stalled: bool = False       # a tie because the fight could not go on (nobody able to attack)
     log: list = field(default_factory=list)
+    error: str = ""             # a fight stopped on a program error (Result.error): not scored
 
     @property
     def key(self):
@@ -70,15 +71,15 @@ class DuosFight(Battle):
             return 0 if FIRST_ATTACKER == "team_a" else 1
         return super()._first_side()
 
-    def _fire_own(self, trigger, owner, *args, **kwargs):
+    def _fire_own_steps(self, trigger, owner, *args, **kwargs):
         if trigger == V.START_OF_COMBAT and id(owner) in self.quiet:
             return
-        return super()._fire_own(trigger, owner, *args, **kwargs)
+        return super()._fire_own_steps(trigger, owner, *args, **kwargs)
 
-    def _fire_player(self, trigger, player, *args, **kwargs):
+    def _fire_player_steps(self, trigger, player, *args, **kwargs):
         if trigger == V.START_OF_COMBAT and id(player) in self.quiet:
             return
-        return super()._fire_player(trigger, player, *args, **kwargs)
+        return super()._fire_player_steps(trigger, player, *args, **kwargs)
 
     def carry_in(self, index, survivors):
         """Put a team's standing side (a Side kept from the last fight) in as side `index`."""
@@ -138,6 +139,8 @@ def run_duos(minions, team_a, team_b, rng=None, scripts=None, player_cards=None,
                 fight.carry_in(index, team.side)
         result = fight.run()
         log += fight.log
+        if result.error:  # never scored as a tie
+            return DuosResult(None, 0, tuple(wiped), log=log, error=result.error)
         for index, team in enumerate(teams):
             team.after(fight.sides[index], wiped)
         mine, theirs = teams
@@ -160,12 +163,25 @@ class DuosStats:
     ties: int = 0
     outcomes: Counter = field(default_factory=Counter)   # DuosResult.key -> runs
     damage: Counter = field(default_factory=Counter)     # (winner, damage) -> runs
+    errors: int = 0       # fights stopped on a program error: counted in runs, not in the odds
+    first_error: str = ""
+
+    @property
+    def scored(self):
+        return self.runs - self.errors
 
     def percent(self, count):
-        return 100.0 * count / self.runs if self.runs else 0.0
+        return 100.0 * count / self.scored if self.scored else 0.0
+
+    def add_error(self, error, count=1):
+        self.errors += count
+        self.first_error = self.first_error or error
 
     def add(self, result):
         self.runs += 1
+        if result.error:
+            self.add_error(result.error)
+            return
         self.outcomes[result.key] += 1
         if result.winner:
             self.damage[(result.winner, result.damage)] += 1
@@ -179,6 +195,8 @@ class DuosStats:
     def merge(self, other):
         for name in ("runs", "wins_a", "wins_b", "ties"):
             setattr(self, name, getattr(self, name) + getattr(other, name))
+        if other.errors:
+            self.add_error(other.first_error, other.errors)
         self.outcomes.update(other.outcomes)
         self.damage.update(other.damage)
 

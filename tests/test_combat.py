@@ -246,3 +246,42 @@ class BoardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepDriverTests(unittest.TestCase):
+    def test_deep_steps_keep_order_values_and_cleanup_without_deep_calls(self):
+        """Catches: steps run out of order, a value not handed back, a finally block skipped when an
+        error passes through, or nesting that grows Python's own stack (100,000 deep here)."""
+        from autobattle.steps import drive, stepped
+        seen = []
+
+        def nest(depth):
+            seen.append(depth)
+            if depth == 0:
+                return 0
+            below = yield nest(depth - 1)
+            got = yield 5                     # a plain value comes straight back
+            return below + got
+
+        self.assertEqual(drive(nest(100_000)), 500_000)
+        self.assertEqual(seen[:3], [100_000, 99_999, 99_998])
+        cleaned = []
+
+        def failing(depth):
+            try:
+                if depth == 0:
+                    raise ValueError("deep")
+                yield failing(depth - 1)
+            finally:
+                cleaned.append(depth)
+
+        with self.assertRaises(ValueError):
+            drive(failing(3))
+        self.assertEqual(cleaned, [0, 1, 2, 3])
+        self.assertEqual(stepped(nest)(2), 10)
+        self.assertEqual(drive(7), 7)
+
+    def test_a_subclass_must_change_the_step_not_the_plain_method(self):
+        """Catches: an override of a plain chain method being silently skipped by the engine."""
+        with self.assertRaises(TypeError):
+            type("Bad", (Battle,), {"_attack": lambda self, *a: None})

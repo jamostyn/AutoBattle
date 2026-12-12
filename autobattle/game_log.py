@@ -21,6 +21,11 @@ PLAYER_NAME = re.compile(r"GameState\.DebugPrintGame\(\) - PlayerID=(\d+), Playe
 BUILD = re.compile(r"GameState\.DebugPrintGame\(\) - BuildNumber=(\d+)")
 CREATE_GAME = re.compile(r"^\s*CREATE_GAME")
 PLAYER = re.compile(r"^\s*Player EntityID=\d+ PlayerID=(\d+) GameAccountId=\[hi=(\d+)")
+# Base stats from the log (R57, Jack: "take from the log"): zones a NEW copy of a card is born in, and how
+# often its creation values must be seen, all alike, before they count (checked on the three inbox games:
+# shop copies agree per game; copies born on the board or copied from another minion carry buffs).
+BASE_STAT_ZONES = ("SETASIDE", "HAND")
+BASE_STAT_SIGHTINGS = 2
 CREATE = re.compile(r"^\s*FULL_ENTITY - Creating ID=(\d+) CardID=(\S*)")
 UPDATE = re.compile(r"^\s*(?:SHOW_ENTITY|CHANGE_ENTITY) - Updating Entity=(.+?) CardID=(\S*)")
 TAG = re.compile(r"^\s+tag=(\w+) value=(\S+)")
@@ -130,6 +135,8 @@ class Combat:
     build: int | None = None  # game version (BuildNumber); None if the log did not say
     teams_unread: bool = False  # a Duos game whose teams/four boards could not be read: the numbers
                                 # would be a solo fight, so the overlay must not show them as the team's odds
+    base_stats: dict = field(default_factory=dict)  # card id -> [attack, health, tier] the game gives a new copy
+                                                    # in this game (LogReader.base_stats); may differ from the card file
 
 
 @dataclass
@@ -153,6 +160,7 @@ class DuosCombat:
     # "" = read from the start copies. "fight start" / "board in" = the real fight entities of the boards
     # that have entered were read (LogReader._read_fight_boards; kept in LogReader.refined, memory only).
     stage: str = ""
+    base_stats: dict = field(default_factory=dict)  # as Combat.base_stats
 
 
 def _int(tags, name, default=0):
@@ -226,6 +234,8 @@ class LogReader:
         self._duos_now = None  # the Duos fight being read, with the real values taken so far
         self._entered = []     # player numbers of boards whose real fight entities were just built
         self._teams_seen = set()  # you / opponent: whose first board has entered
+        self._new_copy = None     # a minion just created, its creation tags still being read
+        self.creation_stats = {}  # card id -> {(attack, health, tier): times seen at creation} (this game)
 
     def feed(self, line):
         named = PLAYER_NAME.search(line)
@@ -267,7 +277,8 @@ class LogReader:
             return True
         created = CREATE.match(body)
         if created:
-            self.current = int(created.group(1))
+            self._note_creation()
+            self.current = self._new_copy = int(created.group(1))
             self._player_block = None
             entity = self.entities[self.current] = {"id": self.current, "card": created.group(2), "tags": {}}
             if self.in_combat and not self.taken and self.game_type in DUOS_GAME_TYPES:
@@ -275,6 +286,7 @@ class LogReader:
             return True
         updated = UPDATE.match(body)
         if updated:
+            self._note_creation()
             self._player_block = None
             self.current = self._ref(updated.group(1))
             entity = self.entities.setdefault(self.current, {"id": self.current, "card": "", "tags": {}})
@@ -292,8 +304,32 @@ class LogReader:
             return True
         return False
 
+    def _note_creation(self):
+        """Count the stats and tier a minion was just created with, once its creation tags are read.
+        Only new copies of a card: born in the shop's set-aside zone or a hand (a minion born on the board
+        in a fight may be summoned already buffed), never a copy of another minion."""
+        entity = self.entities.get(self._new_copy)
+        self._new_copy = None
+        if entity is None or not entity["card"]:
+            return
+        tags = entity["tags"]
+        if tags.get("CARDTYPE") != "MINION" or "COPIED_FROM_ENTITY_ID" in tags \
+                or entity.get("born") not in BASE_STAT_ZONES:
+            return
+        seen = self.creation_stats.setdefault(entity["card"], {})
+        key = (_int(tags, "ATK"), _int(tags, "HEALTH"), _int(tags, "TECH_LEVEL"))
+        seen[key] = seen.get(key, 0) + 1
+
+    def base_stats(self):
+        """card id -> [attack, health, tier] for cards whose new copies this game were seen at least
+        BASE_STAT_SIGHTINGS times, all alike (one buffed or odd copy among them: none for that card)."""
+        self._note_creation()   # a creation whose tags were the last lines read
+        return {card: list(next(iter(seen))) for card, seen in self.creation_stats.items()
+                if len(seen) == 1 and next(iter(seen.values())) >= BASE_STAT_SIGHTINGS}
+
     def _event_line(self, body, time):
         self._player_block = None
+        self._note_creation()
         changed = CHANGE.match(body)
         if changed:
             self.current = None
@@ -434,7 +470,7 @@ class LogReader:
             return  # a board is still empty: wait for the next action
         self.taken = True
         self.combats.append(Combat(self.games, self.combat_number, time, self._side(self.me),
-                                   self._side(others[0]), self.build))
+                                   self._side(others[0]), self.build, base_stats=self.base_stats()))
 
     def _try_duos(self, time):
         """A Duos fight counts only with all four boards read; until then (the copies still being
@@ -554,7 +590,8 @@ class LogReader:
                           (my_side, mate_side) if you_first else (mate_side, my_side),
                           (self._copy_side(groups[facing]), self._copy_side(groups[facing_mate])),
                           self.build, first in ("0", "1"), True, you_first,
-                          (self.me, mate) if you_first else (mate, self.me), (facing, facing_mate))
+                          (self.me, mate) if you_first else (mate, self.me), (facing, facing_mate),
+                          base_stats=self.base_stats())
 
     # --- the real fight entities (Duos) -------------------------------------------------------------
     # The start copies are what the game shows before the fight. The real fight minions are made from them

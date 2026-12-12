@@ -4,11 +4,12 @@ Every function here gets the running Battle and a Moment (whose effect it
 is and what set it off). The battle flow itself lives in combat.py.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from . import vocabulary as V
 from .custom import EffectContext
 from .models import DataError
+from .steps import drive, stepped
 
 
 class Stalled(Exception):
@@ -25,6 +26,7 @@ class Moment:
     values: list | None = None   # counters of the card the effect comes from (None: the owner's)
     amount: int = 0              # a number the event carries (V.EVENT_AMOUNT)
     gain: tuple = (0, 0)         # (attack, health) the owner just gained (V.GAIN_STATS)
+    kept: dict = field(default_factory=dict)  # id(effect) -> a pick that repeat runs of this moment reuse
 
 
 def number(effect, field, moment):
@@ -82,6 +84,21 @@ def _beside(moment):
 
 def _neighbours(moment):
     return [f for f in _beside(moment) if f is not None]
+
+
+def _deathrattle_neighbours(moment, friends):
+    """Living neighbours with a deathrattle that are not copies of the owner's own card."""
+    own = _base_name(moment.owner.name)
+    return [f for f in _neighbours(moment) if f in friends and has_deathrattle(f) and _base_name(f.name) != own]
+
+
+def _kept_pick(battle, effect, moment, pool):
+    """One random minion of pool, picked once per moment: repeat runs of the same trigger
+    (extra deathrattles) reuse it while it is still on the board."""
+    kept = moment.kept.get(id(effect))
+    if kept is None:
+        kept = moment.kept[id(effect)] = [battle.choose(pool)] if pool else []
+    return [f for f in kept if f in moment.side.fighters and f.alive]
 
 
 def _event_neighbours(moment):
@@ -186,6 +203,9 @@ def pick_targets(battle, effect, moment):
         V.LEFTMOST_DEATHRATTLE_FRIEND: lambda: [f for f in others if has_deathrattle(f)][:1],
         V.RIGHTMOST_DEATHRATTLE_FRIEND: lambda: [f for f in others if has_deathrattle(f)][-1:],
         V.RIGHTMOST_BATTLECRY_FRIEND: lambda: [f for f in others if has_battlecry(f)][-1:],
+        V.RANDOM_ADJACENT_DEATHRATTLE_FRIEND: lambda: _kept_pick(battle, effect, moment,
+                                                                 _deathrattle_neighbours(moment, friends)),
+        V.ADJACENT_DEATHRATTLE_FRIENDS: lambda: _deathrattle_neighbours(moment, friends),
         V.EVENT_AND_NEIGHBOURS: lambda: (_living([event]) if event is not None else []) + _event_neighbours(moment),
         V.ALL_ENEMIES: lambda: foes,
         V.RANDOM_ENEMY: lambda: one(foes),
@@ -201,7 +221,7 @@ def pick_targets(battle, effect, moment):
 
 
 # --- Actions: each returns how many minions it added at moment.position ------
-def summon(battle, effect, moment):
+def summon_steps(battle, effect, moment):
     if effect.get(V.ONLY_ONE) and any(f.name == effect["minion"] for f in moment.side.fighters):
         return 0
     discard = effect.get(V.DISCARD_HAND, 0)
@@ -222,25 +242,25 @@ def summon(battle, effect, moment):
         passed = moment.owner.keywords & set(V.BONUS_KEYWORDS)
         for newcomer in newcomers:
             newcomer.keywords |= passed
-    placed = battle.summon_into(moment.side, moment.enemy, moment.position, newcomers)
+    placed = yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers)
     battle.last_targets[id(moment.owner)] = newcomers[:placed]  # "give them ..." next
-    for _ in newcomers[placed:]:  # "any that don't fit ..."
+    for _ in [] if battle.last_cut else newcomers[placed:]:  # "any that don't fit ..." (not when cut)
         if V.OVERFLOW in effect:
-            battle._run_effect(effect[V.OVERFLOW], moment)
+            yield battle._run_effect_steps(effect[V.OVERFLOW], moment)
     if effect.get(V.ATTACKS_NOW):
         for newcomer in newcomers[:placed]:
-            battle.attack_now(newcomer, moment.side, moment.enemy)
+            yield battle.attack_now_steps(newcomer, moment.side, moment.enemy)
     return placed
 
 
-def attack_now(battle, effect, moment):
+def attack_now_steps(battle, effect, moment):
     """Each target makes one extra attack now, left to right."""
     for fighter in pick_targets(battle, effect, moment):
-        battle.attack_now(fighter, moment.side, moment.enemy)
+        yield battle.attack_now_steps(fighter, moment.side, moment.enemy)
     return 0
 
 
-def summon_copy(battle, effect, moment):
+def summon_copy_steps(battle, effect, moment):
     """An exact copy of each target (stats, keywords, counters, attached
     effects) just right of it (log: 4 of 4). attack/health: the copy's stats."""
     # "Previous targets" may be dead by now (destroyed by this card earlier):
@@ -255,9 +275,9 @@ def summon_copy(battle, effect, moment):
             if stat in effect:
                 setattr(copy, stat, effect[stat])
         if original in moment.side.fighters:
-            battle.summon_into(moment.side, moment.enemy, moment.side.fighters.index(original) + 1, [copy])
+            yield battle.summon_into_steps(moment.side, moment.enemy, moment.side.fighters.index(original) + 1, [copy])
         elif not original.alive:
-            moment.position += battle.summon_into(moment.side, moment.enemy, moment.position, [copy])
+            moment.position += (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, [copy]))
     return 0  # placed beside their originals, not at the effect's position
 
 
@@ -289,10 +309,10 @@ def deity_stat(side, stat):
     return 0
 
 
-def stats_gained(battle, effect, moment, fighter, attack, health):
+def stats_gained_steps(battle, effect, moment, fighter, attack, health):
     """Tell the side a friendly minion gained stats (see Battle.stats_gained)."""
     if (attack > 0 or health > 0) and fighter.alive and fighter in moment.side.fighters:
-        battle.stats_gained(moment.side, fighter, attack, health, effect["trigger"])
+        yield battle.stats_gained_steps(moment.side, fighter, attack, health, effect["trigger"])
 
 
 def _target_stat(fighter, stat):
@@ -301,7 +321,7 @@ def _target_stat(fighter, stat):
     return value // 2 if stat in V.TARGET_HALVED else value
 
 
-def buff(battle, effect, moment):
+def buff_steps(battle, effect, moment):
     attack, health = number(effect, "attack", moment), number(effect, "health", moment)
     if effect.get(V.TAVERN_SPELL):  # the player's tavern spell bonus this game
         attack, health = attack + moment.side.spell_attack, health + moment.side.spell_health
@@ -312,7 +332,7 @@ def buff(battle, effect, moment):
                 for field in ("attack", "health")}
         fighter.attack += attack + mine["attack"]
         fighter.health += health + mine["health"]
-        stats_gained(battle, effect, moment, fighter, attack + mine["attack"], health + mine["health"])
+        yield stats_gained_steps(battle, effect, moment, fighter, attack + mine["attack"], health + mine["health"])
     if effect["target"] == V.WOKEN_MINION:  # the stored stats grow too (a later waking keeps them)
         for player, waking in wakers(moment.side):
             for stat, amount in (("attack", attack), ("health", health)):
@@ -337,7 +357,7 @@ def destroy(battle, effect, moment):
     return 0
 
 
-def summon_dead(battle, effect, moment):
+def summon_dead_steps(battle, effect, moment):
     """Copies of the first friendly minions (of a type) that died this combat,
     with the highest attack and health each had. A player card's woken
     minion does not count."""
@@ -351,7 +371,7 @@ def summon_dead(battle, effect, moment):
             newcomer.fresh = True  # made from its card: gets this game's bonuses when placed
     else:
         newcomers = [battle.new_fighter(d.template, d.peak_attack, d.peak_health) for d in pool]
-    return battle.summon_into(moment.side, moment.enemy, moment.position, newcomers)
+    return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers))
 
 
 def pool_minions(battle, effect, side):
@@ -366,7 +386,7 @@ def pool_minions(battle, effect, side):
                    and (not effect.get(V.OWN_TIER) or m.tier == side.tier)), key=lambda m: m.name)
 
 
-def summon_random(battle, effect, moment):
+def summon_random_steps(battle, effect, moment):
     """Random minions from the pool (each picked on its own: repeats allowed).
     Nothing happens if no library minion fits."""
     pool = pool_minions(battle, effect, moment.side)
@@ -375,7 +395,7 @@ def summon_random(battle, effect, moment):
     newcomers = [battle.new_fighter(battle.choose(pool)) for _ in range(effect["count"])]
     for newcomer in newcomers:
         newcomer.fresh = True  # made from its card: gets this game's bonuses when placed
-    return battle.summon_into(moment.side, moment.enemy, moment.position, newcomers)
+    return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers))
 
 
 def get_random(battle, effect, moment):
@@ -392,7 +412,7 @@ def get_random(battle, effect, moment):
     return 0
 
 
-def summon_from_hand(battle, effect, moment):
+def summon_from_hand_steps(battle, effect, moment):
     """Copies of minions in the hand (of a type): the highest-attack ones or
     random ones. +attack/+health first go on the hand minion itself, so the
     copy and the hand keep them. The hand is not changed otherwise."""
@@ -414,13 +434,13 @@ def summon_from_hand(battle, effect, moment):
         fighter.attack += effect.get("attack", 0)
         fighter.health += effect.get("health", 0)
     newcomers = [battle.copy_fighter(f) for f in chosen]
-    placed = battle.summon_into(moment.side, moment.enemy, moment.position, newcomers)
+    placed = yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers)
     battle.summoned_from_hand |= {id(f) for f in chosen[:placed]}
     battle.last_targets[id(moment.owner)] = newcomers[:placed]
     return placed
 
 
-def give_keyword(battle, effect, moment):
+def give_keyword_steps(battle, effect, moment):
     for fighter in pick_targets(battle, effect, moment):
         keyword = effect["keyword"]
         if keyword == V.RANDOM_BONUS_KEYWORD:
@@ -435,7 +455,7 @@ def give_keyword(battle, effect, moment):
         if gained and keyword in V.BONUS_KEYWORDS:
             side = next((s for s in battle.sides if fighter in s.fighters), None)
             if side is not None:
-                battle.keyword_gained(side, fighter)
+                yield battle.keyword_gained_steps(side, fighter)
     return 0
 
 
@@ -451,7 +471,7 @@ def damage(battle, effect, moment):
     return 0
 
 
-def play_gem(battle, effect, moment):
+def play_gem_steps(battle, effect, moment):
     """Each target gets the side's current gem stats. A gem played by a
     'whenever a gem is played on this' effect does not set that trigger off
     again, so two such minions cannot pass gems back and forth forever."""
@@ -459,8 +479,8 @@ def play_gem(battle, effect, moment):
     for fighter in pick_targets(battle, effect, moment):
         fighter.attack += side.gem_attack
         fighter.health += side.gem_health
-        stats_gained(battle, effect, moment, fighter, side.gem_attack, side.gem_health)
-        battle.gem_played(side, fighter, moment.owner, effect["trigger"])
+        yield stats_gained_steps(battle, effect, moment, fighter, side.gem_attack, side.gem_health)
+        yield battle.gem_played_steps(side, fighter, moment.owner, effect["trigger"])
     return 0
 
 
@@ -487,7 +507,7 @@ def custom(battle, effect, moment):
 
 
 # Which function runs each action. A test checks this matches vocabulary.ACTIONS.
-def game_buff(battle, effect, moment):
+def game_buff_steps(battle, effect, moment):
     """+attack/+health this game for a type or minion name: the ones on the
     board and in the hand now (unless pool_only), and every one summoned
     from its card later this combat (the side's total)."""
@@ -498,17 +518,17 @@ def game_buff(battle, effect, moment):
             if fighter.alive and in_group(fighter.template, group):
                 fighter.attack += attack
                 fighter.health += health
-                stats_gained(battle, effect, moment, fighter, attack, health)
+                yield stats_gained_steps(battle, effect, moment, fighter, attack, health)
     total = side.game_bonus.setdefault(group, [0, 0])
     total[0] += attack
     total[1] += health
     return 0
 
 
-def trigger_deathrattles(battle, effect, moment):
+def trigger_deathrattles_steps(battle, effect, moment):
     """Run each target's deathrattles where it stands; it stays on the board."""
     for fighter in pick_targets(battle, effect, moment):
-        battle.run_deathrattles(fighter, moment.side)
+        yield battle.run_deathrattles_steps(fighter, moment.side)
     return 0
 
 
@@ -526,7 +546,7 @@ def split_stats(battle, effect, moment):
     return 0
 
 
-def summon_combined(battle, effect, moment):
+def summon_combined_steps(battle, effect, moment):
     """Each: one random part's card with the attack, health, keywords and
     effects of it and one other random part added (log: 2 of 2 creations
     matched "card of one part, stats of two"). also_get: a copy to the hand."""
@@ -549,13 +569,13 @@ def summon_combined(battle, effect, moment):
     for fighter in made:
         if effect.get(V.ALSO_GET) and len(moment.side.hand) < V.HAND_SIZE:
             moment.side.hand.append(battle.copy_fighter(fighter))
-    return battle.summon_into(moment.side, moment.enemy, moment.position, made)
+    return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, made))
 
 
-def trigger_battlecries(battle, effect, moment):
+def trigger_battlecries_steps(battle, effect, moment):
     """Run each target's battlecries where it stands."""
     for fighter in pick_targets(battle, effect, moment):
-        battle.run_battlecries(fighter, moment.side)
+        yield battle.run_battlecries_steps(fighter, moment.side)
     return 0
 
 
@@ -626,6 +646,22 @@ def always_on(battle, effect, moment):
     return 0
 
 
+# Plain versions (run to their end) of the runners that are steps (steps.py), for callers outside a chain.
+summon = stepped(summon_steps)
+attack_now = stepped(attack_now_steps)
+summon_copy = stepped(summon_copy_steps)
+stats_gained = stepped(stats_gained_steps)
+buff = stepped(buff_steps)
+summon_dead = stepped(summon_dead_steps)
+summon_random = stepped(summon_random_steps)
+summon_from_hand = stepped(summon_from_hand_steps)
+give_keyword = stepped(give_keyword_steps)
+play_gem = stepped(play_gem_steps)
+game_buff = stepped(game_buff_steps)
+trigger_deathrattles = stepped(trigger_deathrattles_steps)
+summon_combined = stepped(summon_combined_steps)
+trigger_battlecries = stepped(trigger_battlecries_steps)
+
 ACTION_RUNNERS = {
     V.EXTRA_DEATHRATTLES: always_on,
     V.EXTRA_BATTLECRIES: always_on,
@@ -662,5 +698,15 @@ ACTION_RUNNERS = {
 }
 
 
+# What the engine runs inside a chain: the step version where there is one (it may set off more effects).
+ACTION_STEPS = {**ACTION_RUNNERS, **{action: globals()[f"{runner.__name__}_steps"]
+                                     for action, runner in ACTION_RUNNERS.items() if f"{runner.__name__}_steps" in globals()}}
+
+
 def run_action(battle, effect, moment):
-    return ACTION_RUNNERS[effect["action"]](battle, effect, moment)
+    return drive(run_action_steps(battle, effect, moment))
+
+
+def run_action_steps(battle, effect, moment):
+    """The action's step (or plain result): the engine yields it (steps.py)."""
+    return ACTION_STEPS[effect["action"]](battle, effect, moment)

@@ -8,6 +8,7 @@ import tempfile
 import time
 from dataclasses import replace
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from autobattle import vocabulary as V
@@ -1220,16 +1221,25 @@ class EventPartsTests(unittest.TestCase):
         fight._drain()
         self.assertEqual((light.attack, light.health, ward.health), (12, 10, 5))
 
-    def test_excess_summon_fires_once_per_minion_with_no_room(self):
-        """Catches: the event missing, or counted per summon instead of per minion left out."""
-        crash = fx(V.EXCESS_SUMMON, V.BUFF, target=V.ALL_FRIENDS, attack=2, health=2)
-        maker = mk("Maker", 0, 5, effects=[fx(V.START_OF_COMBAT, V.SUMMON, minion="Tok", count=3)])
-        fight = battle([maker, mk("Crash", 1, 1, effects=[crash])] + [mk("F", 1, 1)] * 4, [mk("Wall", 0, 50)],
-                       extra=[mk("Tok", 1, 1)])
+    def test_excess_summon_fires_once_per_summoning_effect_or_per_minion_when_marked(self):
+        """Catches: the event missing, fired per minion left out instead of once per summoning effect
+        (log: 39 two-minion summons with no room set the card off 39-40 times), "each_excess" not
+        firing per minion, or "event_type" not seeing the minion that did not fit."""
+        once = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0)
+        each = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0, each_excess=True)
+        typed = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0, event_type="Undead")
+        other = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0, event_type="Beast")
+        for effect in (once, each, typed, other):
+            validate_effect(effect)
+        maker = mk("Maker", 0, 5, effects=[fx(V.START_OF_COMBAT, V.SUMMON, minion="Tok", count=4)])
+        fight = battle([maker] + [mk(f"W{i}", 1, 1, effects=[e]) for i, e in enumerate((once, each, typed, other))]
+                       + [mk("F", 1, 1)], [mk("Wall", 0, 50)], extra=[mk("Tok", 1, 1, types=["Undead"])])
         fight._start_of_combat()
         side = fight.sides[0]
-        self.assertEqual(len(side.fighters), V.BOARD_SIZE)
-        self.assertEqual(side.fighters[1].attack, 1 + 2 * 2)  # 3 summoned, 1 fit: 2 left out
+        self.assertEqual(len(side.fighters), V.BOARD_SIZE)  # 4 summoned, 1 fit: 3 left out
+        self.assertEqual([f.attack for f in side.fighters[2:6]], [1 + 2, 1 + 3 * 2, 1 + 2, 1])
+        with self.assertRaisesRegex(DataError, "each"):
+            validate_effect(fx(V.FRIEND_SUMMONED, V.BUFF, target=V.SELF, attack=1, health=0, each_excess=True))
 
     def test_killer_target(self):
         """Catches: the killer not remembered, or an effect kill blamed on a minion."""
@@ -1413,6 +1423,45 @@ class DeathrattleControlTests(unittest.TestCase):
                        [mk("Foe", 0, 9)], extra=[self.pup])
         fight._start_of_combat()
         self.assertEqual([f.name for f in fight.sides[0].fighters], ["Caller", "A", "B", "Pup", "Plain"])
+
+    def test_a_dying_minion_sets_off_a_neighbours_deathrattle(self):
+        """Catches: the random neighbour picked again for each extra run (log: every repeat of one
+        death set off the same neighbour, 7 of 7 deaths), a neighbour without a deathrattle or a
+        copy of the owner's own card picked, the neighbours of a dead owner lost, or the golden
+        "both neighbours" version doing only one."""
+        drop_l = fx(V.DEATHRATTLE, V.SUMMON, minion="LPup", count=1)
+        drop_r = fx(V.DEATHRATTLE, V.SUMMON, minion="RPup", count=1)
+        echo = fx(V.DEATHRATTLE, V.TRIGGER_DEATHRATTLES, target=V.RANDOM_ADJACENT_DEATHRATTLE_FRIEND)
+        both = fx(V.DEATHRATTLE, V.TRIGGER_DEATHRATTLES, target=V.ADJACENT_DEATHRATTLE_FRIENDS)
+        extra = fx(V.ALWAYS, V.EXTRA_DEATHRATTLES, count=1)   # every deathrattle runs twice
+        for effect in (echo, both):
+            validate_effect(effect)
+        pups = [mk("LPup", 1, 1), mk("RPup", 1, 1)]
+
+        def die(owner, left, right, horn=True):
+            fight = battle([left, owner, right] + [mk("Horn", 0, 9, effects=[extra])] * horn, [mk("Foe", 0, 9)],
+                           extra=pups, seed=seed)
+            side, enemy = fight.sides
+            side.fighters[1].health = 0
+            fight._resolve_deaths(side, enemy)
+            return [f.name for f in side.fighters if f.name.endswith("Pup")]
+
+        picked = set()
+        for seed in range(8):
+            made = die(mk("Echo", 1, 1, effects=[echo]), mk("L", 1, 5, effects=[drop_l]),
+                       mk("R", 1, 5, effects=[drop_r]))
+            self.assertEqual(len(made), 4)   # 2 runs, each sets off the picked one twice
+            self.assertEqual(len(set(made)), 1, made)   # the same neighbour every run
+            picked |= set(made)
+        self.assertEqual(picked, {"LPup", "RPup"})   # random between the two
+        for seed in range(4):
+            self.assertEqual(die(mk("Echo", 1, 1, effects=[echo]), mk("Plain", 1, 5),
+                                 mk("R", 1, 5, effects=[drop_r])), ["RPup"] * 4)
+            self.assertEqual(die(mk("Echo", 1, 1, effects=[echo]), mk("Echo" + V.GOLDEN_SUFFIX, 1, 5,
+                                                                      effects=[drop_l]),
+                                 mk("R", 1, 5, effects=[drop_r])), ["RPup"] * 4)
+        self.assertEqual(sorted(die(mk("Both", 1, 1, effects=[both]), mk("L", 1, 5, effects=[drop_l]),
+                                    mk("R", 1, 5, effects=[drop_r]), horn=False)), ["LPup", "RPup"])
 
     def test_all_and_self(self):
         """Catches: 'all friendly deathrattles' skipping some, or 'this minion's' doing others."""
@@ -2137,7 +2186,7 @@ class OverflowTests(unittest.TestCase):
         run_action(fight, effect, Moment(side.fighters[0], side, enemy, 1))
         self.assertEqual(len(side.fighters), V.BOARD_SIZE)
         self.assertEqual(side.game_bonus.get("Undead"), [4, 0])  # 10 summoned, 6 fit, 4 did not
-        self.assertEqual(side.fighters[0].attack, 5)  # "would summon an excess minion" fired once per attempt
+        self.assertEqual(side.fighters[0].attack, 2)  # "would summon an excess minion": once for the effect
 
 
 
@@ -2155,22 +2204,95 @@ class BigSummonTests(unittest.TestCase):
         with self.assertRaisesRegex(DataError, "Summon count"):
             validate_effect(fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=101))
 
-    def test_a_chain_past_100_summons_is_cut_flagged_and_reaches_the_results(self):
+    def test_the_chain_limit_counts_summoning_effects_not_minions(self):
+        """Catches: the limit counting minions again (a summon of 60 then uses up 60), a call past
+        the limit still placing minions or running its overflow, or the cut not flagged."""
+        fight = self.fight(count=1)
+        side, enemy = fight.sides
+        fight._chain_depth = 1   # inside one effect's chain
+        bone = fight.minions["Bone"]
+        fight.summon_into(side, enemy, 0, [fight.new_fighter(bone) for _ in range(60)])
+        for _ in range(V.MAX_CHAIN_SUMMONS - 1):
+            fight.summon_into(side, enemy, 0, [fight.new_fighter(bone)])
+        self.assertFalse(fight.capped)  # exactly the limit: fine
+        before = len(side.fighters)
+        self.assertEqual(fight.summon_into(side, enemy, 0, [fight.new_fighter(bone)]), 0)
+        self.assertTrue(fight.capped and fight.last_cut)
+        self.assertEqual(len(side.fighters), before)
+
+    def test_an_endless_chain_is_cut_flagged_and_reaches_the_results(self):
         """Catches: a chain over the limit running on (or crashing), not being flagged, or the flag
         not reaching the odds output the user reads."""
-        over = self.fight(count=60, times=2).run()   # 120 attempts from one effect
+        echo = mk("Echo", 0, 50, effects=[fx(V.EXCESS_SUMMON, V.SUMMON, minion="Bone", count=1)])
+        popper = mk("Pop", 1, 1, keywords=[V.TAUNT], effects=[fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10)])
+        endless = battle([popper, echo] + [mk("F", 0, 9)] * 5,
+                         [mk("Foe", 2, 50)], extra=[mk("Bone", 1, 1, types=["Undead"])])
+        setup = self._setup(endless)   # the warbands as they start (run() changes the boards)
+        over = endless.run()   # each Bone with no room sets off another summon with no room
         self.assertTrue(over.capped)
-        self.assertTrue(any("went past 100" in line for line in over.log))
-        self.assertFalse(self.fight(count=50, times=2).run().capped)   # exactly 100: fine
-        stats = run_many(*self._setup(self.fight(count=60, times=2)), runs=3)
+        self.assertTrue(any(f"went past {V.MAX_CHAIN_SUMMONS}" in line for line in over.log))
+        self.assertFalse(self.fight(count=100).run().capped)   # one summon of 100: one effect
+        stats = run_many(*setup, runs=3)
         self.assertEqual(stats.capped, 3)
         self.assertTrue(any("WARNING" in line for line in summary_lines(stats, "A", "B")))
-        quiet = run_many(*self._setup(self.fight(count=50, times=2)), runs=3)
+        quiet = run_many(*self._setup(self.fight(count=100)), runs=3)
         self.assertFalse(any("WARNING" in line for line in summary_lines(quiet, "A", "B")))
 
     @staticmethod
     def _setup(fight):
         return fight.minions, *[Warband(s.label, 1, [Slot(f.name) for f in s.fighters]) for s in fight.sides]
+
+    def chain(self, limit=None):
+        """A full board where one deathrattle starts a chain: every summon with no room sets off one more
+        summon with no room, each inside the last (limit: how many times the listener may run)."""
+        echo = mk("Echo", 0, 50, effects=[fx(V.EXCESS_SUMMON, V.SUMMON, minion="Bone", count=1,
+                                              **({"limit": limit} if limit else {}))])
+        popper = mk("Pop", 1, 1, keywords=[V.TAUNT],
+                    effects=[fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10)])
+        return battle([popper, echo] + [mk("F", 0, 9)] * 5, [mk("Foe", 2, 50)],
+                      extra=[mk("Bone", 1, 1, types=["Undead"])])
+
+    def test_a_chain_500_deep_runs_to_its_end(self):
+        """Catches: a deep chain stopped by Python's own depth limit (it used to end, unflagged, as a
+        tie at about 140 nested steps), cut by the chain limit too early, or reported as an error."""
+        fight = self.chain(limit=500)
+        echo = next(f for f in fight.sides[0].fighters if f.name == "Echo")
+        result = fight.run()
+        self.assertEqual(echo.runs, {0: 500})
+        self.assertEqual(fight._chain_summons, 501)   # the deathrattle's summon + 500, all one chain
+        self.assertFalse(result.capped)
+        self.assertEqual(result.error, "")
+        self.assertFalse(any("Battle stopped" in line for line in result.log))
+
+    def test_a_chain_past_1000_hits_the_limit_and_is_flagged(self):
+        """Catches: the chain limit not reached (another stop first) or not flagged at the real limit."""
+        fight = self.chain(limit=V.MAX_CHAIN_SUMMONS + 1)
+        result = fight.run()
+        self.assertEqual(V.MAX_CHAIN_SUMMONS, 1000)
+        self.assertTrue(result.capped)
+        self.assertEqual(fight._chain_summons, V.MAX_CHAIN_SUMMONS)
+        self.assertEqual(result.error, "")
+
+    def test_a_program_error_in_a_battle_is_flagged_never_a_tie(self):
+        """Catches: an unexpected error inside an effect scored as a tie (silently), left out of the
+        warning, or counted in the odds; a data problem must still be raised."""
+        def broken(battle, effect, moment):
+            raise RuntimeError("planted")
+        fight = self.chain(limit=3)
+        setup = self._setup(fight)
+        with mock.patch.dict("autobattle.actions.ACTION_STEPS", {V.SUMMON: broken}):
+            result = fight.run()
+            stats = run_many(*setup, runs=4, seed=1)
+        self.assertIsNone(result.winner)
+        self.assertIn("RuntimeError: planted", result.error)
+        self.assertEqual((stats.runs, stats.errors, stats.ties, stats.wins_a + stats.wins_b), (4, 4, 0, 0))
+        self.assertTrue(any("4 of 4 battles hit a program error" in line for line in summary_lines(stats, "A", "B")))
+
+        def bad_data(battle, effect, moment):
+            raise DataError("no such minion")
+        with mock.patch.dict("autobattle.actions.ACTION_STEPS", {V.SUMMON: bad_data}):
+            with self.assertRaises(DataError):
+                self.chain(limit=3).run()
 
     def test_a_summon_of_100_does_not_slow_a_combat(self):
         """Catches: the overflow and excess-summon loops (one per extra minion) making a big summon slow.

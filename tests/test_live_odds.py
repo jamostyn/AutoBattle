@@ -214,3 +214,44 @@ class WorkerTests(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardDataNoteTests(unittest.TestCase):
+    def test_log_stat_lines_reach_the_app_once(self):
+        """Catches: a card-data line (stats the log corrects) handed to the app again each combat, lost,
+        or the app's problems list taking a line twice. No window: the overlay only forwards these."""
+        from autobattle.gui.app_shell import merge_problems, problems_note
+        board = OddsBoard({}, {}, lambda *a: None)
+        board.entries = [OddsEntry(1, 1, notes=["Card A: using the log"]),
+                         OddsEntry(1, 2, notes=["Card A: using the log", "Card B: using the log"])]
+        self.assertEqual(board.new_notes(), ["Card A: using the log", "Card B: using the log"])
+        self.assertEqual(board.new_notes(), [])
+        problems = ["Effect catalog, card X: bad."]
+        self.assertEqual(merge_problems(problems, ["Card A: using the log"] * 2), ["Card A: using the log"])
+        self.assertEqual(merge_problems(problems, ["Card A: using the log"]), [])
+        self.assertEqual(problems_note(len(problems)), "2 card data problems (Help > Card data problems...)")
+
+
+class ErrorMarkTests(unittest.TestCase):
+    def test_battles_stopped_by_a_program_error_show_on_the_overlay_and_stay_out_of_the_odds(self):
+        """Catches: errored battles counted as ties or in the shares, lost when the stages are added up,
+        or not shown on the overlay's line and default view (solo and Duos)."""
+        from autobattle.duos import DuosResult, DuosStats
+        from autobattle.live_odds import _add, compact_text
+        from autobattle.simulate import Stats
+        part = Stats(runs=4, wins_a=3)
+        part.add_error("RuntimeError: x")
+        total = Stats()
+        _add(total, part)
+        self.assertEqual((total.runs, total.errors, total.first_error), (4, 1, "RuntimeError: x"))
+        self.assertEqual(total.percent(total.wins_a), 100.0)
+        entry = OddsEntry(1, 1, stats=total)
+        self.assertIn("1 program error · 4 runs", format_line(entry))
+        self.assertIn("1 program error", compact_text([entry]))
+        duos = DuosStats()
+        duos.add(DuosResult("A", 3))
+        duos.add(DuosResult(None, 0, error="RuntimeError: y"))
+        both = DuosStats()
+        both.merge(duos)
+        self.assertEqual((both.runs, both.errors, both.ties, both.percent(both.wins_a)), (2, 1, 0, 100.0))
+        self.assertIn("1 program error", format_line(OddsEntry(1, 2, stats=both, duos=True)))

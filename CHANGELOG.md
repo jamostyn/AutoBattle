@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.5] - 2026-12-11
+- When a game's log shows a card created with different stats or tier than the card file (the game changed
+  the card), fights of that game use the log's values for minions made from that card during the fight
+  (comebacks, summons, copies). The difference is listed under Help > Card data problems.
+- Long chains of summons are now cut only after 1,000 summoning effects (was 100), and chains that deep
+  really run: before, a chain about 140 effects deep stopped early and was counted as a tie without notice.
+- A battle stopped by a mistake in the program is no longer counted as a tie: it is left out of the odds and
+  the results (and the overlay line) say how many battles it happened to.
+- "Whenever you would summon a minion with no room" effects now fire once per summon that has minions left
+  over, as in the game (before: once per minion left over, so twice as often for "summon two"). An effect
+  can still be set to fire for each minion left over (new box in the effect form). A summon's own "for each
+  that doesn't fit" part still counts every minion.
+- New effect targets for "set off a neighbour's deathrattle": a random neighbour with a deathrattle (kept for
+  the extra runs of the same deathrattle) or both neighbours.
+- The limit on long summon chains counts summoning effects, not minions.
+- Card effects changed in the card data: import card data again after updating.
+
 ## [0.1.4] - 2026-12-11
 - Test copies ("Save a test copy", `--out FOLDER` on the command line) go to a folder you choose with
   File > Choose test-copy folder.... Until you choose, the installed app uses the exports folder in your

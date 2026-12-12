@@ -68,7 +68,8 @@ class Overlay:
     start: False in tests, which call tick() themselves."""
 
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
-                 saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None):
+                 saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None,
+                 on_problems=None):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
@@ -76,6 +77,8 @@ class Overlay:
         odds_worker: the OddsWorker the board submits to; closed with the overlay.
         detailed: start in the full view (default: only the odds line).
         on_close: called once when the overlay has closed (the app uses it to update its menu).
+        on_problems: called on the window thread with new card-data lines (cards whose base stats in the
+            log differ from the card file), for the app's Help > Card data problems list.
         games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are."""
         self.games_dir, self.recorder = games_dir, None
         self.detailed = detailed
@@ -95,7 +98,7 @@ class Overlay:
         self.problem = ""
         self.alpha = DEFAULT_ALPHA
         self._job = None
-        self.closed, self.on_close = False, on_close
+        self.closed, self.on_close, self.on_problems = False, on_close, on_problems
         self._drag = (0, 0)
         self._build()
         if log_path is not None:
@@ -362,6 +365,9 @@ class Overlay:
                 new = self.follower.poll(max_bytes=PIECE_BYTES)
                 if self.odds is not None:
                     self.odds.update(new, self.follower.reader, self.follower.behind)
+                    notes = self.odds.new_notes()
+                    if notes and self.on_problems is not None:
+                        self.on_problems(notes)
                 self._record_games()
                 self.board = board_now(self.follower.reader, self.board)
                 self.problem = ""
@@ -439,7 +445,7 @@ def _no_activate_on_windows(window):
         pass  # not fatal: the overlay may take focus when clicked
 
 
-def open_overlay(parent, log_path=None, on_close=None):
+def open_overlay(parent, log_path=None, on_close=None, on_problems=None):
     """Open the overlay as a window of the running app (`parent`: the main window). Returns the
     Overlay; its `is_open` says whether it is still there."""
     window = tk.Toplevel(parent)
@@ -458,4 +464,4 @@ def open_overlay(parent, log_path=None, on_close=None):
     worker = OddsWorker(cards, catalog)
     return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(),
                    saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
-                   games_dir=GAMES_DIR, on_close=on_close)
+                   games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems)

@@ -736,6 +736,18 @@ class PerCombatWindowTests(WindowCase):
         editor.show_details()
         self.assertNotIn("at_least", editor.get_effect())
 
+    def test_form_saves_for_each_minion_with_no_room(self):
+        """Catches: the 'for each minion with no room' box not reaching the stored effect, or sticking on other triggers."""
+        editor = EffectEditor(self.holder, self.library, FakePrompts(), own_name="Me")
+        editor.trigger.set(V.TRIGGERS[V.EXCESS_SUMMON])
+        editor.show_details()
+        self.assertNotIn(V.EACH_EXCESS, editor.get_effect())
+        editor.each_excess.set(True)
+        self.assertIs(editor.get_effect()[V.EACH_EXCESS], True)
+        editor.trigger.set(V.TRIGGERS[V.FRIEND_DIES])
+        editor.show_details()
+        self.assertNotIn(V.EACH_EXCESS, editor.get_effect())
+
     def test_form_saves_buff_filters_aura_tier_and_hand_discard(self):
         """Catches: the keyword / odd-even tier / highest tier / discard choices not reaching the stored effect,
         or sticking when left on 'any'."""
@@ -1178,7 +1190,7 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.preferences = settings.Settings(Path(folder.name) / "settings.json")
 
     def shell(self):
-        def open_overlay(parent, on_close=None):
+        def open_overlay(parent, on_close=None, on_problems=None):
             self.made.append(FakeOverlay(on_close))
             return self.made[-1]
         return AppShell(self.top, FakePrompts(), self.above, backend=False, open_overlay=open_overlay,
@@ -1299,9 +1311,20 @@ class OverlayInTheAppTests(unittest.TestCase):
                          preferences=self.preferences, game_running=lambda: False,
                          card_problems=["Effect catalog, card X: bad.", "Effect catalog, card Y: bad."],
                          dialog=lambda parent, problems: shown.append(problems))
-        self.assertIn("2 card effects skipped", shell.status.cget("text"))
+        self.assertIn("2 card data problems", shell.status.cget("text"))
         shell.help_menu.invoke(shell.help_menu.index("Card data problems..."))
         self.assertEqual(shown, [shell.card_problems])
+        shell.quit()
+
+    def test_card_data_lines_found_later_join_the_list_and_the_help_entry(self):
+        """Catches: lines the overlay finds while running (stats the log corrects) not reaching the Help
+        list or the status line, the Help entry missing when there were none at start, or added twice."""
+        shell = self.shell()
+        shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
+        shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
+        self.assertIn("1 card data problem ", shell.status.cget("text"))
+        self.assertEqual(shell.help_menu.index("end"), 0)   # exactly one entry: the problems list
+        self.assertEqual(shell.help_menu.entrycget(0, "label"), "Card data problems...")
         shell.quit()
 
     def test_no_skipped_card_effects_means_a_blank_status_and_no_help_entry(self):

@@ -64,6 +64,7 @@ class EffectEditor(ttk.Frame):
         self.hero_limit = tk.StringVar(value="15")   # aura_hero_low: most hero health it applies at
         self.keyword = tk.StringVar(value=next(iter(V.KEYWORD_CHOICES.values())))
         self.per_type = tk.BooleanVar(value=False)
+        self.each_excess = tk.BooleanVar(value=False)  # excess_summon: once per extra minion
         self.keep_keywords = tk.BooleanVar(value=False)
         self.except_summoned = tk.BooleanVar(value=False)
         self.return_copy = tk.BooleanVar(value=False)
@@ -306,6 +307,9 @@ class EffectEditor(ttk.Frame):
                                                      [NO_COUNTER] + list(V.COUNTERS.values()))))
         if trigger == V.REACHES_ATTACK:
             rows.append(("At least", number_box(self.details, self.at_least, 1, V.MAX_STAT)))
+        if trigger == V.EXCESS_SUMMON:
+            rows.append(("", ttk.Checkbutton(self.details, text="For each minion with no room (not once per summon)",
+                                             variable=self.each_excess)))
         if trigger in V.EVENT_TYPE_TRIGGERS:
             rows.append(("Only friendly", self._choice(self.event_kind, [ANY_TYPE] + self.group_choices())))
             rows.append(("Only if it has", self._choice(self.event_trigger,
@@ -333,6 +337,8 @@ class EffectEditor(ttk.Frame):
                 effect[V.AVENGE_COUNTER] = key_for(V.COUNTERS, self.avenge_counter.get())
         if trigger == V.REACHES_ATTACK:
             effect["at_least"] = read_int(self.at_least, "At least")
+        if trigger == V.EXCESS_SUMMON and self.each_excess.get():
+            effect[V.EACH_EXCESS] = True
         if trigger in V.EVENT_TYPE_TRIGGERS and self.event_kind.get() != ANY_TYPE:
             effect["event_type"] = self.event_kind.get()
         if trigger in V.EVENT_TYPE_TRIGGERS and self.event_trigger.get() != ANY_TRIGGER:
