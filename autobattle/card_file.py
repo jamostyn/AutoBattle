@@ -15,7 +15,6 @@ from . import vocabulary as V
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, PlayerCard
 from .paths import CARD_DATA_DIR
-from .paths import CARD_DATA_DIR
 
 DEFAULT_PATH = CARD_DATA_DIR / "cards" / "cards.json"
 SOURCE_URL = "https://api.hearthstonejson.com/v1/latest/enUS/cards.json"
@@ -179,12 +178,13 @@ def minion_types(info, library):
     return names
 
 
-def minion_from_card(info, library):
-    """A library minion with the card's own name, tier, base stats, types and
+def minion_from_card(info, library, name=None):
+    """A library minion with the card's own name (or `name`), tier, base stats, types and
     keywords (effects are added separately), matched to its card id. Not saved."""
-    name = info.name + (V.GOLDEN_SUFFIX if info.golden else "")
-    if name in library.minions:
-        name = f"{name} ({info.card_id})"
+    if name is None:
+        name = info.name + (V.GOLDEN_SUFFIX if info.golden else "")
+        if name in library.minions:
+            name = f"{name} ({info.card_id})"
     keywords = [ours for tag, ours in LOG_KEYWORDS.items() if tag in info.mechanics]
     minion = Minion(name=name, tier=info.tier, attack=info.attack, health=info.health,
                     types=minion_types(info, library), keywords=keywords, pool=info.pool)

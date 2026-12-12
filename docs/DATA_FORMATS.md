@@ -7,6 +7,11 @@ a fresh library. The shapes are defined in `autobattle/models.py`.
 The `data/` folder is tracked in the private workspace repo (backup) but is
 private: never in a public release (see CLAUDE.md, "Private material").
 Saved game logs are the exception: they are not in `data/` (below).
+The file holds only the user's own (custom) minions. The card catalog's minions (every Battlegrounds
+minion in the card file, `catalog_minions.py`) are made in memory at start, never written here:
+`Library.save` skips every name in `library.catalog` and the `card_ids` that point at them. Warbands
+may use them by name (names are the card's name, with " (golden)" for golden cards, and the card id
+added when two catalog cards share a name or a custom minion has it). A custom copy is a normal entry.
 
 ```json
 {
@@ -260,6 +265,11 @@ fetched once: `card/<card id>.png` (the whole Battlegrounds card, 256 x
 hover). PNG because tkinter shows it without extra
 packages; the source's plain art is JPEG only. Delete the folder to fetch
 again. About 150 KB per card (checked 2026-12-10).
+`golden_to_normal.json` (written by `tools/fetch_all_art`): golden ids without "_G" -> normal card.
+Count what the app finds, with no network: `python3 -m tools.fetch_all_art --check [--folder CARD_DATA]`
+(2026-12-11, source and an import into a fresh folder alike: 2,866 of 2,874 Battlegrounds minions, golden
+ones included; the 8 left are test / skin / token cards and one golden-only id, all 404 on the art site).
+Card-data import copies the whole folder, `tile/` included.
 
 ## Saved logs folder (private user data, made by the program)
 Where: ONE setting, `ARCHIVE_DIR` in `autobattle/log_archive.py`; env

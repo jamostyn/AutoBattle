@@ -410,6 +410,35 @@ class CardArtTests(FolderCase):
         (self.folder / card_art.GOLDEN_MAP).write_text(json.dumps(found))
         self.assertEqual(art_path("OLD_UPS_1", CARD, self.folder), art_path("FAKE_N", CARD, self.folder))
 
+    def test_golden_list_made_after_the_first_lookup_is_still_found(self):
+        # Catches: the empty golden list being remembered while card data was not imported yet,
+        # so older golden ids stayed pictureless until the app restarted.
+        folder = self.folder / "later"
+        self.assertEqual(art_path("OLD_UPS_1", CARD, folder).name, "OLD_UPS_1.png")
+        folder.mkdir()
+        (folder / card_art.GOLDEN_MAP).write_text(json.dumps({"OLD_UPS_1": "FAKE_N"}))
+        self.assertEqual(art_path("OLD_UPS_1", CARD, folder).name, "FAKE_N.png")
+
+    def test_check_counts_what_the_app_finds_and_import_keeps_it_findable(self):
+        # Catches: pictures the app cannot find (wrong id form, golden, not copied by the card-data
+        # import into the app's own folder), and the app looking outside its card-data folder.
+        from autobattle import card_data_import, paths
+        from tools.fetch_all_art import coverage
+
+        def card(cid, golden=False, bg=True, kind="MINION"):
+            return CardInfo(cid, cid, kind, 1, 1, 1, [], [], "", golden, battlegrounds=bg)
+        cards = {"FAKE_N": card("FAKE_N"), "FAKE_N_G": card("FAKE_N_G", True), "FAKE_GONE": card("FAKE_GONE"),
+                 "FAKE_SPELL": card("FAKE_SPELL", kind="SPELL"), "FAKE_OTHER": card("FAKE_OTHER", bg=False)}
+        source, target = self.folder / "src", self.folder / "app"
+        (source / "card_art" / "card").mkdir(parents=True)
+        (source / "card_art" / "card" / "FAKE_N.png").write_bytes(b"\x89PNG\r\n\x1a\nx")
+        (source / "tavern_rules.json").write_text("{}")
+        self.assertEqual(coverage(cards, source / "card_art"), (2, ["FAKE_GONE"]))
+        card_data_import.import_card_data(source, dest=target)
+        self.assertEqual(coverage(cards, target / "card_art"), (2, ["FAKE_GONE"]))
+        self.assertEqual(card_art.ART_DIR, paths.CARD_DATA_DIR / "card_art")
+        self.assertEqual(ArtLoader().folder, card_art.ART_DIR)   # every window's pictures come from there
+
     def test_ids_from_the_log_cannot_leave_the_folder(self):
         # Catches: a card id like "../x" writing outside data/card_art.
         with self.assertRaises(DataError):
