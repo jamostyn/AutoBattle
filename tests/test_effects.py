@@ -2220,12 +2220,9 @@ class BigSummonTests(unittest.TestCase):
         self.assertTrue(fight.capped and fight.last_cut)
         self.assertEqual(len(side.fighters), before)
 
-    @mock.patch.object(V, "MAX_CHAIN_SUMMONS", 50)
     def test_an_endless_chain_is_cut_flagged_and_reaches_the_results(self):
         """Catches: a chain over the limit running on (or crashing), not being flagged, or the flag
-        not reaching the odds output the user reads. The limit is lowered here: an endless chain nests
-        each summon inside the last, and Python's own depth limit (about 140 such steps) would stop it
-        first at the real limit of 1000 (the battle then ends as a stalled tie)."""
+        not reaching the odds output the user reads."""
         echo = mk("Echo", 0, 50, effects=[fx(V.EXCESS_SUMMON, V.SUMMON, minion="Bone", count=1)])
         popper = mk("Pop", 1, 1, keywords=[V.TAUNT], effects=[fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10)])
         endless = battle([popper, echo] + [mk("F", 0, 9)] * 5,
@@ -2244,6 +2241,58 @@ class BigSummonTests(unittest.TestCase):
     @staticmethod
     def _setup(fight):
         return fight.minions, *[Warband(s.label, 1, [Slot(f.name) for f in s.fighters]) for s in fight.sides]
+
+    def chain(self, limit=None):
+        """A full board where one deathrattle starts a chain: every summon with no room sets off one more
+        summon with no room, each inside the last (limit: how many times the listener may run)."""
+        echo = mk("Echo", 0, 50, effects=[fx(V.EXCESS_SUMMON, V.SUMMON, minion="Bone", count=1,
+                                              **({"limit": limit} if limit else {}))])
+        popper = mk("Pop", 1, 1, keywords=[V.TAUNT],
+                    effects=[fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10)])
+        return battle([popper, echo] + [mk("F", 0, 9)] * 5, [mk("Foe", 2, 50)],
+                      extra=[mk("Bone", 1, 1, types=["Undead"])])
+
+    def test_a_chain_500_deep_runs_to_its_end(self):
+        """Catches: a deep chain stopped by Python's own depth limit (it used to end, unflagged, as a
+        tie at about 140 nested steps), cut by the chain limit too early, or reported as an error."""
+        fight = self.chain(limit=500)
+        echo = next(f for f in fight.sides[0].fighters if f.name == "Echo")
+        result = fight.run()
+        self.assertEqual(echo.runs, {0: 500})
+        self.assertEqual(fight._chain_summons, 501)   # the deathrattle's summon + 500, all one chain
+        self.assertFalse(result.capped)
+        self.assertEqual(result.error, "")
+        self.assertFalse(any("Battle stopped" in line for line in result.log))
+
+    def test_a_chain_past_1000_hits_the_limit_and_is_flagged(self):
+        """Catches: the chain limit not reached (another stop first) or not flagged at the real limit."""
+        fight = self.chain(limit=V.MAX_CHAIN_SUMMONS + 1)
+        result = fight.run()
+        self.assertEqual(V.MAX_CHAIN_SUMMONS, 1000)
+        self.assertTrue(result.capped)
+        self.assertEqual(fight._chain_summons, V.MAX_CHAIN_SUMMONS)
+        self.assertEqual(result.error, "")
+
+    def test_a_program_error_in_a_battle_is_flagged_never_a_tie(self):
+        """Catches: an unexpected error inside an effect scored as a tie (silently), left out of the
+        warning, or counted in the odds; a data problem must still be raised."""
+        def broken(battle, effect, moment):
+            raise RuntimeError("planted")
+        fight = self.chain(limit=3)
+        setup = self._setup(fight)
+        with mock.patch.dict("autobattle.actions.ACTION_STEPS", {V.SUMMON: broken}):
+            result = fight.run()
+            stats = run_many(*setup, runs=4, seed=1)
+        self.assertIsNone(result.winner)
+        self.assertIn("RuntimeError: planted", result.error)
+        self.assertEqual((stats.runs, stats.errors, stats.ties, stats.wins_a + stats.wins_b), (4, 4, 0, 0))
+        self.assertTrue(any("4 of 4 battles hit a program error" in line for line in summary_lines(stats, "A", "B")))
+
+        def bad_data(battle, effect, moment):
+            raise DataError("no such minion")
+        with mock.patch.dict("autobattle.actions.ACTION_STEPS", {V.SUMMON: bad_data}):
+            with self.assertRaises(DataError):
+                self.chain(limit=3).run()
 
     def test_a_summon_of_100_does_not_slow_a_combat(self):
         """Catches: the overflow and excess-summon loops (one per extra minion) making a big summon slow.

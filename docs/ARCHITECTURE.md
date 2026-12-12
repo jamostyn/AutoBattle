@@ -45,9 +45,10 @@ Exception: `tools/` scripts (run by hand, never imported by the app) may draw im
 | `autobattle/duos.py` | Duos team fights (rules checked on one real game except survivors' start of combat; one switch each): `run_duos` chains Battles (`DuosFight`), `DuosStats`, `simulate_duos` (stoppable) | combat, auras, models, vocabulary |
 | `autobattle/duos_odds.py` | Plain text for Duos odds: ways to end, overlay line (`short_line`), `outcome_lines` | replay_fight (`SPREAD_SHOWN`) |
 | `autobattle/simulate.py` | Running a matchup many times (can be stopped early), the result table | combat |
-| `autobattle/combat.py` | One battle: turn order, attacks, deaths (each side keeps its list of dead), when each effect fires | actions, auras, models, vocabulary |
+| `autobattle/combat.py` | One battle: turn order, attacks, deaths (each side keeps its list of dead), when each effect fires. Every method that can set off more effects (`CHAIN_STEPS`) is a step, `<name>_steps` (a generator run by `steps.drive`), plus a plain version of the old name for callers outside a chain; a subclass overrides the step (checked at class creation). `run` scores a program error as `Result.error`, never as a tie | actions, auras, models, steps, vocabulary |
+| `autobattle/steps.py` | Runs chains of effects from its own list instead of nested calls (`drive`; `plain` / `stepped` make the plain versions), so a chain hundreds deep never meets Python's recursion limit; order is exactly that of plain calls | nothing |
 | `autobattle/auras.py` | Always-on stat bonuses: what each minion gets from auras now, and bringing its stats up to date when the board or the dead list changes | actions (`in_group`), vocabulary |
-| `autobattle/actions.py` | What effects do: target rules, each action's runner (`ACTION_RUNNERS`) | custom (for `EffectContext`), models, vocabulary |
+| `autobattle/actions.py` | What effects do: target rules, each action's runner (`ACTION_RUNNERS`, plain; `ACTION_STEPS`, what the engine runs: the step version of runners that can set off more effects) | custom (for `EffectContext`), models, steps, vocabulary |
 | `autobattle/custom.py` | Finding/loading effect files; the `ctx` they get | models, vocabulary |
 | `autobattle/example_effects/` | Made-up example effect files (data, not imported by code) | custom's `ctx` only |
 | `autobattle/game_story.py` | A whole game turn by turn from `Power.log` (`StoryReader`, a `LogReader`): heroes offered, taverns seen (minions and spell), buys, sells, level-ups, boards, attacks, result; plain text for a game or one turn | board_now (the tavern rules, `Seen`), game_log |
@@ -98,10 +99,17 @@ Rules that follow from this:
 - `actions.py` and `custom.py` reach the battle only through its public
   methods and state (the `battle.` uses in actions.py: e.g. `template`,
   `new_fighter`, `summon_into`, `deal`, `attack_now`, `run_deathrattles`,
-  `copy_fighter`, `dead`, `minions`, `rng`), never its `_` methods.
+  `copy_fighter`, `dead`, `minions`, `rng`), never its `_` methods; runner steps
+  yield the `*_steps` versions of those methods. One exception, kept from before:
+  a summon's own "any that don't fit" part runs `battle._run_effect_steps`.
+  `custom.py` scripts are plain user code: their summon runs its chain with a
+  nested `drive` (only custom effects can deepen Python's stack).
 - All user-facing failures are raised as `models.DataError`; button actions
   wrapped in `guarded` show them as a pop-up. Any other exception is a bug and
-  `app.main` shows it in an "Unexpected error" pop-up.
+  `app.main` shows it in an "Unexpected error" pop-up. Exception (R57, Jack): a bug
+  inside one simulated battle does not stop the run; `Battle.run` ends that battle
+  with `Result.error`, `Stats.errors` / `DuosStats.errors` count it outside the odds,
+  and the result text, the Battle tab and the overlay line say so (never a tie).
 - Window parts never call `messagebox` or `Toplevel` directly: pop-ups go
   through `Prompts`, new windows through the `dialog` argument. Tests replace
   both, so the window tests never show anything.

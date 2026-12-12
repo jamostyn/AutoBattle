@@ -129,7 +129,8 @@ def frame_at(recording, number):
         return Frame(start, {}, "Start of the fight", None, 0, last)
     if number == last:
         who = {"A": "Warband A (you)", "B": "Warband B (opponent)"}.get(result.winner)
-        text = f"{who} wins and deals {result.damage} damage" if who else "Tie"
+        text = (f"Stopped on a program error ({result.error}); not a tie" if result.error
+                else f"{who} wins and deals {result.damage} damage" if who else "Tie")
         return Frame(end, {}, text, None, number, last)
     step = steps[number - 1]
     return Frame(step.boards, step.roles, step.text, arrow(step), number, last)

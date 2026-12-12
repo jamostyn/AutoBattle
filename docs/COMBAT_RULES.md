@@ -9,7 +9,7 @@ fix the rule here and in `autobattle/combat.py` (flow, timing) or
 `autobattle/actions.py` (what effects do) together.
 
 ## Turn order
-- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 1,000 summoning effects (100 until R57; Jack raised it) (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
+- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 1,000 summoning effects (100 until R57; Jack raised it; since R57 chains this deep really run, they no longer stop at Python's own depth limit) (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
 - "Start of combat" effects run first (sides in random order; on each side the
   player cards first, then minions left to right).
 - The side with more minions attacks first. Equal sizes: coin flip.
@@ -116,6 +116,8 @@ count only one minion type; for avenge, other deaths do not count toward X.
   effect finishes, then fire in the order they happened.
 - Safety stop: more than 5000 effect runs in one battle means effects keep
   setting each other off; the battle is scored a tie.
+- However deep a chain goes (each effect set off inside the last), it runs to its end in the same
+  order; only the two limits above stop it (it used to stop at about 140 nested steps).
 
 ## What effects do
 - The actions are listed in `vocabulary.ACTIONS`; the basics are summon,
@@ -361,6 +363,8 @@ count only one minion type; for avenge, other deaths do not count toward X.
 ## Result
 - Winner deals: its player tier + the tier of each surviving minion.
 - Both boards empty, or a stalled battle: tie, 0 damage.
+- A battle stopped by a program error (a bug, not a rule) is never scored: it is counted apart and
+  the results say how many.
 
 ## Duos (team fights) - checked on one real game, 2026-12-10
 `autobattle/duos.py` chains ordinary battles (the Battle itself is unchanged); each rule is ONE switch there.

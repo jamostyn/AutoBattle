@@ -19,7 +19,7 @@ from .duos import DuosStats, simulate_duos
 from .duos_odds import short_line
 from .models import DataError
 from .replay_fight import WINNER, setup_duos, setup_fight, simulate
-from .simulate import Stats
+from .simulate import Stats, error_mark
 
 STAGES = (200, 800, 2000)   # battles added per step: 200, then 1000, then 3000 in all
 KEEP = 3                    # combats kept on screen
@@ -80,6 +80,9 @@ def _add(total, part):
     total.wins_a += part.wins_a
     total.wins_b += part.wins_b
     total.ties += part.ties
+    total.capped += part.capped
+    if part.errors:
+        total.add_error(part.first_error, part.errors)
     total.damage_a += part.damage_a
     total.damage_b += part.damage_b
     total.outcomes.update(part.outcomes)
@@ -135,7 +138,7 @@ def format_line(entry):
     gain = f"+{stats.average_damage(stats.damage_a, stats.wins_a):.1f}"
     loss = f"-{stats.average_damage(stats.damage_b, stats.wins_b):.1f}"
     line = (f"{head}win {stats.percent(stats.wins_a):.0f}% · tie {stats.percent(stats.ties):.0f}% · "
-            f"loss {stats.percent(stats.wins_b):.0f}% · avg dmg {gain} / {loss} · {stats.runs} runs")
+            f"loss {stats.percent(stats.wins_b):.0f}% · avg dmg {gain} / {loss}{error_mark(stats)} · {stats.runs} runs")
     if entry.rough:
         more = len(entry.rough) - ROUGH_NAMED
         line += " · rough: " + ", ".join(entry.rough[:ROUGH_NAMED]) + (f" +{more}" if more > 0 else "")
@@ -160,7 +163,8 @@ def compact_text(entries):
     if stats is None or not stats.runs:
         return entry.note or "working out the odds…"
     return (f"Win {stats.percent(stats.wins_a):.0f}% · Tie {stats.percent(stats.ties):.0f}% · "
-            f"Loss {stats.percent(stats.wins_b):.0f}%" + (f" ({entry.refined})" if entry.refined else ""))
+            f"Loss {stats.percent(stats.wins_b):.0f}%" + error_mark(stats)
+            + (f" ({entry.refined})" if entry.refined else ""))
 
 
 class OddsBoard:

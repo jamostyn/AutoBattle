@@ -70,6 +70,7 @@ class BattleTab(ttk.Frame):
         result = Battle(self.library.minions, warband_a, warband_b, keep_log=True,
                         scripts=self.library.scripts,
                         player_cards=self.library.player_cards).run()
-        ending = ("Result: tie" if result.winner is None
+        ending = (f"Result: stopped on a program error ({result.error}); not a tie" if result.error
+                  else "Result: tie" if result.winner is None
                   else f"Result: {result.winner} wins and deals {result.damage} damage")
         self.show(result.log + ["", ending])

@@ -9,6 +9,7 @@ only shows what is possible, never whether the odds are right.
 """
 
 from .replay_fight import SPREAD_SHOWN
+from .simulate import error_lines, error_mark
 
 UNCHECKED = "survivors' start-of-combat effects are a guess; the rest was checked on one real Duos game."
 BOARD_WORDS = {"A1": "your first board", "A2": "your second board",
@@ -41,7 +42,7 @@ def short_line(stats):
     """The overlay's text for a Duos fight (after "vs <hero>: "): team odds and the 2 most common
     ways it ends; kept short so it wraps to about 3 rows."""
     head = (f"Duos you win {stats.percent(stats.wins_a):.0f}% · tie {stats.percent(stats.ties):.0f}% · "
-            f"they win {stats.percent(stats.wins_b):.0f}% · {stats.runs} runs")
+            f"they win {stats.percent(stats.wins_b):.0f}%{error_mark(stats)} · {stats.runs} runs")
     top = [f"{text} {stats.percent(n):.0f}%" for text, n in endings(stats)[:2]]
     return head + (" · " + "; ".join(top) if top else "")
 
@@ -52,6 +53,7 @@ def outcome_lines(stats):
              f"  You win: {stats.percent(stats.wins_a):5.1f}%   They win: {stats.percent(stats.wins_b):5.1f}%"
              f"   Tie: {stats.percent(stats.ties):5.1f}%", "  Ways it ends:"]
     lines += [f"    {stats.percent(n):5.1f}%  {text}" for text, n in endings(stats)]
+    lines += error_lines(stats)
     for winner, who in (("A", "you win"), ("B", "they win")):
         spread = sorted(stats.damage_spread(winner), key=lambda pair: -pair[1])[:SPREAD_SHOWN]
         if spread:
