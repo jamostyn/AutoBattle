@@ -1211,9 +1211,13 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell.help_menu.invoke(shell.help_menu.index("Card data problems..."))
         self.assertEqual(shown, [shell.card_problems])
         shell.quit()
-        plain = self.shell()
-        self.assertEqual(plain.status.cget("text"), "")
-        plain.quit()
+
+    def test_no_skipped_card_effects_means_a_blank_status_and_no_help_entry(self):
+        """Catches: the problems note or Help entry shown when nothing was skipped."""
+        shell = self.shell()
+        self.assertEqual(shell.status.cget("text"), "")
+        self.assertIsNone(shell.help_menu.index("end"))  # no updater here, so Help is empty
+        shell.quit()
 
     def test_the_switch_is_saved_and_a_hand_closed_overlay_stays_closed(self):
         """Catches: the checkbox not stopping the auto-open or not being saved, and the overlay
