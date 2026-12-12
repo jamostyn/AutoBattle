@@ -63,7 +63,7 @@ class CatalogMinionTests(unittest.TestCase):
     def test_catalog_minions_get_their_effects_and_a_bad_entry_only_costs_its_own(self):
         """Catches: effects missing from catalog minions, or one broken catalog entry
         stopping the rest (and leaving unmarked minions that would be saved)."""
-        bad = [{"trigger": V.DEATHRATTLE, "action": V.SUMMON, "minion_card": "FAKE_A", "count": 10}]
+        bad = [{"trigger": V.DEATHRATTLE, "action": V.SUMMON, "minion_card": "FAKE_A", "count": 0}]
         problems = self.add({"FAKE_A": DEATH, "FAKE_B1": bad})
         self.assertEqual(self.library.minions["Made Up Cat"].effects, DEATH)
         self.assertEqual(self.library.minions["Twin (FAKE_B1)"].effects, [])

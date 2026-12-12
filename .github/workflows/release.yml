@@ -3,6 +3,8 @@ name: Release
 # Runs only in the public repository, when a version tag (v0.2.0, ...) is pushed. On a Mac with an
 # Apple chip and on Windows: install the pinned tools, run the whole test suite, build the app, run
 # the built app's own --self-test, work out its SHA-256, and attach both to a DRAFT GitHub Release.
+# ONE small job ("draft") makes that draft first (or reuses the tag's existing draft or release);
+# the build jobs only upload to it. Drafts do not lock a tag, so two jobs each creating one made two.
 # Any failing step stops that platform. The draft is published by hand once both are green; users'
 # apps only see a release after that. Nothing is signed (that costs money).
 on:
@@ -12,8 +14,32 @@ on:
 permissions:
   contents: write   # create the draft release and attach files; nothing else
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false   # a re-run waits its turn; it never races another
+
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Make the draft release, or reuse the one for this tag
+        run: |
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fxq "$TAG"; then
+            echo "A release (draft or published) for $TAG exists; reusing it."
+          else
+            awk -v v="${TAG#v}" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+            gh release create "$TAG" --draft --title "Autobattler Helper ${TAG#v}" --notes-file notes.md
+          fi
+
   build:
+    needs: draft
     strategy:
       fail-fast: false   # one system failing should not hide the other's result
       matrix:
@@ -62,13 +88,9 @@ jobs:
           $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--self-test", "$PWD\dist\check.txt" -Wait -PassThru
           Get-Content dist\check.txt
           if ($p.ExitCode -ne 0) { exit 1 }
-      - name: Attach to the draft release
+      - name: Attach to the draft release (made by the draft job)
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then asset="AutobattlerHelper-mac-arm64.zip"; else asset="AutobattlerHelper-windows-x64.exe"; fi
           cat "dist/$asset.sha256"
-          awk -v v="${TAG#v}" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
-          # The other platform's job may have created the draft a moment ago.
-          gh release create "$TAG" --draft --title "Autobattler Helper ${TAG#v}" --notes-file notes.md \
-            || gh release view "$TAG" > /dev/null
           gh release upload "$TAG" "dist/$asset" "dist/$asset.sha256" --clobber

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1] - 2026-12-11
+- The Minions tab lists every Battlegrounds minion from the card catalog (read-only, with a
+  Catalog / Custom column; golden versions behind "Show golden"). Copy makes an editable custom
+  minion; your own minions still show alongside.
+- Golden minion pictures show straight after importing card data, without restarting.
+- The Tavern tab says plainly when the shop rules are missing instead of failing quietly.
+- Fixes for window objects being freed from background work (could crash on closing windows).
+
 ## [Unreleased]
 - The Minions tab lists every Battlegrounds minion from the card data (read-only; "Show golden" shows the
   golden ones) next to your own minions. Copy makes an editable version, and catalog minions can be used

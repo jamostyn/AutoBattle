@@ -148,6 +148,17 @@ class BuildFilesAgree(unittest.TestCase):
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("autobattle.__version__", workflow)
 
+    def test_only_one_job_creates_the_draft_release(self):
+        """Catches: build jobs that each create a release (drafts do not lock a tag, so two
+        drafts appeared, one empty), or a build that does not wait for the draft job."""
+        workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("gh release create"), 1)
+        draft_job, build_job = workflow.split("\n  build:\n")
+        self.assertIn("gh release create", draft_job)
+        self.assertIn("needs: draft", build_job)
+        self.assertNotIn("gh release create", build_job)
+        self.assertIn("--clobber", build_job)
+
     def test_the_icon_files_exist_and_are_the_ones_the_program_draws(self):
         """Catches: a stale icon file after the drawing changed."""
         from autobattle.gui.app_identity import icon_png

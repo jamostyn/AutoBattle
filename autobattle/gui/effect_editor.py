@@ -129,7 +129,7 @@ class EffectEditor(ttk.Frame):
         d = self.details
         if action == V.SUMMON:
             return [("Minion", self._choice(self.summon, self.summon_choices())),
-                    ("How many", number_box(d, self.count, 1, V.BOARD_SIZE)),
+                    ("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Attack", number_box(d, self.summon_attack, 0, V.MAX_STAT)),
                     ("Health", number_box(d, self.summon_health, 0, V.MAX_STAT)),
                     ("", ttk.Label(d, text="Blank attack/health: the card's own.", foreground="gray")),
@@ -147,18 +147,18 @@ class EffectEditor(ttk.Frame):
                     ("", ttk.Label(d, textvariable=self.overflow_note, foreground="gray", wraplength=360))
                     ] + self._counter_rows(action)
         if action == V.SUMMON_DEAD:
-            return [("How many", number_box(d, self.count, 1, V.BOARD_SIZE)),
+            return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Only type", self._choice(self.kind, [ANY_TYPE] + self.library.types)),
                     ("", ttk.Checkbutton(d, text="Plain copies (the card's own stats)", variable=self.plain))]
         if action == V.SUMMON_RANDOM:
-            return [("How many", number_box(d, self.count, 1, V.BOARD_SIZE)),
+            return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Only type", self._choice(self.kind, [ANY_TYPE] + self.library.types)),
                     ("", ttk.Checkbutton(d, text="Only minions with a deathrattle", variable=self.with_deathrattle)),
                     ("", ttk.Checkbutton(d, text="Only minions of your tavern tier", variable=self.own_tier)),
                     ("", ttk.Label(d, text="Picked from library minions marked 'in the shop pool'.",
                                    foreground="gray"))]
         if action == V.SUMMON_COMBINED:
-            return [("How many", number_box(d, self.count, 1, V.BOARD_SIZE)),
+            return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Parts", ttk.Entry(d, textvariable=self.parts, width=40)),
                     ("", ttk.Label(d, text="Library minion names, separated by commas.", foreground="gray")),
                     ("", ttk.Checkbutton(d, text="Also get a copy in the hand", variable=self.also_get))]
@@ -168,7 +168,7 @@ class EffectEditor(ttk.Frame):
                     ("", ttk.Label(d, text="Picked from library minions marked 'in the shop pool'.",
                                    foreground="gray"))]
         if action == V.SUMMON_FROM_HAND:
-            return [("How many", number_box(d, self.count, 1, V.BOARD_SIZE)),
+            return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Which", self._choice(self.pick, list(V.HAND_PICKS.values()))),
                     ("Only type", self._choice(self.kind, [ANY_TYPE] + self.library.types)),
                     ("+ Attack first", number_box(d, self.hand_attack, 0, V.MAX_STAT)),

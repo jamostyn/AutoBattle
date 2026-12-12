@@ -2120,6 +2120,23 @@ class OverflowTests(unittest.TestCase):
         with self.assertRaises(DataError):
             validate_effect(fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=1, overflow="x"))
 
+    def test_a_summon_of_more_than_the_board_holds_is_allowed_and_capped(self):
+        """Catches: a golden card's "summon ten" refused as invalid (it stopped the app at start-up),
+        or the extra summons not stopping at the board's room."""
+        bonus = {"trigger": V.DEATHRATTLE, "action": V.GAME_BUFF, "group": "Undead", "attack": 1, "health": 0}
+        effect = fx(V.DEATHRATTLE, V.SUMMON, minion="Bone", count=10, overflow=bonus)
+        validate_effect(effect)
+        with self.assertRaisesRegex(DataError, "Summon count"):
+            validate_effect({**effect, "count": V.MAX_SUMMON + 1})
+        watcher = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=1, health=0)
+        fight = player_battle([mk("Owner", 1, 1, effects=[watcher])], [mk("Foe", 0, 30)], [])
+        fight.minions["Bone"] = mk("Bone", 1, 1, types=["Undead"])
+        side, enemy = fight.sides
+        run_action(fight, effect, Moment(side.fighters[0], side, enemy, 1))
+        self.assertEqual(len(side.fighters), V.BOARD_SIZE)
+        self.assertEqual(side.game_bonus.get("Undead"), [4, 0])  # 10 summoned, 6 fit, 4 did not
+        self.assertEqual(side.fighters[0].attack, 5)  # "would summon an excess minion" fired once per attempt
+
 
 
 class AuraTests(unittest.TestCase):

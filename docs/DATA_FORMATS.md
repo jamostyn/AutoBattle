@@ -113,7 +113,9 @@ added when two catalog cards share a name or a custom minion has it). A custom c
 - Effect fields by action (the full list lives in `vocabulary.ACTION_FIELDS`;
   a field an action does not take, a misspelt one included, is refused when
   the effect is saved, never ignored):
-  - `summon`: `minion`, `count`, optional `keep_keywords: true` (they get this
+  - `summon`: `minion`, `count` (1 to `MAX_SUMMON`, 14: a golden card may say "summon ten"; the board holds 7, so
+    extras are not placed and each one counts as a summon attempt that did not fit: `overflow` runs and
+    "would summon an excess minion" triggers fire once per extra; same limit for the other summon actions), optional `keep_keywords: true` (they get this
     minion's bonus keywords), optional `attack`/`health` (their stats; left
     out = the card's own), optional `only_one: true` (skipped while one is on
     the board), optional `except_summoned: true` (avenge only: its own

@@ -9,7 +9,7 @@ fix the rule here and in `autobattle/combat.py` (flow, timing) or
 `autobattle/actions.py` (what effects do) together.
 
 ## Turn order
-- Each side holds up to 7 minions, left to right.
+- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits; each extra still counts as a summon attempt ("each that doesn't fit" and "would summon an excess minion" effects fire once per extra).
 - "Start of combat" effects run first (sides in random order; on each side the
   player cards first, then minions left to right).
 - The side with more minions attacks first. Equal sizes: coin flip.

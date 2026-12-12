@@ -1199,6 +1199,22 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertEqual(shell.file_menu.entrycget(1, "label"), OPEN_OVERLAY)
         shell.quit()
 
+    def test_skipped_card_effects_show_in_the_status_line_and_a_menu_never_a_pop_up(self):
+        """Catches: a bad catalog entry blocking start-up with a pop-up, the status line or Help entry
+        missing, or the entry shown when nothing was skipped."""
+        shown = []
+        shell = AppShell(self.top, FakePrompts(), self.above, backend=False, missing_text=lambda: None,
+                         preferences=self.preferences, game_running=lambda: False,
+                         card_problems=["Effect catalog, card X: bad.", "Effect catalog, card Y: bad."],
+                         dialog=lambda parent, problems: shown.append(problems))
+        self.assertIn("2 card effects skipped", shell.status.cget("text"))
+        shell.help_menu.invoke(shell.help_menu.index("Card data problems..."))
+        self.assertEqual(shown, [shell.card_problems])
+        shell.quit()
+        plain = self.shell()
+        self.assertEqual(plain.status.cget("text"), "")
+        plain.quit()
+
     def test_the_switch_is_saved_and_a_hand_closed_overlay_stays_closed(self):
         """Catches: the checkbox not stopping the auto-open or not being saved, and the overlay
         returning after the user closed it while the game runs."""
