@@ -275,6 +275,27 @@ class MinionsTabTests(WindowCase):
         tab.filter.search.set("cat")
         self.assertEqual(tab.table.get_children(), ("Alley Cat",))
 
+    def test_catalog_minions_are_listed_read_only_and_golden_is_a_checkbox(self):
+        """Catches: the card catalog missing from the list, its golden copies shown by default or
+        impossible to show, a catalog minion opening the editor, or Copy not making an editable one."""
+        self.library.minions["Cat"] = mk("Cat", 2, 2)
+        self.library.minions["Cat (golden)"] = mk("Cat (golden)", 4, 4)
+        self.library.catalog = {"Cat", "Cat (golden)"}
+        self.library.catalog_golden = {"Cat (golden)"}
+        self.library.put_minion(mk("Own (golden)", 1, 1))   # a custom golden-looking name stays visible
+        prompts = FakePrompts(texts=["Cat copy"])
+        tab = self.make_tab(prompts)
+        self.assertEqual(tab.table.get_children(), ("Cat", "Own (golden)"))
+        tab.filter.golden.set(True)
+        self.assertEqual(tab.table.item("Cat", "values")[0], "Catalog")
+        self.assertIn("Cat (golden)", tab.table.get_children())
+        tab.table.selection_set("Cat")
+        guarded(prompts, tab.edit)()
+        self.assertEqual((self.opened, len(prompts.errors)), ([], 1))
+        tab.copy()
+        self.assertEqual(self.saved().minions["Cat copy"].attack, 2)
+        self.assertEqual(list(self.saved().minions), ["Own (golden)", "Cat copy"])
+
     def test_delete_in_use_shows_problem(self):
         """Catches: deleting a minion a warband needs, or crashing instead of explaining."""
         self.seed(mk("Rat", 1, 1), warbands=[Warband("Left", 1, [Slot("Rat")])])

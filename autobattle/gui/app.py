@@ -5,6 +5,7 @@ import traceback
 from tkinter import messagebox, ttk
 
 from ..card_file import BUILDS_DIR
+from ..catalog_minions import add_from_card_data
 from ..custom import load_scripts
 from ..library import DEFAULT_PATH, Library
 from ..models import DataError
@@ -74,6 +75,13 @@ def main(path=DEFAULT_PATH):
         library.scripts = load_scripts()
     except DataError as problem:  # a broken effect file should not stop the app
         messagebox.showerror("Problem with an effect file", str(problem), parent=root)
+    try:
+        problems = add_from_card_data(library)  # the card catalog's minions, in memory (never saved)
+    except DataError as problem:  # the Minions list then shows only the user's own minions
+        problems = [str(problem)]
+    if problems:
+        shown = "\n".join(problems[:5]) + (f"\n... and {len(problems) - 5} more" if len(problems) > 5 else "")
+        messagebox.showwarning("Problem with the card data", shown, parent=root)
     LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
     notebook = build_app(root, library, prompts)
     shell = AppShell(root, prompts, notebook)

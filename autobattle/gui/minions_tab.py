@@ -1,4 +1,5 @@
-"""The Minions tab: a filterable table of the library with add/edit/copy/delete."""
+"""The Minions tab: a filterable table of the card catalog and the user's own minions, with
+add/edit/copy/delete (catalog minions are read-only; Copy makes an editable one)."""
 
 import copy
 import tkinter as tk
@@ -13,12 +14,14 @@ from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dial
 
 ALL_TIERS = "All tiers"
 ALL_TYPES = "All types"
-COLUMNS = [("tier", "Tier", 40), ("name", "Name", 170), ("stats", "Atk/HP", 70),
+CATALOG, CUSTOM = "Catalog", "Custom"
+COLUMNS = [("source", "Source", 60), ("tier", "Tier", 40), ("name", "Name", 170), ("stats", "Atk/HP", 70),
            ("types", "Types", 130), ("keywords", "Keywords", 200), ("effects", "Effects", 300)]
 
 
-def minion_row(minion):
-    return (minion.tier, minion.name, f"{minion.attack}/{minion.health}",
+def minion_row(minion, library=None):
+    source = CATALOG if library is not None and minion.name in library.catalog else CUSTOM
+    return (source, minion.tier, minion.name, f"{minion.attack}/{minion.health}",
             ", ".join(minion.types), ", ".join(V.display(k) for k in minion.keywords),
             "; ".join(describe_effect(e) for e in minion.effects))
 
@@ -32,6 +35,7 @@ class MinionFilter(ttk.Frame):
         self.search = tk.StringVar()
         self.tier = tk.StringVar(value=ALL_TIERS)
         self.kind = tk.StringVar(value=ALL_TYPES)
+        self.golden = tk.BooleanVar(value=False)
         ttk.Label(self, text="Search").pack(side="left")
         ttk.Entry(self, textvariable=self.search, width=18).pack(side="left", padx=PAD)
         tiers = [ALL_TIERS] + [str(t) for t in range(V.MIN_TIER, V.MAX_TIER + 1)]
@@ -39,7 +43,8 @@ class MinionFilter(ttk.Frame):
                      width=8).pack(side="left", padx=PAD)
         self.kind_box = ttk.Combobox(self, textvariable=self.kind, state="readonly", width=12)
         self.kind_box.pack(side="left")
-        for var in (self.search, self.tier, self.kind):
+        ttk.Checkbutton(self, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
+        for var in (self.search, self.tier, self.kind, self.golden):
             var.trace_add("write", lambda *_: on_change())
         self.refresh_types()
 
@@ -53,6 +58,8 @@ class MinionFilter(ttk.Frame):
         """Library minions passing the filter, by tier then name."""
         text = self.search.get().strip().lower()
         found = sorted(self.library.minions.values(), key=lambda m: (m.tier, m.name.lower()))
+        if not self.golden.get():  # only catalog minions are hidden: the user's own always show
+            found = [m for m in found if m.name not in self.library.catalog_golden]
         if text:
             found = [m for m in found if text in m.name.lower()]
         if self.tier.get() != ALL_TIERS:
@@ -87,7 +94,7 @@ class MinionsTab(ttk.Frame):
     def refresh(self):
         self.filter.refresh_types()
         keep = self.table.selection()[0] if self.table.selection() else None
-        fill_table(self.table, [(m.name, minion_row(m)) for m in self.filter.matches()], keep)
+        fill_table(self.table, [(m.name, minion_row(m, self.library)) for m in self.filter.matches()], keep)
 
     def selected(self):
         return self.library.minions[selected_id(self.table, "a minion")]
@@ -106,6 +113,7 @@ class MinionsTab(ttk.Frame):
 
     def edit(self):
         minion = self.selected()
+        self.library.refuse_catalog(minion.name)
         self._editor(f"Edit {minion.name}", minion)
 
     def copy(self):

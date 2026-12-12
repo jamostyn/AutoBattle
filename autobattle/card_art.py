@@ -53,13 +53,14 @@ _maps = {}
 
 def golden_to_normal(folder=ART_DIR):
     """Golden card id -> its normal card's id, for golden ids not ending in _G
-    (read once per folder; empty if the list was never made)."""
+    (read once per folder; empty, and looked for again next time, while the list is missing:
+    the card data may be imported while the app runs)."""
     folder = Path(folder)
     if folder not in _maps:
         try:
             _maps[folder] = json.loads((folder / GOLDEN_MAP).read_text())
         except (OSError, ValueError):
-            _maps[folder] = {}
+            return {}
     return _maps[folder]
 
 

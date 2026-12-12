@@ -18,6 +18,10 @@ class Library:
         self.path = Path(path)
         self.types = list(V.DEFAULT_TYPES)
         self.minions = {}   # name -> Minion
+        # Names of the minions that come from the card file (catalog_minions.py): in `minions` so
+        # warbands and battles use them, but read-only and never saved.
+        self.catalog = set()
+        self.catalog_golden = set()   # the golden ones among them (the Minions list hides these by default)
         self.warbands = {}    # name -> Warband
         # Custom effect files (custom.load_scripts). Loaded by the window, not saved here.
         self.scripts = {}
@@ -54,9 +58,9 @@ class Library:
         mid-save cannot leave a half-written library."""
         raw = {
             "types": self.types,
-            "minions": [m.to_dict() for m in self.minions.values()],
+            "minions": [m.to_dict() for m in self.minions.values() if m.name not in self.catalog],
             "warbands": [b.to_dict() for b in self.warbands.values()],
-            "card_ids": self.card_ids,
+            "card_ids": {card: name for card, name in self.card_ids.items() if name not in self.catalog},
             "player_cards": [c.to_dict() for c in self.player_cards.values()],
             "player_card_ids": self.player_card_ids,
         }
@@ -73,6 +77,7 @@ class Library:
         """Add a minion, or replace the one called old_name (renames follow
         through to every warband and summon effect that used the old name)."""
         validate_minion(minion, self.types)
+        self.refuse_catalog(minion.name, old_name)
         if minion.name != old_name and minion.name in self.minions:
             raise DataError(f"A minion called {minion.name!r} already exists.")
         for effect in effect_parts(minion.effects):
@@ -87,6 +92,12 @@ class Library:
                 for name, m in self.minions.items()
             }
         self.minions[minion.name] = minion
+
+    def refuse_catalog(self, *names):
+        for name in names:
+            if name in self.catalog:
+                raise DataError(f"{name!r} is a card catalog minion and can't be changed. "
+                                "Use Copy to make one you can edit.")
 
     def _rename_minion_references(self, old, new, renamed):
         for card_id, name in self.card_ids.items():
@@ -112,6 +123,7 @@ class Library:
         return users
 
     def delete_minion(self, name):
+        self.refuse_catalog(name)
         users = self.minion_users(name)
         if users:
             raise DataError(f"Cannot delete {name!r}; still used by: " + ", ".join(users) + ".")

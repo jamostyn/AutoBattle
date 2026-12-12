@@ -189,6 +189,8 @@ def apply_catalog(library, cards, catalog):
             if word not in V.KEYWORDS:
                 raise DataError(f"Effect catalog, card {card_id}: unknown keyword {word!r}.")
         minion = library.minions.get(library.card_ids.get(card_id))
+        if minion is not None and minion.name in library.catalog:
+            minion = None  # catalog minions were filled when they were made
         player = library.player_cards.get(library.player_card_ids.get(card_id))
         if player is not None and keywords:
             raise DataError(f"Effect catalog, card {card_id}: a player card has no keywords.")

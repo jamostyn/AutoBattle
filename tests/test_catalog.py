@@ -1,0 +1,99 @@
+"""The card catalog as library minions (catalog_minions.py): made-up cards only."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from autobattle import vocabulary as V
+from autobattle.card_effects import load_catalog
+from autobattle.card_file import load_cards
+from autobattle.catalog_minions import add_catalog_minions
+from autobattle.combat import Battle
+from autobattle.library import Library
+from autobattle.models import DataError, Slot, Warband
+from tests.helpers import mk
+
+CARDS = [
+    {"id": "FAKE_A", "name": "Made Up Cat", "type": "MINION", "techLevel": 1, "attack": 2, "health": 3,
+     "races": ["BEAST"]},
+    {"id": "FAKE_A_G", "name": "Made Up Cat", "type": "MINION", "techLevel": 1, "attack": 4, "health": 6,
+     "races": ["BEAST"], "battlegroundsNormalDbfId": 1},
+    {"id": "FAKE_B1", "name": "Twin", "type": "MINION", "techLevel": 2, "attack": 1, "health": 1},
+    {"id": "FAKE_B2", "name": "Twin", "type": "MINION", "techLevel": 3, "attack": 2, "health": 2},
+    {"id": "FAKE_C", "name": "Mine", "type": "MINION", "techLevel": 1, "attack": 1, "health": 1},
+    {"id": "FAKE_OLD_G", "name": "Lone", "type": "MINION", "techLevel": 1, "attack": 1, "health": 1},  # golden id, no flag
+    {"id": "FAKE_SPELL", "name": "A Spell", "type": "SPELL", "techLevel": 1},
+    {"id": "FAKE_NOT_BG", "name": "Other Game", "type": "MINION", "attack": 1, "health": 1},
+]
+DEATH = [{"trigger": V.DEATHRATTLE, "action": V.DAMAGE, "target": V.ALL_ENEMIES, "amount": 1}]
+
+
+class CatalogMinionTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "cards.json").write_text(json.dumps(CARDS))
+        self.cards = load_cards(self.folder / "cards.json")
+        self.library = Library(self.folder / "library.json")
+
+    def effects(self, cards):
+        path = self.folder / "card_effects.json"
+        path.write_text(json.dumps({"cards": cards}))
+        return load_catalog(path)
+
+    def add(self, effects=None):
+        return add_catalog_minions(self.library, self.cards, self.effects(effects or {}))
+
+    def test_every_battlegrounds_minion_is_listed_with_stable_names(self):
+        """Catches: a card missing from the Minions list, two cards merged under one name,
+        a custom minion overwritten, or names that depend on load order."""
+        self.library.put_minion(mk("Mine", 9, 9))
+        self.assertEqual(self.add(), [])
+        self.assertEqual(sorted(self.library.catalog),
+                         ["Lone (golden)", "Made Up Cat", "Made Up Cat (golden)", "Mine (FAKE_C)",
+                          "Twin (FAKE_B1)", "Twin (FAKE_B2)"])
+        self.assertEqual(self.library.minions["Mine"].attack, 9)   # the custom one is untouched
+        self.assertEqual(self.library.card_ids["FAKE_A_G"], "Made Up Cat (golden)")
+        self.assertEqual(self.library.catalog_golden, {"Made Up Cat (golden)", "Lone (golden)"})
+        self.assertEqual((self.library.minions["Made Up Cat"].tier, self.library.minions["Made Up Cat"].types),
+                         (1, ["Beast"]))
+
+    def test_catalog_minions_get_their_effects_and_a_bad_entry_only_costs_its_own(self):
+        """Catches: effects missing from catalog minions, or one broken catalog entry
+        stopping the rest (and leaving unmarked minions that would be saved)."""
+        bad = [{"trigger": V.DEATHRATTLE, "action": V.SUMMON, "minion_card": "FAKE_A", "count": 10}]
+        problems = self.add({"FAKE_A": DEATH, "FAKE_B1": bad})
+        self.assertEqual(self.library.minions["Made Up Cat"].effects, DEATH)
+        self.assertEqual(self.library.minions["Twin (FAKE_B1)"].effects, [])
+        self.assertEqual((len(problems), "FAKE_B1" in problems[0]), (1, True))
+        self.assertEqual(len(self.library.catalog), 6)
+
+    def test_never_saved_never_changed_but_copyable_and_usable(self):
+        """Catches: the catalog written into the user's library file, a catalog minion edited
+        or deleted, a copy not editable, or a catalog minion not usable in a warband and battle."""
+        self.add({"FAKE_A": DEATH})
+        self.library.put_minion(mk("Own", 1, 1))
+        self.library.save()
+        saved = json.loads(self.library.path.read_text())
+        self.assertEqual(([m["name"] for m in saved["minions"]], saved["card_ids"]), (["Own"], {}))
+        cat = self.library.minions["Made Up Cat"]
+        with self.assertRaisesRegex(DataError, "Use Copy"):
+            self.library.put_minion(cat, old_name="Made Up Cat")
+        with self.assertRaisesRegex(DataError, "Use Copy"):
+            self.library.delete_minion("Made Up Cat")
+        import copy
+        mine = copy.deepcopy(cat)
+        mine.name = "My Cat"
+        self.library.put_minion(mine)
+        self.library.put_minion(mine, old_name="My Cat")
+        self.assertNotIn("My Cat", self.library.catalog)
+        left, right = Warband("L", 1, [Slot("Made Up Cat")]), Warband("R", 1, [Slot("My Cat")])
+        self.library.put_warband(left)
+        self.library.save()
+        result = Battle(self.library.minions, left, right, keep_log=True).run()
+        self.assertIn(result.winner, ("A", "B", None))
+        reloaded = Library.load(self.library.path)
+        add_catalog_minions(reloaded, self.cards, self.effects({}))   # the saved warband finds its minion again
+        self.assertEqual(reloaded.minions[reloaded.warbands["L"].slots[0].minion].name, "Made Up Cat")
