@@ -82,6 +82,22 @@ def save_choice(folder, pointer=None):
         raise DataError(f"Could not save the test-copy folder choice ({folder}): {err}") from err
 
 
+def clear_choice(pointer=None):
+    """Forget the chosen test-copy folder; every other key in the file stays. Harmless when nothing is set.
+    Raises DataError if the file can't be written."""
+    pointer = Path(pointer or data_folder.pointer_file())
+    data = data_folder._read_pointer(pointer)
+    if KEY not in data:
+        return
+    del data[KEY]
+    try:
+        temporary = pointer.with_name(pointer.name + ".tmp")
+        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(temporary, pointer)
+    except OSError as err:
+        raise DataError(f"Could not reset the test-copy folder choice: {err}") from err
+
+
 def offer_due(pointer=None, frozen=None):
     """True once, in the installed app, until a folder is chosen or the offer was made."""
     frozen = compat.IS_FROZEN if frozen is None else frozen

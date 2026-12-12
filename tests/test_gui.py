@@ -1251,6 +1251,46 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertIn(str(root), prompts.infos[0])
         shell.quit()
 
+    def test_reset_entries_are_disabled_until_set_and_clear_only_their_own_choice(self):
+        """Catches: a reset usable with nothing set, wiping the other choice, or no confirmation naming the folder."""
+        from autobattle import data_folder, export_folder
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        pointer = root / "pointer.json"
+
+        class Data:
+            saved_folder = staticmethod(lambda: data_folder.saved_folder(pointer))
+            clear_choice = staticmethod(lambda: data_folder.clear_choice(pointer))
+
+        class Folders:
+            saved_folder = staticmethod(lambda: export_folder.saved_folder(pointer))
+            clear_choice = staticmethod(lambda: export_folder.clear_choice(pointer))
+            resolve = staticmethod(lambda: (root / "inbox", "project inbox"))
+        prompts = FakePrompts()
+        shell = AppShell(self.top, prompts, self.above, backend=False, missing_text=lambda: None,
+                         preferences=self.preferences, game_running=lambda: False,
+                         data_folder_choice=Data, test_folder_choice=Folders)
+
+        def state(label):
+            return shell.file_menu.entrycget(shell.file_menu.index(label), "state")
+        shell.refresh_resets()
+        self.assertEqual((state("Reset data folder to default"), state("Reset test-copy folder to default")),
+                         ("disabled", "disabled"))
+        data_folder.save_choice(root / "d", pointer)
+        export_folder.save_choice(root, pointer)
+        shell.refresh_resets()
+        self.assertEqual((state("Reset data folder to default"), state("Reset test-copy folder to default")),
+                         ("normal", "normal"))
+        shell.test_reset_clicked()
+        self.assertIn(str(root / "inbox"), prompts.infos[0])
+        self.assertEqual((data_folder.saved_folder(pointer), export_folder.saved_folder(pointer)), (root / "d", None))
+        shell.data_reset_clicked()
+        self.assertIn("again", prompts.infos[1])   # "Close and open ... again"
+        self.assertIsNone(data_folder.saved_folder(pointer))
+        shell.test_reset_clicked()   # nothing set: still fine
+        shell.quit()
+
     def test_skipped_card_effects_show_in_the_status_line_and_a_menu_never_a_pop_up(self):
         """Catches: a bad catalog entry blocking start-up with a pop-up, the status line or Help entry
         missing, or the entry shown when nothing was skipped."""

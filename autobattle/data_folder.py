@@ -97,6 +97,24 @@ def save_choice(folder, pointer=None):
         raise DataError(f"Could not save the data folder choice ({folder}): {err}") from err
 
 
+def clear_choice(pointer=None):
+    """Forget the folder chosen in the app (and the copy-offer note for it); every other key in the
+    file stays. Nothing is moved or deleted in any data folder. Harmless when nothing is set.
+    Raises DataError if the file can't be written."""
+    pointer = Path(pointer or pointer_file())
+    data = _read_pointer(pointer)
+    if "data_folder" not in data and "offered_for" not in data:
+        return
+    data.pop("data_folder", None)
+    data.pop("offered_for", None)
+    try:
+        temporary = pointer.with_name(pointer.name + ".tmp")
+        temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(temporary, pointer)
+    except OSError as err:
+        raise DataError(f"Could not reset the data folder choice: {err}") from err
+
+
 def _files(root):
     """Every file under the COPIED folders of ``root``, as paths relative to ``root``."""
     return [p.relative_to(root) for name in COPIED if (root / name).is_dir()

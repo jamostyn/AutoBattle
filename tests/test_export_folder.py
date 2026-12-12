@@ -76,6 +76,29 @@ class FolderTests(unittest.TestCase):
             export_folder.check(locked)
         self.assertIn("cannot be written", str(seen.exception))
 
+    def test_each_reset_clears_only_its_own_choice_and_is_harmless_when_unset(self):
+        """Catches: a reset also wiping the other folder's choice, or failing when nothing is set."""
+        from autobattle import data_folder
+        export_folder.clear_choice(self.pointer)    # nothing saved, no file: harmless
+        data_folder.clear_choice(self.pointer)
+        self.assertFalse(self.pointer.exists())
+        mine, data = self.root / "mine", self.root / "d"
+        mine.mkdir()
+        data_folder.save_choice(data, self.pointer)
+        export_folder.save_choice(mine, self.pointer)
+        export_folder.clear_choice(self.pointer)
+        self.assertIsNone(export_folder.saved_folder(self.pointer))
+        self.assertEqual(data_folder.saved_folder(self.pointer), data)
+        export_folder.save_choice(mine, self.pointer)
+        data_folder.clear_choice(self.pointer)
+        self.assertIsNone(data_folder.saved_folder(self.pointer))
+        self.assertEqual(export_folder.saved_folder(self.pointer), mine)
+        self.assertTrue(data.is_dir() and mine.is_dir())   # no folder removed
+        data_folder.clear_choice(self.pointer)   # again: harmless
+        export_folder.clear_choice(self.pointer)
+        export_folder.clear_choice(self.pointer)
+        self.assertIsNone(export_folder.saved_folder(self.pointer))
+
     def test_installed_app_offers_once_until_a_folder_is_chosen(self):
         """Catches: the offer shown in source mode, repeated, or after a folder was chosen."""
         self.assertFalse(export_folder.offer_due(self.pointer, frozen=False))

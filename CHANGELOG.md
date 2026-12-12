@@ -28,6 +28,8 @@
 - Test copies ("Save a test copy", `--out FOLDER` on the command line) go to a folder you choose with
   File > Choose test-copy folder.... Until you choose, the installed app uses the exports folder in your data folder, and the first
   "Save a test copy" offers to pick one. The confirmation names the folder.
+- File > Reset test-copy folder to default and Reset data folder to default undo those choices (each
+  only while set; nothing is moved or deleted; the data folder reset applies after a restart).
 - The Minions tab lists every Battlegrounds minion from the card data (read-only; "Show golden" shows the
   golden ones) next to your own minions. Copy makes an editable version, and catalog minions can be used
   in warbands and battles.
