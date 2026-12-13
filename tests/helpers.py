@@ -1,6 +1,7 @@
 """Shared test tools: quick minions and warbands, seeded battles, a hidden window, fake pop-ups."""
 
 import atexit
+import faulthandler
 import gc
 import os
 import random
@@ -80,6 +81,7 @@ class FakePrompts:
         return self.texts.pop(0)
 
 
+HANG_SECONDS = 120   # no window test takes this long; one that does has hung
 _ROOT = None
 _CAN_TK = None       # probe result, cached for the run
 _SKIPPED = [0]       # window tests skipped this run
@@ -111,6 +113,20 @@ def _say_skipped():
           "(needs window). If this is Jack's Mac, Tk is broken.", file=sys.stderr)
 
 
+def find_button(widget, text):
+    """The button labelled `text` anywhere inside `widget` (tests need not know how a window is laid out)."""
+    found = [child for child in _descendants(widget) if child.winfo_class() == "TButton" and child.cget("text") == text]
+    if len(found) != 1:
+        raise LookupError(f"{len(found)} buttons labelled {text!r}")
+    return found[0]
+
+
+def _descendants(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from _descendants(child)
+
+
 def hidden_root():
     """One never-shown window shared by every window test (made once per run).
     Skips the test ("needs window") when no Tk window can be created."""
@@ -126,6 +142,10 @@ def hidden_root():
         import tkinter as tk
         _ROOT = tk.Tk()
         _ROOT.withdraw()
+        atexit.register(faulthandler.cancel_dump_traceback_later)
+    # A window test that hangs would otherwise run until the CI job's time limit and name nothing:
+    # re-armed at the start of every window test, this stops the run with the stack of the hang.
+    faulthandler.dump_traceback_later(HANG_SECONDS, exit=True)
     return _ROOT
 
 

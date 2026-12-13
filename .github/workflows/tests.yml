@@ -49,6 +49,14 @@ jobs:
         # places and error messages are joined into one more.
         run: |
           grep -E '^(FAIL|ERROR):|Fatal Python error' tests.log | sort -u | head -8 | sed 's/^/::error title=Failing test::/' || true
+          # A test that hangs is stopped by faulthandler after 2 minutes (tests/helpers.py): name the test
+          # that was running (the last verbose line) and the lines it was stuck on.
+          if grep -q 'Timeout (' tests.log; then
+            hung=$(grep -E ' \.\.\. $|\) \.\.\. ' tests.log | tail -1 | tr -d '\r' | cut -c1-200)
+            stuck=$(grep -A14 'Timeout (' tests.log | grep -E 'File ' | head -8 | tr -d '\r' | sed 's/^ *//' | paste -sd'|' - | cut -c1-1500)
+            counts=$(grep 'CONFIGURE COUNTS' tests.log | head -1 | tr -d '\r' | cut -c1-600)
+            echo "::error title=Hung test::$hung  $stuck  $counts"
+          fi
           where=$(grep -E 'File ".*tests|^[A-Za-z_.]*(Error|Exception)(:|$)' tests.log | head -40 | tr -d '\r' | sed 's/^ *//' | paste -sd'|' - | cut -c1-3000)
           echo "::error title=Where and why::$where"
       - name: List the tests that only run on a Mac

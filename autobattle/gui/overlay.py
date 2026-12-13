@@ -38,6 +38,7 @@ from .art_loader import ArtLoader
 from .log_saver import LogSaver
 from .odds_worker import OddsWorker
 from .widgets import Prompts
+from .window_fit import nudge_onto_screen, screen_size
 
 TICK_MS = 1000            # one look at the log a second, as asked
 CATCH_UP_MS = 10          # while a log's backlog is being read: next piece almost at once
@@ -57,6 +58,13 @@ CELL_WIDTH = 68           # pixels: a name under a picture wraps at this width
 CELL_HEIGHT = 97          # pixels: card pictures (256 x 388) drawn at a quarter size
 LISTS = ("warband", "tavern", "spells", "opponent")  # drawn top to bottom
 DETAILS_WIDTH = 260       # pixels: wrap width of the hovered card's text (the card picture is 256 wide)
+FULL_VIEW_EXTRA = 330     # pixels of the full view besides its four rows of pictures: odds lines, status, headings, names
+
+
+def cell_height(screen_height):
+    """Picture height in the full view: CELL_HEIGHT, or less on a screen too short for four rows of it."""
+    room = (screen_height - 120 - FULL_VIEW_EXTRA) // 4
+    return max(48, min(CELL_HEIGHT, room))
 NO_CARD_FILE = ("No card text: the card file is missing. In the main window choose "
                 "File > Import card data from a folder...")
 NO_TEXT = "No rules text."
@@ -100,6 +108,7 @@ class Overlay:
         self._job = None
         self.closed, self.on_close, self.on_problems = False, on_close, on_problems
         self._drag = (0, 0)
+        self.cell_height = cell_height(screen_size(window)[1])
         self._build()
         if log_path is not None:
             self.use_log(log_path, follow_newest=False)
@@ -111,11 +120,15 @@ class Overlay:
         outer = tk.Frame(self.window, bg=COLORS["bg"], padx=8, pady=6)
         outer.pack(fill="both", expand=True)
         self.compact = self._label(outer, WAITING, COLORS["text"], TEXT_FONT)  # the default view: one line
+        self.compact.config(wraplength=ODDS_WIDTH)   # a long problem text wraps instead of running off the screen
         self.compact.pack(anchor="w")
-        frame = self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
+        self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
+        frame = tk.Frame(self.full, bg=COLORS["bg"])  # its lists; the hovered card sits beside them
+        frame.pack(side="left", anchor="n")
         top = tk.Frame(frame, bg=COLORS["bg"])
         top.pack(fill="x")
         self.status = self._label(top, "", COLORS["dim"], TEXT_FONT)
+        self.status.config(wraplength=ODDS_WIDTH - 60)   # a long problem text wraps (the × and ≡ stay beside it)
         self.status.pack(side="left")
         self.close_button = self._label(top, "×", COLORS["text"], HEADING_FONT)
         self.close_button.pack(side="right", padx=(6, 0))
@@ -136,8 +149,9 @@ class Overlay:
             self.lists[which].pack(anchor="w", fill="x")
         self.tavern_heading = self.headings["tavern"]
         tk.Frame(frame, bg=COLORS["bg"], width=MIN_WIDTH, height=1).pack()
-        # The hovered card: shown under the lists only while the mouse is on a row.
-        self.details = tk.Frame(frame, bg=COLORS["bg"])
+        # The hovered card: shown beside the lists (not under them: the window would outgrow the screen)
+        # only while the mouse is on a row.
+        self.details = tk.Frame(self.full, bg=COLORS["bg"])
         self.details_image = tk.Label(self.details, bg=COLORS["bg"])
         self.details_image.pack(anchor="w")
         self.details_text = self._label(self.details, "", COLORS["text"], TEXT_FONT)
@@ -145,7 +159,8 @@ class Overlay:
         self.details_text.pack(anchor="w")
         self.menu = self._make_menu()
         self._set_view()
-        for widget in (outer, self.compact, frame, top, self.status, *frame.winfo_children()):
+        for widget in (outer, self.compact, self.full, frame, top, self.status, *frame.winfo_children(),
+                       self.details):
             if widget not in (self.close_button, self.menu_button):
                 self._draggable(widget)
 
@@ -154,15 +169,17 @@ class Overlay:
 
     def _make_menu(self):
         menu = tk.Menu(self.window, tearoff=False)
+        # Three groups: the view, the log it follows, the window itself.
         menu.add_command(label="Show details", command=self.toggle_details)
+        menu.add_separator()
         menu.add_command(label="Choose log file...", command=self.choose_log)
         menu.add_command(label="Follow the newest log", command=self.follow_newest_log)
+        menu.add_separator()
         see_through = tk.Menu(menu, tearoff=False)
         for alpha in ALPHAS:
             see_through.add_command(label=f"{round(alpha * 100)}% visible",
                                     command=lambda a=alpha: self.set_alpha(a))
         menu.add_cascade(label="See-through", menu=see_through)
-        menu.add_separator()
         menu.add_command(label="Close", command=self.close)
         return menu
 
@@ -178,9 +195,15 @@ class Overlay:
         if self.detailed:
             self.compact.pack_forget()
             self.full.pack(anchor="w")
+            self._keep_on_screen()
         else:
             self.full.pack_forget()
             self.compact.pack(anchor="w")
+
+    def _keep_on_screen(self):
+        """The window sizes itself to its content: when the content grows (full view, hovered card),
+        move it back so none of it hangs off the screen."""
+        self.window.after_idle(lambda: nudge_onto_screen(self.window) if self.window.winfo_exists() else None)
 
     def _show_menu(self, event):
         self.menu.tk_popup(event.x_root, event.y_root)
@@ -253,7 +276,7 @@ class Overlay:
         for row, entry in zip(rows, entries):
             row.seen = entry
             self._set(row, self.name(entry) if entry else EMPTY)
-            image = self._picture(entry, CARD, CELL_HEIGHT) if entry else None
+            image = self._picture(entry, CARD, self.cell_height) if entry else None
             if str(row.cget("image")) != str(image or ""):
                 row.config(image=image or "")
             if not row.winfo_manager():  # hidden cells are always the last ones: order holds
@@ -296,7 +319,8 @@ class Overlay:
         text = self.card_text(seen) if image else f"{self.name(seen)}\n{self.card_text(seen)}"
         self._set(self.details_text, text)
         if not self.details.winfo_manager():
-            self.details.pack(anchor="w", pady=(6, 0))
+            self.details.pack(side="left", anchor="n", padx=(8, 0))
+            self._keep_on_screen()
 
     def hide_details(self):
         self.hovered = None

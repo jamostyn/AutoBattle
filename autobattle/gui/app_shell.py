@@ -46,17 +46,17 @@ def show_problems(parent, problems):
         frame = ttk.Frame(window)
         ttk.Label(frame, text="Card effects that did not load (their minions work without the effect), and cards "
                               "whose stats in the game log differ from the card file (the log's are used).",
-                  wraplength=700, justify="left").pack(anchor="w")
+                  wraplength=560, justify="left").pack(anchor="w")
+        ttk.Button(frame, text="Close", command=close).pack(side="bottom", anchor="e")   # before the text: never cut off
         box = ttk.Frame(frame)
         box.pack(fill="both", expand=True, pady=PAD)
-        text = tk.Text(box, width=100, height=16, wrap="word")
+        text = tk.Text(box, width=70, height=8, wrap="word")
         bar = ttk.Scrollbar(box, command=text.yview)
         text.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         text.pack(side="left", fill="both", expand=True)
         text.insert("1.0", "\n".join(problems))
         text.configure(state="disabled")
-        ttk.Button(frame, text="Close", command=close).pack(anchor="e")
         return frame
     return open_dialog(parent, "Card data problems", content)
 
@@ -98,7 +98,7 @@ class AppShell:
         self.update_button = None
         self.bottom = ttk.Frame(root)
         self.bottom.pack(side="bottom", fill="x", before=above)
-        self.notice = ttk.Label(root, foreground="#a33", wraplength=900, justify="left")
+        self.notice = ttk.Label(root, foreground="#a33", wraplength=700, justify="left")
         self.notice.pack(side="top", fill="x", padx=PAD, before=above)
         self.status = ttk.Label(self.bottom, text="")
         self.status.pack(side="left", padx=PAD)
@@ -112,14 +112,16 @@ class AppShell:
     def _menus(self):
         bar = tk.Menu(self.root)
         file_menu = tk.Menu(bar, tearoff=False, postcommand=self.refresh_resets)
+        # Two groups, split by a line: where the program's data comes from, then the overlay.
         file_menu.add_command(label="Import card data from a folder...", command=self.import_clicked)
-        file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
-        self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
-        file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
         file_menu.add_command(label=DATA_FOLDER_LABEL, command=self.data_folder_clicked)
         file_menu.add_command(label=DATA_RESET, command=self.data_reset_clicked)
         file_menu.add_command(label=TEST_COPY_LABEL, command=self.test_folder_clicked)
         file_menu.add_command(label=TEST_COPY_RESET, command=self.test_reset_clicked)
+        file_menu.add_separator()
+        file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
+        self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
+        file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
         self.file_menu = file_menu
         bar.add_cascade(label="File", menu=file_menu)
         self.help_menu = tk.Menu(bar, tearoff=False)

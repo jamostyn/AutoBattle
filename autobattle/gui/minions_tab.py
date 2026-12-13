@@ -15,8 +15,8 @@ from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dial
 ALL_TIERS = "All tiers"
 ALL_TYPES = "All types"
 CATALOG, CUSTOM = "Catalog", "Custom"
-COLUMNS = [("source", "Source", 60), ("tier", "Tier", 40), ("name", "Name", 170), ("stats", "Atk/HP", 70),
-           ("types", "Types", 130), ("keywords", "Keywords", 200), ("effects", "Effects", 300)]
+COLUMNS = [("source", "Source", 60), ("tier", "Tier", 40), ("name", "Name", 160), ("stats", "Atk/HP", 60),
+           ("types", "Types", 100), ("keywords", "Keywords", 140), ("effects", "Effects", 220)]
 
 
 def minion_row(minion, library=None):
@@ -27,23 +27,30 @@ def minion_row(minion, library=None):
 
 
 class MinionFilter(ttk.Frame):
-    """Search box + tier + type pickers. on_change() runs on every change."""
+    """Search box + tier + type pickers. on_change() runs on every change.
+    compact: two rows instead of one, for a narrow column."""
 
-    def __init__(self, parent, library, on_change):
+    def __init__(self, parent, library, on_change, compact=False):
         super().__init__(parent)
         self.library = library
         self.search = tk.StringVar()
         self.tier = tk.StringVar(value=ALL_TIERS)
         self.kind = tk.StringVar(value=ALL_TYPES)
         self.golden = tk.BooleanVar(value=False)
-        ttk.Label(self, text="Search").pack(side="left")
-        ttk.Entry(self, textvariable=self.search, width=18).pack(side="left", padx=PAD)
+        first, second = ttk.Frame(self), ttk.Frame(self) if compact else None
+        first.pack(fill="x")
+        if compact:
+            second.pack(fill="x", pady=(PAD, 0))
+        else:
+            second = first
+        ttk.Label(first, text="Search").pack(side="left")
+        ttk.Entry(first, textvariable=self.search, width=14 if compact else 18).pack(side="left", padx=PAD)
         tiers = [ALL_TIERS] + [str(t) for t in range(V.MIN_TIER, V.MAX_TIER + 1)]
-        ttk.Combobox(self, textvariable=self.tier, values=tiers, state="readonly",
-                     width=8).pack(side="left", padx=PAD)
-        self.kind_box = ttk.Combobox(self, textvariable=self.kind, state="readonly", width=12)
+        ttk.Combobox(first, textvariable=self.tier, values=tiers, state="readonly",
+                     width=8).pack(side="left", padx=0 if compact else PAD)
+        self.kind_box = ttk.Combobox(second, textvariable=self.kind, state="readonly", width=12)
         self.kind_box.pack(side="left")
-        ttk.Checkbutton(self, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
+        ttk.Checkbutton(second, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
         for var in (self.search, self.tier, self.kind, self.golden):
             var.trace_add("write", lambda *_: on_change())
         self.refresh_types()
@@ -78,17 +85,21 @@ class MinionsTab(ttk.Frame):
         self.on_change = on_change or (lambda: None)
         self.filter = MinionFilter(self, library, self.refresh)
         self.filter.pack(fill="x")
-        frame, self.table = make_table(self, COLUMNS, height=18)
+        buttons = ttk.Frame(self)   # packed before the table: the buttons never shrink away
+        buttons.pack(side="bottom", fill="x")
+        chosen = ttk.LabelFrame(buttons, text="Selected minion", padding=PAD)
+        chosen.pack(side="left")
+        button_row(chosen, [("Edit...", guarded(prompts, self.edit)),
+                            ("Copy...", guarded(prompts, self.copy)),
+                            ("Delete", guarded(prompts, self.delete))]).pack()
+        everything = ttk.LabelFrame(buttons, text="All minions", padding=PAD)
+        everything.pack(side="left", padx=PAD)
+        button_row(everything, [("Add minion...", self.add),
+                                ("Minion types...", self.edit_types),
+                                ("Reload effect files", guarded(prompts, self.reload_scripts))]).pack()
+        frame, self.table = make_table(self, COLUMNS)
         frame.pack(fill="both", expand=True, pady=PAD)
         self.table.bind("<Double-1>", guarded(prompts, self.edit))
-        button_row(self, [
-            ("Add minion...", self.add),
-            ("Edit...", guarded(prompts, self.edit)),
-            ("Copy...", guarded(prompts, self.copy)),
-            ("Delete", guarded(prompts, self.delete)),
-            ("Minion types...", self.edit_types),
-            ("Reload effect files", guarded(prompts, self.reload_scripts)),
-        ]).pack(anchor="w")
         self.refresh()
 
     def refresh(self):

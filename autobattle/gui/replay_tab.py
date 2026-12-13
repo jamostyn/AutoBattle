@@ -16,6 +16,7 @@ from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, d
 from ..models import DataError
 from .battle_view import BattleViewer
 from .widgets import PAD, in_background, button_row, guarded, open_dialog
+from .window_fit import limit_panes
 
 
 
@@ -68,6 +69,8 @@ class ReplayTab(ttk.Frame):
         self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=self, title=EXPORT_TITLE))
         self.games, self.convert = games, convert   # the saved game records' folder; log -> records
         self.read_path = None   # the file last read: the fight viewer opens it again
+        self.after_read = None  # called after the person's own read finished (Back / Forward uses it)
+        self._then = None       # called when the read in progress finishes, however it ends (a Back / Forward step)
         self.show_choice = tk.StringVar(value=SHOW_ALL)
         self.find = logs
         self.read = read
@@ -82,47 +85,56 @@ class ReplayTab(ttk.Frame):
         self.refresh()
 
     def _layout(self):
+        # Groups: what works on all logs (top row), what works on the log chosen in the list (second row),
+        # what works on the turn chosen in the tree (under the tree).
         top = ttk.Frame(self)
         top.pack(fill="x")
         ttk.Label(top, text="Game log").pack(side="left")
-        self.log_box = ttk.Combobox(top, textvariable=self.log_choice, state="readonly", width=50)
+        self.log_box = ttk.Combobox(top, textvariable=self.log_choice, state="readonly", width=34)
         self.log_box.pack(side="left", padx=PAD)
-        button_row(top, [("Read", guarded(self.prompts, self.read_chosen)),
-                         ("Watch this fight", guarded(self.prompts, self.watch_selected)),
-                         ("Other file ...", guarded(self.prompts, self.read_other)),
-                         ("Look again", guarded(self.prompts, self.refresh))]).pack(side="left")
-        marks = ttk.Frame(self)
-        marks.pack(fill="x", pady=(PAD, 0))
-        ttk.Label(marks, text="Show").pack(side="left")
-        show = ttk.Combobox(marks, textvariable=self.show_choice, state="readonly", width=12,
+        ttk.Label(top, text="Show").pack(side="left")
+        show = ttk.Combobox(top, textvariable=self.show_choice, state="readonly", width=12,
                             values=[SHOW_ALL, *DECISION_LABELS.values()])
         show.pack(side="left", padx=PAD)
         show.bind("<<ComboboxSelected>>", lambda _: guarded(self.prompts, self.refresh)())
-        button_row(marks, [("Keep", guarded(self.prompts, lambda: self.mark(KEEP))),
-                           ("Get rid of", guarded(self.prompts, lambda: self.mark(DROP))),
-                           ("Undecided", guarded(self.prompts, lambda: self.mark(None))),
-                           ("Delete 'get rid of' copies ...", guarded(self.prompts, self.delete_dropped)),
-                           ("Save a test copy", guarded(self.prompts, self.export_chosen)),
-                           ("Save game records", guarded(self.prompts, self.convert_chosen))
-                           ]).pack(side="left")
-        ttk.Label(self, textvariable=self.status, foreground="gray").pack(fill="x", pady=(PAD, 0))
-        body = ttk.Panedwindow(self, orient="horizontal")
+        button_row(top, [("Other file ...", guarded(self.prompts, self.read_other)),
+                         ("Look again", guarded(self.prompts, self.refresh)),
+                         ("Delete 'get rid of' copies ...", guarded(self.prompts, self.delete_dropped))]
+                   ).pack(side="left")
+        chosen = ttk.LabelFrame(self, text="Chosen game log", padding=PAD)
+        chosen.pack(fill="x", pady=(PAD, 0))
+        button_row(chosen, [("Read", guarded(self.prompts, self.read_chosen)),
+                            ("Keep", guarded(self.prompts, lambda: self.mark(KEEP))),
+                            ("Get rid of", guarded(self.prompts, lambda: self.mark(DROP))),
+                            ("Undecided", guarded(self.prompts, lambda: self.mark(None))),
+                            ("Save a test copy", guarded(self.prompts, self.export_chosen)),
+                            ("Save game records", guarded(self.prompts, self.convert_chosen))
+                            ]).pack(anchor="w")
+        ttk.Label(self, textvariable=self.status, foreground="gray", wraplength=700,
+                  justify="left").pack(fill="x", pady=(PAD, 0))
+        body = self.body = tk.PanedWindow(self, orient="horizontal", sashwidth=6, sashrelief="raised")
         body.pack(fill="both", expand=True, pady=PAD)
         left = ttk.Frame(body)
-        self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
-        bar = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
+        ttk.Button(left, text="Watch this fight", command=guarded(self.prompts, self.watch_selected)
+                   ).pack(side="bottom", anchor="w", pady=(PAD, 0))
+        tree_box = ttk.Frame(left)
+        tree_box.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(tree_box, show="tree", selectmode="browse", height=6)
+        self.tree.column("#0", width=150)
+        bar = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=bar.set)
-        self.tree.pack(side="left", fill="both", expand=True)
         bar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.show_selected())
         right = ttk.Frame(body)
-        self.text = tk.Text(right, wrap="word", width=70, state="disabled")
+        self.text = tk.Text(right, wrap="word", width=40, height=8, state="disabled")
         text_bar = ttk.Scrollbar(right, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=text_bar.set)
-        self.text.pack(side="left", fill="both", expand=True)
         text_bar.pack(side="right", fill="y")
-        body.add(left, weight=1)
-        body.add(right, weight=3)
+        self.text.pack(side="left", fill="both", expand=True)
+        body.add(left, stretch="never")
+        body.add(right, stretch="always")
+        limit_panes(body)   # a divider never squeezes a pane below its controls
 
     def refresh(self):
         """Look for game logs again (newest first), each with its mark,
@@ -270,10 +282,12 @@ class ReplayTab(ttk.Frame):
         if path:
             self.read_log(Path(path))
 
-    def read_log(self, path, background=True):
-        """Read one log (in the background: a long log takes seconds)."""
+    def read_log(self, path, background=True, then=None):
+        """Read one log (in the background: a long log takes seconds). then(): called when the read ends,
+        whether it worked or not (it replaces after_read)."""
         self.status.set(f"Reading {path} ...")
         self.read_path = path
+        self._then = then
         if not background:
             self._done(*self.read(path))
             return
@@ -281,9 +295,12 @@ class ReplayTab(ttk.Frame):
                       lambda value, error: self._done(*(value if error is None else (None, error))))
 
     def _done(self, stories, problem):
+        then, self._then = self._then, None
         if problem is not None:
             self.status.set("")
             self.prompts.error(str(problem))
+            if then:
+                then()
             return
         self.stories = stories
         self.tree.delete(*self.tree.get_children())
@@ -294,6 +311,10 @@ class ReplayTab(ttk.Frame):
         self.status.set(f"{len(stories)} Battlegrounds game(s) in this log."
                         if stories else "No Battlegrounds games in this log.")
         self._show([])
+        if then:
+            then()
+        elif self.after_read:
+            self.after_read()
 
     def show_selected(self):
         chosen = self.tree.selection()

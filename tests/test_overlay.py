@@ -22,6 +22,7 @@ from autobattle.card_file import CardInfo
 from autobattle.game_log import LogReader
 from autobattle.gui.art_loader import MAX_HEIGHT, ArtLoader
 from autobattle.gui.log_saver import LogSaver
+from autobattle.gui import window_fit
 from autobattle.gui.overlay import CELL_HEIGHT, NEW_LOG_TICKS, NO_CARD_FILE, TICK_MS, Overlay
 from autobattle.live import LogFollower
 from autobattle.live_odds import OddsBoard, OddsEntry
@@ -509,7 +510,8 @@ class OverlayCardTests(FolderCase):
         # Catches: no picture in the cells, a cut or stretched picture, or a
         # second download of the card for the hover.
         fetch = FakeFetch()
-        overlay = self.overlay(fetch, fake_cards())
+        with mock.patch.object(window_fit, "FORCED_SCREEN", (1920, 1080)):   # a screen tall enough: no shrinking
+            overlay = self.overlay(fetch, fake_cards())
         image = self.row(overlay, "warband", 0).cget("image")
         self.assertTrue(str(image))
         # The whole card, shrunk evenly: 256 x 388 at a quarter.

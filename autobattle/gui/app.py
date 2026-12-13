@@ -1,4 +1,5 @@
-"""The main window: seven tabs (Minions, Player cards, Warbands, Battle, Game versions, Game replay, Tavern) and program start."""
+"""The main window: Back and Forward, seven tabs (Minions, Player cards, Warbands, Battle, Tavern, Game versions,
+Game replay) and program start."""
 
 import tkinter as tk
 import traceback
@@ -14,18 +15,21 @@ from .app_shell import AppShell
 from .battle_tab import BattleTab
 from .log_saver import LogSaver
 from .minions_tab import MinionsTab
+from .navigation import Navigator, main_spots
 from .player_cards_tab import PlayerCardsTab
 from .replay_tab import ReplayTab
 from .tavern_tab import TavernTab
 from .versions_tab import VersionsTab
 from .warbands_tab import WarbandsTab
 from .widgets import PAD, Prompts
+from .window_fit import fit_window
 
-MIN_SIZE = (1000, 600)  # smallest window that shows the Warbands tab's three columns
+START_SIZE = (1100, 680)  # the size the window opens at, cut to the screen; its smallest size comes from its content
 
 
 def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=None, tavern_options=None):
-    """Fill root with the tabs. Returns the notebook (tests look inside it).
+    """Fill root with the tabs and a Back / Forward bar above them. Returns the notebook (tests look inside it;
+    its `navigator` is the Back / Forward part).
     builds_folder: where per-build card files live (tests pass an empty one).
     replay_options: keyword arguments for the Game replay tab (tests pass fake logs).
     tavern_options: keyword arguments for the Tavern tab (tests pass fake cards)."""
@@ -45,9 +49,11 @@ def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=N
     players = PlayerCardsTab(notebook, library, prompts, on_change=library_changed)
     replay = ReplayTab(notebook, prompts, **(replay_options or {}))
     tavern = TavernTab(notebook, prompts, **(tavern_options or {}))
+    # Tabs in three groups: what you build (Minions, Player cards, Warbands), what simulates
+    # (Battle, Tavern), what comes from real games (Game versions, Game replay).
     for tab, label in [(minions, "Minions"), (players, "Player cards"), (warbands, "Warbands"),
-                       (battle, "Battle"), (versions, "Game versions"), (replay, "Game replay"),
-                       (tavern, "Tavern")]:
+                       (battle, "Battle"), (tavern, "Tavern"), (versions, "Game versions"),
+                       (replay, "Game replay")]:
         notebook.add(tab, text=label)
 
     def tab_changed(_):
@@ -55,6 +61,7 @@ def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=N
         if notebook.select() == str(replay):
             replay.refresh()   # a game played since the app started shows up without "Look again"
     notebook.bind("<<NotebookTabChanged>>", tab_changed)
+    notebook.navigator = Navigator(root, notebook, main_spots(minions, players, warbands, tavern, replay))
     return notebook
 
 
@@ -62,7 +69,6 @@ def main(path=DEFAULT_PATH):
     app_identity.set_name()  # before Tk exists
     root = tk.Tk()
     app_identity.set_icon(root, app_identity.APP_NAME)
-    root.minsize(*MIN_SIZE)
     prompts = Prompts(root)
 
     def unexpected(kind, value, trace):
@@ -87,6 +93,7 @@ def main(path=DEFAULT_PATH):
     LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
     notebook = build_app(root, library, prompts)
     shell = AppShell(root, prompts, notebook, card_problems=problems)
+    fit_window(root, START_SIZE)   # smallest size = what the tabs and bars ask for, re-measured while it runs
     root.after(500, shell.start)
     root.mainloop()
     return 0

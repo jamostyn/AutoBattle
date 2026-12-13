@@ -8,6 +8,7 @@ from .. import vocabulary as V
 from ..models import DataError, Slot, Warband
 from .import_dialog import ImportDialog
 from .minions_tab import MinionFilter
+from .window_fit import mirror_text
 from .widgets import (PAD, button_row, fill_table, guarded, make_table, number_box,
                       open_dialog, read_int, selected_id)
 
@@ -75,19 +76,23 @@ class WarbandsTab(ttk.Frame):
         g = lambda action: guarded(prompts, action)
         self._warband_list(g).pack(side="left", fill="y")
         self._board(g).pack(side="left", fill="both", expand=True, padx=PAD)
-        self._picker(g).pack(side="left", fill="y")
+        side = ttk.Frame(self)   # minions and player cards to add, one above the other (keeps the tab short)
+        side.pack(side="left", fill="y")
+        self._player_cards(side, g).pack(side="bottom", fill="x", pady=(PAD, 0))
+        self._picker(side, g).pack(fill="both", expand=True)
         self.refresh()
 
     # --- Layout -------------------------------------------------------------
     def _warband_list(self, g):
         box = ttk.LabelFrame(self, text="Warbands", padding=PAD)
-        self.names = tk.Listbox(box, width=22, height=18, exportselection=False)
+        for label, action in reversed([("New...", self.new), ("Copy...", self.copy),
+                                       ("Rename...", self.rename), ("Delete", self.delete),
+                                       ("Import from game...", self.open_import)]):
+            # buttons first, from the bottom up: they stay when the list shrinks
+            ttk.Button(box, text=label, command=g(action)).pack(side="bottom", fill="x", pady=(PAD, 0))
+        self.names = tk.Listbox(box, width=22, height=5, exportselection=False)
         self.names.pack(fill="both", expand=True)
         self.names.bind("<<ListboxSelect>>", lambda _: self._choose_from_list())
-        for label, action in [("New...", self.new), ("Copy...", self.copy),
-                              ("Rename...", self.rename), ("Delete", self.delete),
-                              ("Import from game...", self.open_import)]:
-            ttk.Button(box, text=label, command=g(action)).pack(fill="x", pady=(PAD, 0))
         return box
 
     def _board(self, g):
@@ -99,46 +104,46 @@ class WarbandsTab(ttk.Frame):
         tier_box.pack(side="left", padx=PAD)
         tier_box.bind("<Return>", g(self.set_tier))
         ttk.Label(top, textvariable=self.count_label).pack(side="right")
-        frame, self.board = make_table(box, BOARD_COLUMNS, height=V.BOARD_SIZE)
-        frame.pack(fill="both", expand=True, pady=PAD)
-        self.board.bind("<<TreeviewSelect>>", lambda _: self._show_slot_stats())
-        button_row(box, [("Move left", g(lambda: self.move(-1))),
-                         ("Move right", g(lambda: self.move(1))),
-                         ("Remove", g(self.remove))]).pack(anchor="w")
-        ttk.Label(box, textvariable=self.extras_text, foreground="gray",
-                  wraplength=420, justify="left").pack(anchor="w", pady=(PAD, 0))
-        self._player_cards(box, g).pack(fill="x", pady=(PAD, 0))
+        # Everything under the board is packed from the bottom up, before the board: when the window is
+        # short the board shrinks (it scrolls), the controls stay.
         stats = ttk.LabelFrame(box, text="Selected minion's stats in this warband", padding=PAD)
-        stats.pack(fill="x", pady=(PAD, 0))
+        stats.pack(side="bottom", fill="x", pady=(PAD, 0))
         ttk.Label(stats, text="Attack").pack(side="left")
         number_box(stats, self.slot_attack, 0, V.MAX_STAT).pack(side="left", padx=PAD)
         ttk.Label(stats, text="Health").pack(side="left")
         number_box(stats, self.slot_health, 1, V.MAX_STAT).pack(side="left", padx=PAD)
         ttk.Button(stats, text="Set", command=g(self.set_stats)).pack(side="left")
         ttk.Button(stats, text="Reset to base", command=g(self.reset_stats)).pack(side="left", padx=PAD)
+        mirror_text(box, self.extras_text, height=4, width=40).pack(side="bottom", fill="x", pady=(PAD, 0))
+        button_row(box, [("Move left", g(lambda: self.move(-1))),
+                         ("Move right", g(lambda: self.move(1))),
+                         ("Remove", g(self.remove))]).pack(side="bottom", anchor="w")
+        frame, self.board = make_table(box, BOARD_COLUMNS, height=5)
+        frame.pack(fill="both", expand=True, pady=PAD)
+        self.board.bind("<<TreeviewSelect>>", lambda _: self._show_slot_stats())
         return box
 
     def _player_cards(self, parent, g):
         box = ttk.LabelFrame(parent, text="Player cards (hero power, trinkets, ...)", padding=PAD)
-        self.player_list = tk.Listbox(box, height=4, exportselection=False)
+        self.player_list = tk.Listbox(box, height=3, exportselection=False)
         self.player_list.pack(fill="x")
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(PAD, 0))
         self.player_choice = tk.StringVar()
-        self.player_box = ttk.Combobox(row, textvariable=self.player_choice, state="readonly", width=28)
-        self.player_box.pack(side="left")
+        self.player_box = ttk.Combobox(row, textvariable=self.player_choice, state="readonly", width=26)
+        self.player_box.pack(fill="x")
         button_row(row, [("Add", g(self.add_player_card)),
-                         ("Remove selected", g(self.remove_player_card))]).pack(side="left", padx=PAD)
+                         ("Remove selected", g(self.remove_player_card))]).pack(anchor="w", pady=(PAD, 0))
         return box
 
-    def _picker(self, g):
-        box = ttk.LabelFrame(self, text="Add minions", padding=PAD)
-        self.filter = MinionFilter(box, self.library, self._fill_picker)
+    def _picker(self, parent, g):
+        box = ttk.LabelFrame(parent, text="Add minions", padding=PAD)
+        self.filter = MinionFilter(box, self.library, self._fill_picker, compact=True)
         self.filter.pack(fill="x")
-        frame, self.picker = make_table(box, PICK_COLUMNS, height=14)
+        ttk.Button(box, text="Add to board", command=g(self.add_selected)).pack(side="bottom", anchor="w")
+        frame, self.picker = make_table(box, PICK_COLUMNS, height=4)
         frame.pack(fill="both", expand=True, pady=PAD)
         self.picker.bind("<Double-1>", g(self.add_selected))
-        ttk.Button(box, text="Add to board", command=g(self.add_selected)).pack(anchor="w")
         return box
 
     # --- Showing ------------------------------------------------------------

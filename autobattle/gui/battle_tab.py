@@ -31,8 +31,13 @@ class BattleTab(ttk.Frame):
         button_row(self, [("Win odds", guarded(prompts, self.win_odds)),
                           ("Watch one battle", guarded(prompts, self.watch_one))]
                    ).pack(anchor="w", pady=PAD)
-        self.output = tk.Text(self, height=24, wrap="word", state="disabled")
-        self.output.pack(fill="both", expand=True)
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        self.output = tk.Text(body, height=8, width=60, wrap="word", state="disabled")
+        bar = ttk.Scrollbar(body, orient="vertical", command=self.output.yview)
+        self.output.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.output.pack(side="left", fill="both", expand=True)
         self.refresh()
 
     def refresh(self):

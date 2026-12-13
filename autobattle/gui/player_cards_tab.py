@@ -10,7 +10,7 @@ from ..models import DataError, PlayerCard, describe_effect
 from .effect_editor import EffectEditor, key_for
 from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dialog, selected_id
 
-COLUMNS = [("kind", "Kind", 150), ("name", "Name", 220), ("effects", "Effects in combat", 420)]
+COLUMNS = [("kind", "Kind", 130), ("name", "Name", 200), ("effects", "Effects in combat", 300)]
 
 
 def card_row(card):
@@ -42,7 +42,7 @@ class PlayerCardEditor(ttk.Frame):
                      state="readonly", width=34).grid(row=1, column=1, sticky="w")
         box = ttk.LabelFrame(self, text="Effects in combat", padding=PAD)
         box.grid(row=2, column=0, columnspan=2, sticky="nsew")
-        self.effect_list = tk.Listbox(box, height=5, width=60, exportselection=False)
+        self.effect_list = tk.Listbox(box, height=4, width=50, exportselection=False)
         self.effect_list.pack(fill="both", expand=True)
         button_row(box, [("Add effect...", self.open_effect_dialog),
                          ("Remove selected", guarded(self.prompts, self.remove_effect))]
@@ -97,12 +97,12 @@ class PlayerCardsTab(ttk.Frame):
         self.on_change = on_change or (lambda: None)
         ttk.Label(self, text="Cards a player owns that are not minions, and cards attached to "
                              "minions. Only their effects below take part in battles.",
-                  foreground="gray").pack(anchor="w")
-        frame, self.table = make_table(self, COLUMNS, height=18)
+                  foreground="gray", wraplength=600, justify="left").pack(anchor="w")
+        button_row(self, [("Add player card...", self.add), ("Edit...", guarded(prompts, self.edit)),
+                          ("Delete", guarded(prompts, self.delete))]).pack(side="bottom", anchor="w")
+        frame, self.table = make_table(self, COLUMNS)   # after the buttons: they never shrink away
         frame.pack(fill="both", expand=True, pady=PAD)
         self.table.bind("<Double-1>", guarded(prompts, self.edit))
-        button_row(self, [("Add player card...", self.add), ("Edit...", guarded(prompts, self.edit)),
-                          ("Delete", guarded(prompts, self.delete))]).pack(anchor="w")
         self.refresh()
 
     def refresh(self):

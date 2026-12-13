@@ -112,3 +112,10 @@ def list_programs() -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None
+
+
+def navigation_keys(mac: bool | None = None) -> tuple[str, str]:
+    """The Tk key sequences for Back and Forward: Cmd+[ and Cmd+] on a Mac, Alt+Left and Alt+Right elsewhere."""
+    if IS_MAC if mac is None else mac:
+        return "<Command-bracketleft>", "<Command-bracketright>"
+    return "<Alt-Left>", "<Alt-Right>"

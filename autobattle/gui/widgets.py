@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from ..models import DataError
+from .window_fit import fit_window
 
 PAD = 6  # space in pixels around and between widgets
 POLL_MS = 100  # how often a window checks whether background work finished
@@ -92,7 +93,7 @@ def number_box(parent, var, low, high, width=6, command=None):
                        command=command)
 
 
-def make_table(parent, columns, height=12):
+def make_table(parent, columns, height=6):
     """A table with a scrollbar. columns: (key, heading, width) triples.
     Returns (frame to place, table)."""
     frame = ttk.Frame(parent)
@@ -133,12 +134,25 @@ def button_row(parent, buttons):
     return row
 
 
+def build_dialog(parent, title, make_content, hidden=False):
+    """The window of a dialog, sized from its content (window_fit.py): it can never be made smaller than
+    what it holds, and a content with a `preferred_size` (width, height) starts that big, cut to the
+    screen. hidden: not shown (tests show it themselves)."""
+    window = tk.Toplevel(parent)
+    if hidden:
+        window.withdraw()
+    else:
+        window.transient(parent.winfo_toplevel())
+    window.title(title)
+    content = make_content(window, window.destroy)
+    content.pack(fill="both", expand=True, padx=PAD * 2, pady=PAD * 2)
+    fit_window(window, getattr(content, "preferred_size", None))
+    return window
+
+
 def open_dialog(parent, title, make_content):
     """Open a window on top of parent holding make_content(window, close).
     Blocks clicks on the main window until it closes."""
-    window = tk.Toplevel(parent)
-    window.title(title)
-    window.transient(parent.winfo_toplevel())
-    make_content(window, window.destroy).pack(fill="both", expand=True, padx=PAD * 2, pady=PAD * 2)
+    window = build_dialog(parent, title, make_content)
     window.grab_set()
     return window

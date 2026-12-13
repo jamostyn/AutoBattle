@@ -25,7 +25,7 @@ from autobattle.library import Library
 from autobattle.models import DataError, Slot, Warband, validate_effect
 from autobattle.gui.widgets import guarded
 
-from .helpers import FakePrompts, hidden_root, make_real, mk, wait_until
+from .helpers import FakePrompts, find_button, hidden_root, make_real, mk, wait_until
 
 
 class WindowCase(unittest.TestCase):
@@ -83,8 +83,7 @@ class MinionEditorTests(WindowCase):
         form = MinionEditor(self.holder, self.library, prompts)
         form.name.set("Rat")
         form.attack.set("abc")
-        save_button = [w for w in form.winfo_children()[-1].winfo_children() if w["text"] == "Save"][0]
-        save_button.invoke()
+        find_button(form, "Save").invoke()
         self.assertIn("Attack must be a whole number", prompts.errors[0])
         self.assertNotIn("Rat", self.saved().minions)
 
@@ -303,7 +302,7 @@ class MinionsTabTests(WindowCase):
         prompts = FakePrompts(confirms=[True])
         tab = self.make_tab(prompts)
         tab.table.selection_set("Rat")
-        [w for w in tab.winfo_children()[-1].winfo_children() if w["text"] == "Delete"][0].invoke()
+        find_button(tab, "Delete").invoke()
         self.assertIn("still used by: warband 'Left'", prompts.errors[0])
         self.assertIn("Rat", self.saved().minions)
 
@@ -338,7 +337,7 @@ class MinionsTabTests(WindowCase):
         editor.add()
         editor.type_list.selection_set(self.library.types.index("Beast"))
         editor.type_list.event_generate("<<ListboxSelect>>")
-        [w for w in editor.winfo_children()[-1].winfo_children() if w["text"] == "Remove selected"][0].invoke()
+        find_button(editor, "Remove selected").invoke()
         self.assertIn("Naga", self.saved().types)
         self.assertIn("Beast", self.saved().types)
         self.assertIn("Cannot remove type", prompts.errors[0])
@@ -455,7 +454,7 @@ class AppTests(WindowCase):
                              replay_options={"logs": lambda: []},
                              tavern_options={"load": lambda: ([], {})})
         self.assertEqual([notebook.tab(t, "text") for t in notebook.tabs()],
-                         ["Minions", "Player cards", "Warbands", "Battle", "Game versions", "Game replay", "Tavern"])
+                         ["Minions", "Player cards", "Warbands", "Battle", "Tavern", "Game versions", "Game replay"])
         self.seed(warbands=[Warband("Fresh")])
         battle = notebook.nametowidget(notebook.tabs()[3])
         make_real(notebook)       # else Tk 9 drops the tab-changed event it sends to a never-shown notebook
@@ -465,6 +464,123 @@ class AppTests(WindowCase):
         wait_until(notebook, lambda: shown() == ["Fresh"], seconds=5)   # Tk 9 delivers it a little later
         self.assertEqual(shown(), ["Fresh"])
 
+
+
+class NavigationTests(WindowCase):
+    """Back and Forward in the main window: buttons, shortcuts, what counts as a step."""
+
+    def build(self, **replay):
+        notebook = build_app(self.holder, self.library, FakePrompts(), builds_folder=self.path.parent,
+                             replay_options={"logs": lambda: [], "games": self.path.parent, **replay},
+                             tavern_options={"load": lambda: ([], {})})
+        make_real(notebook)   # Tk 9 sends no tab-changed event to a never-shown notebook
+        return notebook, notebook.navigator
+
+    def tab(self, notebook, number):
+        return notebook.nametowidget(notebook.tabs()[number])
+
+    def enabled(self, button):
+        return button.instate(["!disabled"])
+
+    def test_buttons_start_greyed_and_follow_the_steps(self):
+        # Catches: buttons that never grey, or tab changes the program makes itself filling the history.
+        notebook, nav = self.build()
+        self.assertEqual(nav.back_button["text"], "Back")
+        self.assertEqual(nav.forward_button["text"], "Forward")
+        self.assertEqual((self.enabled(nav.back_button), self.enabled(nav.forward_button)), (False, False))
+        notebook.select(self.tab(notebook, 2))
+        nav.note()
+        self.assertEqual((self.enabled(nav.back_button), self.enabled(nav.forward_button)), (True, False))
+        nav.back()
+        self.holder.update()
+        self.assertEqual(notebook.select(), notebook.tabs()[0])
+        self.assertEqual((self.enabled(nav.back_button), self.enabled(nav.forward_button)), (False, True))
+        nav.forward()
+        self.holder.update()
+        self.assertEqual(notebook.select(), notebook.tabs()[2])
+        self.assertEqual(len(nav.history.places), 2)   # going back and forward added no step
+
+    def test_a_new_place_after_back_drops_forward(self):
+        notebook, nav = self.build()
+        for number in (2, 3):
+            notebook.select(self.tab(notebook, number))
+            nav.note()
+        nav.back()
+        self.holder.update()
+        notebook.select(self.tab(notebook, 5))
+        nav.note()
+        self.assertFalse(self.enabled(nav.forward_button))
+
+    def test_a_picked_warband_is_part_of_the_place_and_a_deleted_one_is_skipped(self):
+        # Catches: Back landing on a warband that no longer exists.
+        self.seed(warbands=[Warband("A"), Warband("B")])
+        notebook, nav = self.build()
+        warbands = self.tab(notebook, 2)
+        notebook.select(warbands)
+        nav.note()
+        warbands.names.selection_clear(0, "end")
+        warbands.names.selection_set(1)
+        warbands._choose_from_list()
+        nav.note(grouped=True)
+        self.assertEqual(nav.place_now()[1], "B")
+        notebook.select(self.tab(notebook, 3))
+        nav.note()
+        self.library.delete_warband("B")
+        warbands.refresh()
+        nav.back()    # B is gone: the place before it (A) comes up
+        self.holder.update()
+        self.assertEqual(nav.place_now()[0], notebook.tabs()[2])
+        self.assertEqual(nav.place_now()[1], "A")
+        self.assertEqual(len(nav.history.places), 4)   # moving added and removed nothing
+
+    def test_a_picked_minion_that_a_filter_hides_is_skipped(self):
+        self.seed(mk("Alpha", 1, 1), mk("Beta", 1, 1))
+        notebook, nav = self.build()
+        minions = self.tab(notebook, 0)
+        minions.table.selection_set("Alpha")
+        nav.note(grouped=True)
+        notebook.select(self.tab(notebook, 3))
+        nav.note()
+        minions.filter.search.set("Beta")   # Alpha is filtered out
+        minions.refresh()
+        self.assertFalse(nav.exists((notebook.tabs()[0], "Alpha")))
+        nav.back()
+        self.holder.update()
+        self.assertEqual(nav.place_now()[0], notebook.tabs()[0])
+
+    def test_shortcuts_are_bound_to_the_main_window_and_step(self):
+        from autobattle import compat
+        notebook, nav = self.build()
+        back_key, forward_key = compat.navigation_keys()
+        self.assertTrue(self.holder.bind(back_key))
+        self.assertTrue(self.holder.bind(forward_key))
+        notebook.select(self.tab(notebook, 4))
+        nav.note()
+        self.assertEqual(nav._key(nav.back)(None), "break")
+        self.holder.update()
+        self.assertEqual(notebook.select(), notebook.tabs()[0])
+        self.assertEqual(nav._key(nav.forward)(None), "break")
+        self.holder.update()
+        self.assertEqual(notebook.select(), notebook.tabs()[4])
+
+    def test_a_read_the_person_made_is_a_step_and_back_reads_the_old_log_again(self):
+        # Catches: the program's own read filling the history, and a stuck "program is moving" flag.
+        first, second = self.path.parent / "one.log", self.path.parent / "two.log"
+        first.write_text("x")
+        second.write_text("x")
+        notebook, nav = self.build(read=lambda path: ([], None))
+        replay = self.tab(notebook, 6)
+        notebook.select(replay)
+        nav.note()
+        replay.read_log(first, background=False)
+        replay.read_log(second, background=False)
+        places = list(nav.history.places)
+        self.assertEqual([p[1] for p in places[-2:]], [(str(first), None), (str(second), None)])
+        nav.back()
+        self.assertTrue(wait_until(self.holder, lambda: nav.history._quiet == 0))
+        self.assertEqual(replay.read_path, first)
+        self.assertEqual(nav.history.places, places)
+        self.assertTrue(self.enabled(nav.forward_button))
 
 
 class TavernTabTests(WindowCase):
@@ -1196,6 +1312,11 @@ class OverlayInTheAppTests(unittest.TestCase):
         return AppShell(self.top, FakePrompts(), self.above, backend=False, open_overlay=open_overlay,
                         missing_text=lambda: None, preferences=self.preferences, game_running=lambda: self.game)
 
+    @staticmethod
+    def file_labels(shell):
+        menu = shell.file_menu
+        return [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) != "separator"]
+
     def test_the_overlay_follows_the_game_and_the_menu_follows_the_overlay(self):
         """Catches: the game starting without the overlay, the overlay left after the game quit,
         or the menu entry saying Open while the overlay is already there."""
@@ -1205,11 +1326,13 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.game = True
         shell.watch()
         self.assertEqual(len(self.made), 1)
-        self.assertEqual(shell.file_menu.entrycget(1, "label"), CLOSE_OVERLAY)
+        self.assertEqual(self.file_labels(shell).count(CLOSE_OVERLAY), 1)   # the entry itself, wherever the menu puts it
+        self.assertNotIn(OPEN_OVERLAY, self.file_labels(shell))
         self.game = False
         shell.watch()
         self.assertFalse(self.made[0].is_open)
-        self.assertEqual(shell.file_menu.entrycget(1, "label"), OPEN_OVERLAY)
+        self.assertEqual(self.file_labels(shell).count(OPEN_OVERLAY), 1)
+        self.assertNotIn(CLOSE_OVERLAY, self.file_labels(shell))
         shell.quit()
 
     def test_choose_data_folder_saves_it_and_offers_the_copy_once(self):

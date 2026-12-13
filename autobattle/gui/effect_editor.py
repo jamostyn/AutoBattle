@@ -6,11 +6,12 @@ from tkinter import ttk
 from .. import vocabulary as V
 from ..models import DataError, describe_effect, validate_effect
 from .widgets import PAD, button_row, guarded, number_box, open_dialog, read_int
+from .window_fit import ScrollArea, label_width, screen_size
 
 ANY_TYPE = "Any type"
 ANY_TRIGGER = "(any)"
 NO_COUNTER = "nothing"
-FIELD_WIDTH = 46  # wide enough for the longest target label
+FIELD_WIDTH = 20  # least width of a drop-down; each is widened to its longest choice (window_fit.label_width)
 
 
 def key_for(labels, label):
@@ -95,17 +96,23 @@ class EffectEditor(ttk.Frame):
         self._layout()
 
     def _layout(self):
+        # The buttons are packed first, at the bottom, outside the scrolling part: they never leave the window.
+        button_row(self, [("Add effect", guarded(self.prompts, self.done)),
+                          ("Cancel", self.on_close)]).pack(side="bottom", anchor="e")
+        head = ttk.Frame(self)
+        head.pack(fill="x")
         for row, (label, var, labels) in enumerate([("When", self.trigger, self.triggers),
                                                     ("Does", self.action, V.ACTIONS)]):
-            ttk.Label(self, text=label).grid(row=row, column=0, sticky="w", pady=PAD)
-            box = ttk.Combobox(self, textvariable=var, values=list(labels.values()),
-                               state="readonly", width=FIELD_WIDTH)
+            ttk.Label(head, text=label).grid(row=row, column=0, sticky="w", pady=PAD)
+            box = ttk.Combobox(head, textvariable=var, values=list(labels.values()),
+                               state="readonly", width=label_width(labels.values(), FIELD_WIDTH))
             box.grid(row=row, column=1, sticky="w")
             box.bind("<<ComboboxSelected>>", lambda _: self.show_details())
-        self.details = ttk.Frame(self)
-        self.details.grid(row=2, column=0, columnspan=2, sticky="w", pady=PAD)
-        button_row(self, [("Add effect", guarded(self.prompts, self.done)),
-                          ("Cancel", self.on_close)]).grid(row=3, column=0, columnspan=2, sticky="e")
+        # The fields change with the choices and can be many: they scroll; the area asks for the screen
+        # height less the rest of the form, never more.
+        self.area = ScrollArea(self, max_height=max(160, screen_size(self)[1] - 330))
+        self.area.pack(fill="both", expand=True, pady=PAD)
+        self.details = self.area.body
         self.show_details()
 
     def summon_choices(self):
@@ -124,7 +131,7 @@ class EffectEditor(ttk.Frame):
         if var.get() not in values:
             var.set(values[0] if values else "")
         return ttk.Combobox(self.details, textvariable=var, values=values,
-                            state="readonly", width=FIELD_WIDTH)
+                            state="readonly", width=label_width(values, FIELD_WIDTH))
 
     def _rows_for_action(self, action):
         d = self.details
@@ -323,7 +330,7 @@ class EffectEditor(ttk.Frame):
             rows.append(("", ttk.Label(self.details, text="Max/combat: 0 = no limit; 1 = \"the first time each combat\"",
                                        foreground="gray")))
         for row, (label, widget) in enumerate(rows):
-            ttk.Label(self.details, text=label, width=10).grid(row=row, column=0, sticky="w", pady=2)
+            ttk.Label(self.details, text=label, width=-10).grid(row=row, column=0, sticky="w", pady=2)
             widget.grid(row=row, column=1, sticky="w")
 
     def get_effect(self):

@@ -48,7 +48,7 @@ class OddsPanel(ttk.Frame):
     def _layout(self):
         ttk.Label(self, text="SIMULATOR'S RULES: exact odds under the model in docs/TAVERN_RULES.md. The pool numbers "
                              "(copies per tier) are UNCHECKED, not read from the game; these are not odds seen in real games.",
-                  wraplength=900, justify="left").pack(anchor="w")
+                  wraplength=800, justify="left").pack(anchor="w")
         bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(PAD, 0))
         ttk.Label(bar, text="Search (name, type, tier)").pack(side="left")
@@ -56,43 +56,46 @@ class OddsPanel(ttk.Frame):
         ttk.Label(bar, text="Refreshes (N)").pack(side="left")
         number_box(bar, self.within, 1, MAX_ROLLS, width=5).pack(side="left", padx=PAD)
         ttk.Button(bar, text="Update", command=self.refresh).pack(side="left")
-        ttk.Label(self, textvariable=self.status).pack(anchor="w")
+        ttk.Label(self, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
         self.within.trace_add("write", lambda *_: self.refresh())
-        frame, self.table = make_table(self, MAIN_COLUMNS, height=11)
+        frame, self.table = make_table(self, MAIN_COLUMNS, height=4)
         frame.pack(fill="both", expand=True, pady=(PAD, 0))
         for key in odds.ROW_FIELDS:       # the column keys are the engine's sort fields
             self.table.heading(key, command=lambda f=key: self._sort_by(f))
         self.table.bind("<<TreeviewSelect>>", lambda _: self.refresh_picked())
         ttk.Label(self, textvariable=self.picked, font=("TkDefaultFont", 10, "bold")).pack(anchor="w", pady=(PAD, 0))
-        lower = ttk.Frame(self)
+        # The three views of the picked minion are pages of one notebook: only the tallest sets the size.
+        lower = self.lower = ttk.Notebook(self)
         lower.pack(fill="both", expand=True)
-        self.tier_table = self._small(lower, "By tavern tier (where it can appear)", TIER_COLUMNS, 7)
-        turn_box = ttk.Frame(lower)
-        turn_box.pack(side="left", fill="both", expand=True, padx=PAD)
+        tier_page = ttk.Frame(lower, padding=PAD)
+        lower.add(tier_page, text="By tavern tier")
+        self.tier_table = self._small(tier_page, "By tavern tier (where it can appear)", TIER_COLUMNS, 3)
+        turn_box = ttk.Frame(lower, padding=PAD)
+        lower.add(turn_box, text="By turn")
         ttk.Label(turn_box, text="By turn (ASSUMPTIONS below; docs/TAVERN_RULES.md section 8)").pack(anchor="w")
         fields = ttk.Frame(turn_box)
         fields.pack(fill="x")
         ttk.Label(fields, text="Turns").grid(row=0, column=0, sticky="w")
         number_box(fields, self.turns, 1, MAX_TURNS, width=4).grid(row=0, column=1, sticky="w", padx=PAD)
-        ttk.Label(fields, text="Tier by turn").grid(row=1, column=0, sticky="w")
-        ttk.Entry(fields, textvariable=self.tiers_text, width=26).grid(row=1, column=1, columnspan=3, sticky="we", padx=PAD)
-        ttk.Label(fields, text="Gold on refreshes").grid(row=2, column=0, sticky="w")
-        ttk.Entry(fields, textvariable=self.spend_text, width=26).grid(row=2, column=1, columnspan=3, sticky="we", padx=PAD)
-        ttk.Label(turn_box, textvariable=self.gold_text, wraplength=420, justify="left").pack(anchor="w")
+        ttk.Label(fields, text="Tier by turn").grid(row=0, column=2, sticky="w")
+        ttk.Entry(fields, textvariable=self.tiers_text, width=22).grid(row=0, column=3, sticky="we", padx=PAD)
+        ttk.Label(fields, text="Gold on refreshes").grid(row=0, column=4, sticky="w")
+        ttk.Entry(fields, textvariable=self.spend_text, width=22).grid(row=0, column=5, sticky="we", padx=PAD)
+        ttk.Label(turn_box, textvariable=self.gold_text, wraplength=800, justify="left").pack(anchor="w")
         ttk.Label(turn_box, text="Comma lists, one number per turn; the last repeats. Blank tiers = the rules' default; "
                                  "blank gold = ALL of each turn's gold on refreshes. Each turn also has the free shop.",
-                  wraplength=420, justify="left").pack(anchor="w")
-        frame, self.turn_table = make_table(turn_box, TURN_COLUMNS, height=7)
+                  wraplength=800, justify="left").pack(anchor="w")
+        frame, self.turn_table = make_table(turn_box, TURN_COLUMNS, height=3)
         frame.pack(fill="both", expand=True)
         for var in (self.tiers_text, self.spend_text, self.turns):
             var.trace_add("write", lambda *_: self.refresh_picked())
-        self.roll_table = self._small(lower, "By refresh number (seen at least once by then)", ROLL_COLUMNS, 7)
+        roll_page = ttk.Frame(lower, padding=PAD)
+        lower.add(roll_page, text="By refresh number")
+        self.roll_table = self._small(roll_page, "By refresh number (seen at least once by then)", ROLL_COLUMNS, 3)
 
     def _small(self, parent, title, columns, height):
-        box = ttk.Frame(parent)
-        box.pack(side="left", fill="both", expand=True, padx=PAD)
-        ttk.Label(box, text=title).pack(anchor="w")
-        frame, table = make_table(box, columns, height=height)
+        ttk.Label(parent, text=title).pack(anchor="w")
+        frame, table = make_table(parent, columns, height=height)
         frame.pack(fill="both", expand=True)
         return table
 

@@ -66,6 +66,8 @@ def keyword_line(card):
 class BattleViewer(ttk.Frame):
     """One window. `path`: any Power.log-format file. `first`: (game, fight number) to show first."""
 
+    preferred_size = (1100, 760)   # the size it opens at, cut to the screen (widgets.open_dialog)
+
     def __init__(self, parent, prompts, path, first=None, read=read_replay, load=None,
                  build=setup_fight, art=None):
         super().__init__(parent, padding=PAD)
@@ -106,7 +108,7 @@ class BattleViewer(ttk.Frame):
         top = ttk.Frame(self)
         top.pack(fill="x")
         ttk.Label(top, text="Fight").pack(side="left")
-        self.fight_box = ttk.Combobox(top, textvariable=self.fight_choice, state="readonly", width=60)
+        self.fight_box = ttk.Combobox(top, textvariable=self.fight_choice, state="readonly", width=40)
         self.fight_box.pack(side="left", padx=PAD)
         self.fight_box.bind("<<ComboboxSelected>>", lambda _: self.pick(self.fight_box.current()))
         ttk.Radiobutton(top, text="Play", variable=self.mode, value="play",
@@ -117,32 +119,53 @@ class BattleViewer(ttk.Frame):
         body.pack(fill="both", expand=True, pady=PAD)
         left = ttk.Frame(body)
         left.pack(side="left", fill="both", expand=True)
-        self.canvas = tk.Canvas(left, width=CANVAS_W, height=CANVAS_H, background="#181a22",
-                                highlightthickness=0)
-        self.canvas.pack()
+        # Packed from the bottom up, before the picture: when the window is short the picture shrinks
+        # (it scrolls), the controls and texts stay.
+        self.details = self._text(left, 4, 50)
+        self.details.pack(side="bottom", fill="x", pady=(PAD, 0))
+        ttk.Label(left, textvariable=self.status, font=("TkDefaultFont", 12, "bold"),
+                  wraplength=560).pack(side="bottom", fill="x", pady=(PAD, 0))
         self.controls = ttk.Frame(left)
-        self.controls.pack(fill="x", pady=(PAD, 0))
+        self.controls.pack(side="bottom", fill="x", pady=(PAD, 0))
         self._play_controls()
         self._simulate_controls()
-        ttk.Label(left, textvariable=self.status, font=("TkDefaultFont", 12, "bold"),
-                  wraplength=CANVAS_W).pack(fill="x", pady=(PAD, 0))
-        self.details = self._text(left, 9)
-        self.details.pack(fill="x", pady=(PAD, 0))
-        right = ttk.Frame(body)
+        stage = ttk.Frame(left)
+        stage.pack(fill="both", expand=True)
+        # The drawing keeps its size (CANVAS_W x CANVAS_H); the window shows as much of it as fits and
+        # scrolls the rest. The canvas itself asks for little, so it never sets the window's smallest size.
+        self.canvas = tk.Canvas(stage, width=240, height=160, background="#181a22", highlightthickness=0,
+                                scrollregion=(0, 0, CANVAS_W, CANVAS_H))
+        across = ttk.Scrollbar(stage, orient="horizontal", command=self.canvas.xview)
+        down = ttk.Scrollbar(stage, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(xscrollcommand=across.set, yscrollcommand=down.set)
+        across.pack(side="bottom", fill="x")
+        down.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        right = ttk.Notebook(body)
         right.pack(side="left", fill="y", padx=(PAD * 2, 0))
-        ttk.Label(right, text="Simulated attacks").pack(anchor="w")
-        self.sim_list = self._text(right, 14, 46)
-        self.sim_list.pack()
+        sim_page, real_page = ttk.Frame(right, padding=PAD), ttk.Frame(right, padding=PAD)
+        right.add(sim_page, text="Simulated attacks")
+        right.add(real_page, text="What really happened")
+        self.sim_list = self._list(sim_page, 6, 34)
         self.sim_list.tag_configure("now", background="#ffd9a0")
-        ttk.Label(right, text="What really happened (the simulated fight\nis random and will not match it)").pack(
-            anchor="w", pady=(PAD, 0))
-        self.real_list = self._text(right, 14, 46)
-        self.real_list.pack()
+        ttk.Label(real_page, text="The simulated fight is random and will not match it.",
+                  wraplength=260, justify="left").pack(anchor="w")
+        self.real_list = self._list(real_page, 6, 34)
         self._mode_changed()
 
     @staticmethod
     def _text(parent, height, width=80):
         box = tk.Text(parent, height=height, width=width, wrap="word", state="disabled")
+        return box
+
+    def _list(self, parent, height, width):
+        """A text box with its scrollbar, filling `parent`."""
+        bar = ttk.Scrollbar(parent, orient="vertical")
+        box = self._text(parent, height, width)
+        bar.configure(command=box.yview)
+        box.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        box.pack(side="left", fill="both", expand=True)
         return box
 
     def _play_controls(self):

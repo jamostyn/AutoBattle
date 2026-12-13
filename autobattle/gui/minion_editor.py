@@ -36,15 +36,17 @@ class MinionEditor(ttk.Frame):
 
     # --- Layout -------------------------------------------------------------
     def _layout(self):
-        left = ttk.Frame(self)
+        button_row(self, [("Save", guarded(self.prompts, self.save)),
+                          ("Cancel", self.on_close)]).pack(side="bottom", anchor="e", pady=(PAD, 0))
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        left = ttk.Frame(body)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, PAD))
+        body.columnconfigure(0, weight=1)
         self._basics(left).pack(fill="x")
         self._types(left).pack(fill="x", pady=PAD)
         self._effects(left).pack(fill="both", expand=True)
-        self._keywords(self).grid(row=0, column=1, sticky="nsew")
-        button_row(self, [("Save", guarded(self.prompts, self.save)),
-                          ("Cancel", self.on_close)]).grid(row=1, column=0, columnspan=2,
-                                                           sticky="e", pady=(PAD, 0))
+        self._keywords(body).grid(row=0, column=1, sticky="nsew")
 
     def _basics(self, parent):
         box = ttk.LabelFrame(parent, text="Basics", padding=PAD)
@@ -81,7 +83,7 @@ class MinionEditor(ttk.Frame):
 
     def _effects(self, parent):
         box = ttk.LabelFrame(parent, text="Effects", padding=PAD)
-        self.effect_list = tk.Listbox(box, height=4, width=46, exportselection=False)
+        self.effect_list = tk.Listbox(box, height=3, width=40, exportselection=False)
         self.effect_list.pack(fill="both", expand=True)
         button_row(box, [("Add effect...", self.open_effect_dialog),
                          ("Remove selected", guarded(self.prompts, self.remove_effect))]

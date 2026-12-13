@@ -18,6 +18,7 @@ from ..models import DataError
 from .art_loader import ArtLoader
 from .tavern_odds_panel import OddsPanel
 from .widgets import PAD, guarded, in_background, number_box
+from .window_fit import ScrollArea, mirror_text
 
 ROW_H = 150          # pixels per refresh row
 NUMBER_W = 70        # the refresh number column
@@ -99,18 +100,24 @@ class TavernTab(ttk.Frame):
         self.pages.pack(fill="both", expand=True, pady=(PAD, 0))
         shops = ttk.Frame(self.pages, padding=PAD)
         self.pages.add(shops, text="Shop list")
-        self.odds_panel = OddsPanel(self.pages, self.odds_context)
-        self.pages.add(self.odds_panel, text="Odds")
+        # The Odds page is tall (a table of every minion and the picked minion's tables): it scrolls, so the
+        # window need not be as tall as the whole page.
+        odds_area = ScrollArea(self.pages, max_height=240)
+        self.odds_panel = OddsPanel(odds_area.body, self.odds_context)
+        self.odds_panel.pack(fill="both", expand=True)
+        self.pages.add(odds_area, text="Odds")
         self.pages.bind("<<NotebookTabChanged>>", lambda _: self._page_changed())
         for var in (self.tier, self.duos, self.hidden):   # the Odds page follows the boxes at once
             var.trace_add("write", lambda *_: self.odds_panel.refresh())
-        ttk.Label(shops, textvariable=self.status).pack(anchor="w")
+        ttk.Label(shops, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
         ttk.Label(shops, text="SIMULATED: shops drawn by the simulator's own rules (docs/TAVERN_RULES.md), "
-                              "not real games. Click a minion to watch it.").pack(anchor="w")
-        ttk.Label(shops, textvariable=self.tally_text, justify="left").pack(anchor="w", pady=(PAD, 0))
+                              "not real games. Click a minion to watch it.",
+                  wraplength=800, justify="left").pack(anchor="w")
+        # a long list of watched cards scrolls in its own box instead of growing the window
+        mirror_text(shops, self.tally_text, height=3, width=60).pack(fill="x", pady=(PAD, 0))
         body = ttk.Frame(shops)
         body.pack(fill="both", expand=True, pady=(PAD, 0))
-        self.canvas = tk.Canvas(body, background="white", highlightthickness=0)
+        self.canvas = tk.Canvas(body, background="white", highlightthickness=0, width=300, height=120)
         self.bar = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self._scrolled)
         self.bar.pack(side="right", fill="y")

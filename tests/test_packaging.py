@@ -159,6 +159,21 @@ class BuildFilesAgree(unittest.TestCase):
         self.assertNotIn("gh release create", build_job)
         self.assertIn("--clobber", build_job)
 
+    def test_the_release_publishes_itself_only_after_everything_is_attached(self):
+        """Catches: a publish that runs after a failed build, does not check the files, or breaks on a re-run."""
+        workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        publish = workflow.split("\n  publish:\n")[1]
+        self.assertIn("needs: [draft, build]", publish)
+        self.assertNotIn("always()", publish)
+        self.assertIn("gh release edit", publish)
+        self.assertIn("--draft=false --latest", publish)
+        for name in ("AutobattlerHelper-mac-arm64.zip", "AutobattlerHelper-mac-arm64.zip.sha256",
+                     "AutobattlerHelper-windows-x64.exe", "AutobattlerHelper-windows-x64.exe.sha256"):
+            self.assertIn(name, publish)
+        self.assertLess(publish.index("already published"), publish.index("gh release edit"))
+        self.assertEqual(workflow.count("--draft=false"), 1)
+        self.assertEqual(workflow.count("\npermissions:\n  contents: write"), 1)   # nothing wider
+
     def test_the_icon_files_exist_and_are_the_ones_the_program_draws(self):
         """Catches: a stale icon file after the drawing changed."""
         from autobattle.gui.app_identity import icon_png

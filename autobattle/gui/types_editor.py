@@ -13,14 +13,14 @@ class TypesEditor(ttk.Frame):
         self.library, self.prompts = library, prompts
         self.on_change = on_change or (lambda: None)
         self.new_type = tk.StringVar()
-        self.type_list = tk.Listbox(self, height=10, width=24, exportselection=False)
+        button_row(self, [("Remove selected", guarded(prompts, self.remove)),
+                          ("Close", on_close or (lambda: None))]).pack(side="bottom", anchor="e")
+        entry_row = ttk.Frame(self)   # the buttons are packed before the list: they never shrink away
+        entry_row.pack(side="bottom", fill="x", pady=PAD)
+        self.type_list = tk.Listbox(self, height=5, width=24, exportselection=False)
         self.type_list.pack(fill="both", expand=True)
-        entry_row = ttk.Frame(self)
-        entry_row.pack(fill="x", pady=PAD)
         ttk.Entry(entry_row, textvariable=self.new_type, width=16).pack(side="left")
         ttk.Button(entry_row, text="Add", command=guarded(prompts, self.add)).pack(side="left", padx=PAD)
-        button_row(self, [("Remove selected", guarded(prompts, self.remove)),
-                          ("Close", on_close or (lambda: None))]).pack(anchor="e")
         self.refresh()
 
     def refresh(self):

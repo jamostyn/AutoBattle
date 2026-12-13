@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.6] - 2026-12-13
+- If you are updating from 0.1.3: import the card data again after updating (File > Import card data from a folder...).
+- Back and Forward buttons at the top left of the main window (Cmd+[ and Cmd+] on a Mac, Alt+Left and
+  Alt+Right on Windows). They retrace where you were: the tab, and the minion, player card, warband, Tavern page
+  and Odds minion, or the game log, game and turn you had chosen. Picks in quick succession count as one step;
+  places that no longer exist are skipped; nothing is changed or lost by moving.
+- Windows can no longer be made so small that something is cut off or overlaps: every window and pop-up
+  window now has a smallest size taken from what it holds, and never asks for more than a small laptop screen.
+  Long lists and texts scroll instead of making the window taller; buttons always stay visible.
+- The main window opens at a normal size but can be made as small as its content allows (before, 1000 x 600
+  was a fixed guess that cut the Warbands tab).
+- Tavern odds page scrolls when the window is short, and its three small tables for the picked minion are now pages (by tier, by turn, by refresh).
+- Warbands tab: the player-cards box sits under "Add minions", so the tab is shorter.
+- Battle replay window: the picture of both boards scrolls in a smaller window, and the two attack lists are
+  pages beside it.
+- Effect form: the fields scroll, Add effect / Cancel always show, drop-downs are wide enough for their choices.
+- The overlay's details view is smaller (pictures shrink on short screens), the hovered card shows beside the
+  lists instead of below them, and the overlay is moved back onto the screen when it grows.
+- Game replay: the divider can no longer squeeze either side to nothing.
+- Tabs are ordered Minions, Player cards, Warbands, Battle, Tavern, Game versions, Game replay. Menus and button
+  groups follow what they act on: File (data entries, then overlay entries), overlay right-click menu,
+  Minions ("Selected minion", "All minions"), Game replay (all logs, chosen log, chosen turn).
+
 ## [0.1.5] - 2026-12-11
 - When a game's log shows a card created with different stats or tier than the card file (the game changed
   the card), fights of that game use the log's values for minions made from that card during the fight

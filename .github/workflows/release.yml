@@ -5,8 +5,10 @@ name: Release
 # the built app's own --self-test, work out its SHA-256, and attach both to a DRAFT GitHub Release.
 # ONE small job ("draft") makes that draft first (or reuses the tag's existing draft or release);
 # the build jobs only upload to it. Drafts do not lock a tag, so two jobs each creating one made two.
-# Any failing step stops that platform. The draft is published by hand once both are green; users'
-# apps only see a release after that. Nothing is signed (that costs money).
+# Any failing step stops that platform. A last job ("publish") runs only when the draft job and BOTH
+# builds succeeded: it checks that the release holds each app and its .sha256, then publishes it
+# (users' apps only see a published release). If anything failed, the release stays a draft. A
+# re-run on an already published release changes nothing. Nothing is signed (that costs money).
 on:
   push:
     tags: ['v*']
@@ -94,3 +96,28 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then asset="AutobattlerHelper-mac-arm64.zip"; else asset="AutobattlerHelper-windows-x64.exe"; fi
           cat "dist/$asset.sha256"
           gh release upload "$TAG" "dist/$asset" "dist/$asset.sha256" --clobber
+
+  publish:
+    needs: [draft, build]   # no "if:" line: it runs only when the draft job and both builds succeeded
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Publish the release when it holds every file
+        run: |
+          release="$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -c --arg tag "$TAG" '[.[] | select(.tag_name == $tag)][0]')"
+          test "$release" != "null" || { echo "No release for $TAG"; exit 1; }
+          names="$(echo "$release" | jq -r '.assets[].name')"
+          for file in AutobattlerHelper-mac-arm64.zip AutobattlerHelper-mac-arm64.zip.sha256 \
+                      AutobattlerHelper-windows-x64.exe AutobattlerHelper-windows-x64.exe.sha256; do
+            echo "$names" | grep -Fxq "$file" || { echo "The release lacks $file; it stays a draft."; exit 1; }
+          done
+          if [ "$(echo "$release" | jq -r '.draft')" = "false" ]; then
+            echo "$TAG is already published; nothing to do."
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest
+          echo "Published $TAG."
