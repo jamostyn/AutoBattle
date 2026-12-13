@@ -89,6 +89,7 @@ class StoryReader(LogReader):
         self._tavern_ids = frozenset()       # the tavern last noted
         self._refresh_seen = False           # a refresh block since the last new tavern
         self._tavern_due = False             # look at the tavern once the current action ends
+        self._boards_taken = False           # this fight's boards are in the turn (empty ones too)
         self._options = []                   # offered hero entities (named at the first fight)
         super().__init__()
 
@@ -174,6 +175,7 @@ class StoryReader(LogReader):
     def _combat_starts(self):
         self._note_tavern()
         self._refresh_seen = self._tavern_due = False  # nothing new came before the fight
+        self._boards_taken = False
         hero = self._hero(self.me)
         if hero is not None:
             self.story.hero = self._name(hero)
@@ -195,7 +197,7 @@ class StoryReader(LogReader):
     def _follow_fight(self, body):
         attack = ATTACK.match(body)
         if attack:
-            if not self.turn.warband:
+            if not self._boards_taken:
                 self._take_boards()
             who = self.entities.get(self._ref(attack.group(1)))
             if who is not None and who["tags"].get("CARDTYPE") == "HERO":
@@ -217,19 +219,24 @@ class StoryReader(LogReader):
             self._pending_attack = None
 
     def _take_boards(self):
-        """Both boards just before the first attack."""
+        """Both boards just before the first attack (or, if nobody attacked, as the fight ended)."""
+        self._boards_taken = True
         mine, theirs = [], []
         for e in self._minions_in_play():
             (mine if e["tags"].get("CONTROLLER") == self.me else theirs).append(e)
         order = lambda e: (_int(e["tags"], "ZONE_POSITION"), e["id"])
         self.turn.warband = [self._on_board(e) for e in sorted(mine, key=order)]
         self.turn.opponent_warband = [self._on_board(e) for e in sorted(theirs, key=order)]
-        enemy = {e["tags"].get("CONTROLLER") for e in theirs}
-        hero = next((h for c in enemy for h in [self._hero(c)] if h is not None), None)
+        hero = self._hero(self._other_player())
         self.turn.opponent = self._name(hero) if hero is not None else ""
 
     def _combat_ends(self):
-        if not self.turn.result and self.turn.attacks:
+        fight = self.combats[-1] if self.combats else None
+        read = fight is not None and (fight.game, fight.number) == (self.games, self.combat_number)
+        both_empty = read and not fight.teams_unread and not fight.you.minions and not fight.opponent.minions
+        if not self._boards_taken and both_empty:
+            self._take_boards()
+        if not self.turn.result and (self.turn.attacks or both_empty):
             self.turn.result = "tie"  # nobody's hero attacked
         self.turn = Turn(self.turn.number + 1, tier=self.turn.tier)
         self.story.turns.append(self.turn)
@@ -288,7 +295,7 @@ def trimmed_turns(story):
 
 def _empty(turn):
     return not (turn.taverns or turn.bought or turn.sold or turn.levelled_to
-                or turn.refreshes or turn.attacks or turn.warband)
+                or turn.refreshes or turn.attacks or turn.warband or turn.result)
 
 
 # --- Plain text for one turn (the replay window shows this) ------------------

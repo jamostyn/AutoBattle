@@ -1,0 +1,100 @@
+"""One "Best order" question from start to end: find the fight in its file, build its boards, search. Made to run
+off the window's thread: `run` fills in plain fields the window reads on its own timer. No window, no thread here."""
+
+import time
+from dataclasses import dataclass, field
+
+from .card_effects import load_catalog, load_status, status_with_missing, usable_catalog
+from .card_file import load_cards
+from .game_log import Combat
+from .live_odds import rough_cards
+from .models import DataError
+from .order_crew import best_orders
+from .order_fights import your_board
+from .order_search import View
+from .replay_fight import setup_duos, setup_fight
+from .replay_file import read_replay
+
+
+@dataclass
+class Card:
+    """One of your minions, as the window shows it."""
+    name: str
+    card_id: str        # for its picture ("" if unknown)
+    attack: int
+    health: int
+
+
+@dataclass
+class Fight:
+    """The chosen fight, ready to search."""
+    setup: object                              # FightSetup or DuosSetup
+    mine: int = 0                              # Duos: which of the team's boards is yours
+    duos: bool = False
+    label: str = ""
+    rough: list = field(default_factory=list)  # cards the simulator handles only roughly or not at all
+
+
+def load_data():
+    """(cards, catalog, status) of the private card data; empty without it."""
+    try:
+        cards = load_cards()
+    except (DataError, OSError):
+        cards = {}
+    catalog, unusable = usable_catalog(cards, load_catalog())
+    return cards, catalog, status_with_missing(load_status(), unusable)
+
+
+def find_fight(path, key, read=read_replay, load=load_data):
+    """The fight `key` (game, fight number) of a replay file. Raises DataError when it can't be searched."""
+    replay = read(path)
+    fight = next((f for f in replay.fights if (f.combat.game, f.combat.number) == key), None)
+    if fight is None:
+        raise DataError("The log doesn't show both boards of that fight.")
+    if fight.duos is None and getattr(fight.combat, "teams_unread", False):
+        raise DataError("The four boards of this Duos fight could not be read from the log, so its orders can't be compared.")
+    cards, catalog, status = load()
+    names = {**replay.names, **{card_id: info.name for card_id, info in cards.items()}}
+    if fight.duos is None:
+        setup, mine, combats = setup_fight(fight.combat, cards, catalog, names), 0, [fight.combat]
+    else:
+        duos = fight.duos
+        setup, mine = setup_duos(duos, cards, catalog, names), 0 if duos.you_first else 1
+        combats = [Combat(duos.game, duos.number, duos.time, *pair) for pair in zip(duos.you, duos.opponent)]
+    rough = [name for combat in combats for name in rough_cards(combat, cards, catalog, status, names)]
+    return Fight(setup, mine, fight.duos is not None, fight.label(), list(dict.fromkeys(rough)))
+
+
+def your_cards(fight):
+    """Your minions in the order played."""
+    shown = []
+    for slot in your_board(fight.setup, fight.mine).slots:
+        minion = fight.setup.minions[slot.minion]
+        shown.append(Card(slot.minion, fight.setup.card_ids.get(slot.minion, ""),
+                          minion.attack if slot.attack is None else slot.attack,
+                          minion.health if slot.health is None else slot.health))
+    return shown
+
+
+class Search:
+    """Runs one question; the window reads `fight`, `view`, `seconds` and `finished` at any moment (each is only
+    ever replaced whole) and may call stop()."""
+
+    def __init__(self, path, key, find=find_fight, orders=best_orders):
+        self.path, self.key = path, key
+        self._find, self._orders = find, orders
+        self.fight = None
+        self.view = View(0, 0, 0)
+        self.seconds = 0.0
+        self.finished = self.stopped = False
+
+    def stop(self):
+        self.stopped = True
+
+    def run(self):
+        self.fight = self._find(self.path, self.key)
+        started = time.monotonic()
+        for view in self._orders(self.fight.setup, self.fight.mine, stop=lambda: self.stopped):
+            self.seconds = time.monotonic() - started
+            self.view = view
+        self.finished = self.view.finished

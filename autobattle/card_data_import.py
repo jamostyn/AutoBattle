@@ -4,7 +4,9 @@ Releases carry code only, so a freshly installed app has no card data. This copi
 app reads (``COPIED``) from a folder that has them (the development ``data/`` folder, or a copy of
 it on a stick or a shared drive) into ``paths.CARD_DATA_DIR``. Safe to repeat: a file already
 there with the same size and date is skipped, nothing is ever deleted, so new cards later need
-the same copy again. No window here; the menu entry is in ``gui/app.py``.
+the same copy again. Two things in such a folder are never taken, and the summary says so: the
+saved library (a person's own minions and warbands: copying it would replace this person's) and
+effect scripts (programs the app would run; every real card effect is plain data). No window here; the menu entry is in ``gui/app.py``.
 
     python3 -m autobattle.card_data_import FOLDER       (or:  "Autobattler Helper" --import-card-data FOLDER)
 """
@@ -15,15 +17,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import paths
+from .card_data_files import CARDS, RULES
 from .models import DataError
 
 # What is copied, as paths under the source folder. A folder is copied whole (files only, not the
-# development tools some hold); "effects" copies its top-level files only (the effect scripts,
-# the catalog and the status file: .py and .json only), never effects/tools/ or notes.
-COPIED = ("cards/cards.json", "cards/builds", "effects", "card_art", "tavern_rules.json", "library.json")
+# development tools some hold); "effects" copies its top-level .json files only (the catalog and
+# the status file), never scripts, effects/tools/ or notes.
+COPIED = (CARDS.place, "cards/builds", "effects", "card_art", RULES.place)
 FLAT_FOLDERS = ("effects",)
+LIBRARY = "library.json"   # the user's own: never copied, never replaced
 SKIPPED_NAMES = {"__pycache__", ".DS_Store"}
-MARKERS = ("cards/cards.json", "effects", "tavern_rules.json", "card_art")   # one must exist
+MARKERS = (CARDS.place, "effects", RULES.place, "card_art")   # one must exist
 
 
 @dataclass
@@ -31,11 +35,23 @@ class Summary:
     copied: int = 0
     skipped: int = 0
     bytes_copied: int = 0
+    scripts_left: int = 0        # effect scripts in the folder, not taken
+    library_left: bool = False   # the folder holds a saved library, not taken
 
     def text(self):
         mb = self.bytes_copied / 1e6
-        return (f"Copied {self.copied} files ({mb:.0f} MB); {self.skipped} were already there "
-                "and up to date.")
+        lines = [f"Copied {self.copied} files ({mb:.0f} MB); {self.skipped} were already there "
+                 "and up to date."]
+        if self.library_left:
+            lines.append(f"The folder also holds saved minions and warbands ({LIBRARY}). They were not "
+                         "copied, so your own stay as they are.")
+        if self.scripts_left:
+            lines.append(f"{self.scripts_left} effect script{'s were' if self.scripts_left != 1 else ' was'} "
+                         "not copied: scripts are programs, and the card effects don't need any.")
+        if paths.SYNCED:
+            lines.append(f"This app uses synced card data (version {paths.SYNCED[0]}), so of this folder only the "
+                         "pictures and the card files of other game versions are used.")
+        return "\n\n".join(lines)
 
 
 def find_source(chosen):
@@ -63,7 +79,7 @@ def _files(source):
         if path.is_file():
             yield path, name
         elif path.is_dir():
-            found = ([i for i in path.glob("*") if i.suffix in (".py", ".json")]
+            found = ([i for i in path.glob("*") if i.suffix == ".json"]
                      if name in FLAT_FOLDERS else path.rglob("*"))
             for item in sorted(found):
                 if item.is_file() and not SKIPPED_NAMES & set(item.relative_to(source).parts):
@@ -78,7 +94,8 @@ def import_card_data(chosen, dest=None, progress=None):
     dest = Path(dest or paths.CARD_DATA_DIR)
     if source.resolve() == dest.resolve():
         raise DataError("That is the folder the app already uses; pick the folder to copy from.")
-    summary = Summary()
+    summary = Summary(scripts_left=len(list((source / "effects").glob("*.py"))),
+                      library_left=(source / LIBRARY).is_file())
     for number, (item, name) in enumerate(_files(source), 1):
         target = dest / name
         if _same(item, target):

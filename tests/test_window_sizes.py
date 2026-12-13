@@ -29,6 +29,9 @@ from autobattle.gui.effect_editor import EffectEditor
 from autobattle.gui.import_dialog import ImportDialog
 from autobattle.gui.minion_editor import MinionEditor
 from autobattle.gui.overlay import Overlay, cell_height
+from autobattle.live_odds import OddsEntry, format_line
+from autobattle.duos import DuosStats
+from autobattle.simulate import Stats
 from autobattle.gui.player_cards_tab import PlayerCardEditor
 from autobattle.gui.replay_tab import ReplayTab
 from autobattle.gui.types_editor import TypesEditor
@@ -355,8 +358,8 @@ class ReplayWindowTests(SizeCase):
         self.assertEqual(groups["Chosen game log"], sorted(["Read", "Keep", "Get rid of", "Undecided",
                                                             "Save a test copy", "Save game records"]))
         beside_tree = [b.cget("text") for b in walk(tab) if b.winfo_class() == "TButton"
-                       and b.winfo_parent() == self.tree_parent(tab)]
-        self.assertEqual(beside_tree, ["Watch this fight"])
+                       and b.winfo_parent().startswith(self.tree_parent(tab))]
+        self.assertEqual(beside_tree, ["Watch this fight", "Best order"])   # both act on the chosen turn
 
     @staticmethod
     def tree_parent(tab):
@@ -403,11 +406,79 @@ class ViewerWindowTests(SizeCase):
         self.assert_fits(top, label)
 
 
+class SameArt:
+    """Every card's picture is there at once, as large as the app draws it in the "Best order" window."""
+
+    def __init__(self, master):
+        self.picture = tk.PhotoImage(master=master, width=43, height=65)
+
+    def image(self, *_, **__):
+        return self.picture
+
+    def collect(self, _master):
+        return False
+
+    def stop(self):
+        pass
+
+
+def drawing_problems(canvas, width, height):
+    """What sticks out of a canvas's drawing area, lies over another text or picture, or crosses an outline.
+    Dividing lines are left out: they run from edge to edge on purpose, and Tk's box around a line is 2 pixels larger than the line."""
+    items = [(kind, canvas.bbox(i), canvas.itemcget(i, "text") if kind == "text" else kind)
+             for i in canvas.find_all() if (kind := canvas.type(i)) != "line"]
+    found = [f"outside 0..{width} x 0..{height}: {item}" for item in items
+             if item[1][0] < -TOLERANCE or item[1][1] < -TOLERANCE
+             or item[1][2] > width + TOLERANCE or item[1][3] > height + TOLERANCE]
+    for i, (kind, a, one) in enumerate(items):
+        for _, b, two in items[i + 1:]:
+            across, down = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+            if across <= 2 or down <= 3:   # Tk's boxes have a pixel of room on each side
+                continue
+            inside = a[0] - TOLERANCE <= b[0] and a[1] - TOLERANCE <= b[1] and \
+                b[2] <= a[2] + TOLERANCE and b[3] <= a[3] + TOLERANCE
+            if kind != "rectangle" or not inside:   # an outline is drawn first, around its minion
+                found.append(f"overlap: {one!r} {a}, {two!r} {b}")
+    return found
+
+
+class BestOrderTests(SizeCase):
+    def test_best_order_window(self):
+        # Catches: buttons or notes pushed out by the list, a table wider than a small screen, pictures cut.
+        from autobattle.gui.best_order_window import BestOrderWindow
+        from tests.test_best_order_window import FakeSearch, drawn
+        made = []
+
+        def make(window, close):
+            made.append(BestOrderWindow(window, FakePrompts(), "file", (1, 9), close, search=FakeSearch,
+                                        art=SameArt(window)))
+            return made[0]
+        top = self.dialog(make)
+        window = made[0]
+        self.show(top)
+        window.search.go.set()
+        wait_until(top, lambda: not window.running)
+        self.assertTrue(drawn(window.list))
+        top.update()
+        window_fit.refit(top)
+        self.show_smallest(top, "best order")
+        found = drawing_problems(window.top, window.width, int(window.top.cget("height")))
+        found += drawing_problems(window.list, window.width, int(window.list.cget("scrollregion").split()[3]))
+        # One line per message: that is all tools/ci_status.py shows, and GitHub is the only place this runs.
+        self.assertFalse(found, f"{len(found)} faults: {'; '.join(found[:4])}")
+        missing = {"text", "image", "rectangle", "line"} - {window.list.type(i) for i in window.list.find_all()}
+        self.assertFalse(missing, f"never drawn, so not checked: {sorted(missing)}")
+
+
+LONGEST = OddsEntry(1, 1, "A Hero With Quite A Long Name", rough=["A long card name (approx)"] * 5, result="won", damage=15,
+                    stats=Stats(runs=3000, wins_a=1111, ties=888, wins_b=1001, damage_a=16660, damage_b=15010))
+
+
 class FakeOdds:
     entries = []
 
     def lines(self):
-        return ["Win 62% · Tie 8% · Loss 30% (simulated odds, a long line that has to wrap) " * 2] * 3
+        return [format_line(LONGEST)] * 3
 
 
 class OverlayWindowTests(SizeCase):
@@ -440,6 +511,27 @@ class OverlayWindowTests(SizeCase):
         labels = [menu.entrycget(i, "label") if menu.type(i) != "separator" else "-" for i in range(menu.index("end") + 1)]
         self.assertEqual(labels, ["Hide details", "-", "Choose log file...", "Follow the newest log", "-",
                                   "See-through", "Close"])
+        overlay.close()
+
+    def test_the_one_line_view_keeps_its_size_while_the_numbers_change(self):
+        # Catches: the overlay jumping wider and narrower over the game at each update of the odds.
+        top, odds = self.window(), FakeOdds()
+        overlay = Overlay(top, FakePrompts(), find=lambda: [], start=False, cards={}, art=None, odds=odds)
+        self.show(top)
+        for kind, stage in ((Stats, ""), (DuosStats, "fight start"), (DuosStats, "board in")):
+            sizes = {}
+            for wins, ties in ((None, 0), (0, 0), (1, 0), (1111, 888), (2666, 333), (3000, 0), (1000, 1000), (600, 1800)):
+                stats = None if wins is None else kind(runs=3000, wins_a=wins, ties=ties, wins_b=3000 - wins - ties)
+                odds.entries = [OddsEntry(1, 1, "H", stats=stats, duos=kind is DuosStats, refined=stage if stats else "")]
+                overlay.render()
+                top.update()
+                sizes.setdefault((top.winfo_reqwidth(), top.winfo_reqheight()), overlay.compact_line())
+            self.assertEqual(len(sizes), 1, sizes)
+        overlay.problem = "The log file is locked by another program, " * 4   # a long text still shows whole
+        overlay.render()
+        top.update()
+        self.assertGreaterEqual(overlay.compact.winfo_height(), overlay.compact.winfo_reqheight())
+        self.assert_fits(top, "overlay one-line view")
         overlay.close()
 
     def test_a_window_hanging_off_the_screen_is_moved_back(self):

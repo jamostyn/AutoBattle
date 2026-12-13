@@ -2,8 +2,10 @@
 board that keeps the lines, the rough-card hint and the background worker."""
 
 import json
+import random
 import tempfile
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -151,11 +153,36 @@ class CompactTextTests(Case):
         old = OddsEntry(1, 1, "A", stats=Stats(runs=10, wins_a=10))
         new = OddsEntry(1, 2, "B", stats=Stats(runs=100, wins_a=62, ties=8, wins_b=30), rough=["X (approx)"],
                         result="won", damage=3)
-        self.assertEqual(compact_text([old, new]), "Win 62% · Tie 8% · Loss 30%")
+        self.assertEqual(compact_text([old, new]), "Win 62.00% · Tie 8.00% · Loss 30.00%")
         team = DuosStats(runs=10, wins_a=5, ties=1, wins_b=4)
-        self.assertEqual(compact_text([OddsEntry(1, 3, "C", stats=team, duos=True)]), "Win 50% · Tie 10% · Loss 40%")
+        self.assertEqual(compact_text([OddsEntry(1, 3, "C", stats=team, duos=True)]), "Win 50.00% · Tie 10.00% · Loss 40.00%")
         self.assertEqual(compact_text([OddsEntry(1, 4, "D")]), "working out the odds…")
         self.assertEqual(compact_text([OddsEntry(1, 5, "E", note="not simulated (x)")]), "not simulated (x)")
+
+    def test_the_kept_room_covers_every_line_in_any_font(self):
+        # Catches: the overlay changing width while a fight's numbers are updated: a character wider than the ones
+        # measured (a digit, "<"), a Duos stage or the error mark left out, or more battles giving "<0.01%".
+        from autobattle import live_odds
+        from autobattle.duos import DuosStats
+        from autobattle.simulate import Stats
+        rng = random.Random(1)
+        for stages in (live_odds.STAGES, (200, 800, 49000)):
+            runs = sum(stages)
+            shares = [(0, 0), (1, 0), (1, 1), (runs - 1, 1), (runs - 2, 1), (runs, 0), (runs // 3, runs // 3)]
+            shares += [(wins, rng.randint(0, runs - wins)) for wins in (rng.randint(0, runs) for _ in range(60))]
+            with mock.patch.object(live_odds, "STAGES", stages):
+                for number in range(20):   # made-up fonts: every character its own width; in half, digits alike
+                    wide = dict.fromkeys("0123456789", 7) if number % 2 else {}
+                    width = lambda text: sum(wide.setdefault(c, rng.randint(3, 12)) for c in text)
+                    digit = max("0123456789", key=width)
+                    for wins, ties in shares:
+                        for kind, stage, errors in ((Stats, "", 0), (Stats, "", 7), (DuosStats, "", 0),
+                                                    (DuosStats, "fight start", 12), (DuosStats, "board in", 0)):
+                            stats = kind(runs=runs, wins_a=wins, ties=ties, wins_b=runs - wins - ties, errors=errors)
+                            entries = [OddsEntry(1, 1, "A", stats=stats, duos=kind is DuosStats, refined=stage)]
+                            line = live_odds.compact_text(entries)
+                            room = max(map(width, live_odds.widest_compacts(entries, digit)))
+                            self.assertLessEqual(width(line), room, line)
 
     def test_a_duos_game_with_unread_teams_says_so_and_runs_no_solo_odds(self):
         # Catches: solo odds shown as the odds in a Duos game whose teams were not read.

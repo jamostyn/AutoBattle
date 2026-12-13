@@ -25,6 +25,8 @@
    against the table).
 5. Tests in `test_effects.py` and `test_gui.py`; `docs/DATA_FORMATS.md` field list;
    `docs/COMBAT_RULES.md` "What effects do".
+   If a field names a minion type or minion, add it to `card_effects.GROUP_FIELDS`. Published
+   card data that uses the action (or any new special value) needs a higher `needs_app`.
 6. Every finished change: a `docs/WORKLOG.md` entry, its `docs/ROADMAP.md`
    status, and the test count in `CLAUDE.md`.
 

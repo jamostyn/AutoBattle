@@ -23,5 +23,8 @@ dist/
 .venv-build/
 *.spec
 
+# The private key that signs published card data (tools only): never committed, never published
+.secrets/
+
 # Optional list of words that must never be published (read by tools/publish_check.py)
 private-words.local.txt

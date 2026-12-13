@@ -11,17 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import ssl
 import time
 import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
 
 import shutil
 
-from . import __version__, compat, release_install
+from . import __version__, compat, release_install, web
+from .app_version import is_newer, parse_version
 from .compat import IS_MAC, IS_WIN
 from .paths import state_path
 from .updates import UpdateError
@@ -37,8 +35,6 @@ CHECK_EVERY_S = 24 * 3600     # the automatic check at start-up runs at most onc
 TIMEOUT_S = 20                # a slow connection gets this long per request
 MAX_BYTES = 400 * 1024 * 1024  # larger than any real build; refuses a runaway download
 MAX_NEWS_LINES = 30
-TRUSTED_HOSTS = ("github.com", "githubusercontent.com")
-MAC_CA_FILE = "/etc/ssl/cert.pem"  # Python on a Mac has no certificates of its own; the system has
 NO_NETWORK = "Couldn't reach the update server. Check your internet connection and try again."
 
 
@@ -50,19 +46,6 @@ class Release:
     asset_url: str
     asset_size: int
     checksum_url: str
-
-
-# -- versions ---------------------------------------------------------------------------------
-def parse_version(text: str) -> tuple[int, int, int]:
-    """'v1.2.3' or '1.2.3' -> (1, 2, 3). Anything else (a beta tag, say) is refused."""
-    found = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(text).strip())
-    if not found:
-        raise ValueError(f"not a version number: {text!r}")
-    return tuple(int(part) for part in found.groups())  # type: ignore[return-value]
-
-
-def is_newer(candidate: str, current: str = __version__) -> bool:
-    return parse_version(candidate) > parse_version(current)
 
 
 # -- which file ---------------------------------------------------------------------------------
@@ -101,18 +84,12 @@ def _news(body: str) -> list[str]:
 
 
 # -- talking to GitHub ----------------------------------------------------------------------------
-def _context() -> ssl.SSLContext:
-    return ssl.create_default_context(cafile=MAC_CA_FILE if IS_MAC and Path(MAC_CA_FILE).is_file()
-                                      else None)
-
-
 def _open(url: str):
-    if urlparse(url).scheme != "https" or not any(
-            (urlparse(url).hostname or "").endswith(host) for host in TRUSTED_HOSTS):
-        raise UpdateError("The update points somewhere that isn't GitHub, so it was refused.")
-    request = urllib.request.Request(url, headers={
-        "User-Agent": f"AutobattlerHelper/{__version__}", "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(request, timeout=TIMEOUT_S, context=_context())
+    try:
+        return web.open_url(url, {"User-Agent": f"AutobattlerHelper/{__version__}",
+                                  "Accept": "application/vnd.github+json"}, TIMEOUT_S)
+    except web.UnsafeAddress:
+        raise UpdateError("The update points somewhere that isn't GitHub, so it was refused.") from None
 
 
 def get_json(url: str) -> dict | None:

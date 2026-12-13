@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.1.7] - 2026-12-13
+- After updating, import the card data again (File > Import card data from a folder...). Update first: version 0.1.6
+  and older don't understand the newest card data and would leave a bonus out without saying so.
+- Games saved by this version can't be opened by older versions.
+- Game replay > "Best order": for a fight you pick, the app tries every left-to-right order of your minions against the
+  board you really met (up to 5,040) and lists the ten best, with win, tie, loss, damage, the difference from the order
+  you played and which minions to move. It says which of them can't be told apart. A full board takes about half a
+  minute to a minute and a half, longer for very busy fights; a first list shows within seconds and you can stop at any
+  time. Solo and Duos.
+- Average damage respects the game's limit on how much one fight can deal (before, a big win could show 20 where the
+  game deals at most 10). The limit is read from the game log, for solo and Duos; the win, tie and loss odds are the same.
+- Effect form: a "this game" bonus can reach every minion, with or without a type, also ones summoned later.
+- A minion that attacks twice: "once you have space" effects now wait for its second attack, as in the game.
+- Card data made for a newer version: a card effect this version doesn't know is skipped, listed under Help > Card
+  data problems and marked "(missing)" in the overlay. Before, it could stop the whole fight or be dropped silently.
+- Fights where a side starts with no minions now get odds (a 100% loss, win or tie, unless an effect at the start of
+  the fight changes that). Before, the overlay kept waiting for a fight. They also appear in the Game replay's fight
+  list, "Watch this fight" and saved games.
+- Saved warbands keep working when new card data renames a minion or no longer has it: the old name is still
+  understood, and Help > Card data problems says so. Your saved file is not changed.
+- Odds and average damage show two decimals wherever a fight is tracked: the overlay (both views), Duos, the
+  Game replay and the Battle tab. "0%" and "100%" mean exactly none and all; anything rarer than 0.01% shows
+  as "<0.01%". The overlay keeps its width while the numbers update. Saved games keep two decimals too.
+- File > Import card data from a folder... no longer touches your own minions and warbands. Before, if the chosen
+  folder held a saved library (`library.json`), it replaced yours. The summary now says when there was one.
+- The same import no longer takes effect scripts (programs) from the folder, and says so if it meets any; the card
+  effects are plain data and need none. Scripts you put in your own effects folder still work.
+- Updates are fetched only from GitHub's exact addresses, also after a redirect (before, an address that merely
+  ended in the same letters would have passed).
+
 ## [0.1.6] - 2026-12-13
 - If you are updating from 0.1.3: import the card data again after updating (File > Import card data from a folder...).
 - Back and Forward buttons at the top left of the main window (Cmd+[ and Cmd+] on a Mac, Alt+Left and

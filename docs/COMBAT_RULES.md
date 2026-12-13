@@ -91,7 +91,7 @@ deathrattle.
 | After another friendly minion deals damage | After the hit or effect finishes (with the damage and shield events), for each hit that really did damage: not for a hit a divine shield absorbed, not for effect damage. Includes the hit a defender deals back. The dealer itself does not hear it ("another") | the minion that dealt it |
 | After a friendly minion attacks | After its own "after this attacks", the attacker included (even if it died: effects that need it alive then do nothing); once per swing | the attacker |
 | After you trigger a battlecry | After a battlecry set off in combat (by "trigger battlecries") finishes; once per minion per run, so each extra run from "battlecries trigger twice" counts again. Battlecries never run in combat otherwise | the minion whose battlecry ran |
-| After a gem is played on a friendly minion | After the gem's stats are added, for the receiving minion. A gem played by an effect run by this trigger does not set it off again. Use `limit` for "3 times per turn" | the minion that got the gem |
+| After a gem is played on a friendly minion | After the gem's stats are added, for the receiving minion. A gem played by an effect run by this trigger does not set it off again. Use `limit` for "3 times per combat". A card that counts only gems the PLAYER plays does nothing here (log: such a card was set off 0 times by four rounds of combat gems) | the minion that got the gem |
 | Once this reaches N Attack (a mission) | When a buff, gem or "this game" buff takes this minion's Attack from below N to N or more (a big jump counts; being past N already does not). Use `limit` 1 for "once". An effect run by it does not set it off again | none |
 | Whenever this gains stats | After a buff, gem or "this game" buff gives this minion Attack and/or Health (auras and summon-time stats do not count). The effect may add what was gained (`gained_attack`, `gained_health`) | none |
 | Overkill | Like "kills", only when the hit took the target below 0 health. Only when this attacks, never when it is attacked | the target |
@@ -137,6 +137,8 @@ count only one minion type; for avenge, other deaths do not count toward X.
   so on run as for any death). With "an exact copy comes back", a copy with
   the stats, keywords and attached cards it had comes back where it stood
   once its side has space, before that side's "once you have space" effects.
+  Space made by the first of a windfury minion's two swings is used only after
+  the second, or when the attacker can't swing again (log: 1 of 1, 2026-12-13).
   With "after your last minion dies", the copies instead wait until their
   side has no minion left, then all come back together in their old places.
   "The 3 leftmost friendly minions" is a target (fewer if the board is short).
@@ -255,7 +257,8 @@ count only one minion type; for avenge, other deaths do not count toward X.
   cannot pass gems forever; a guess, unchecked against the game). "Make gems
   give more" raises the size for the rest of the combat, for that side only.
 - "This game" bonuses: each side keeps a total +attack/+health per group (a
-  minion type, or a minion name; a golden copy counts as its plain card).
+  minion type, a minion name, where a golden copy counts as its plain card, or
+  "every minion", with or without a type).
   "Give your Beasts +5/+5 this game" buffs that side's matching minions on
   the board and in the hand now, and adds to the total. A minion summoned
   from its card later in the combat, or coming back with reborn, gets the
@@ -361,8 +364,13 @@ count only one minion type; for avenge, other deaths do not count toward X.
   card's counters. A reborn copy comes back without them.
 
 ## Result
-- Winner deals: its player tier + the tier of each surviving minion.
-- Both boards empty, or a stalled battle: tie, 0 damage.
+- Winner deals: its player tier + the tier of each surviving minion, at most the fight's damage limit.
+- The limit is the game's own number, read from the log as it stands when the fight starts (`Combat.damage_cap`). In
+  four real games (108 fights, 2026-12-09 to 12-13): solo 5 in fights 1-3, 10 in fights 4-7, 15 from fight 8; Duos 15
+  from the first fight; switched off late in the game (what decides when: not found). No fight dealt more than its
+  limit, 32 dealt exactly that. It is never worked out from the turn: without a log (Battle tab) there is no limit.
+- Both boards empty, or a stalled battle: tie, 0 damage. A side that starts empty is fought like any other (effects
+  at the start of the fight can still put minions there), so its 100% is worked out, never assumed.
 - A battle stopped by a program error (a bug, not a rule) is never scored: it is counted apart and
   the results say how many.
 

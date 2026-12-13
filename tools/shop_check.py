@@ -23,9 +23,7 @@ from autobattle.card_file import load_cards
 from autobattle.game_log import DUOS_GAME_TYPES
 from autobattle.game_story import StoryReader
 from autobattle.tavern import load_rules
-
-PROJECT = Path(__file__).resolve().parent.parent
-INBOX_DIR = PROJECT / "inbox"
+from tools.workspace_logs import INBOX_DIR, files_in
 
 
 class ShopReader(StoryReader):
@@ -117,7 +115,7 @@ def report(paths, cards, rules):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     folder = Path(argv[argv.index("--inbox") + 1]) if "--inbox" in argv else INBOX_DIR
-    paths = sorted(folder.glob("*.log"))
+    paths = [path for path in files_in(folder) if path.suffix == ".log"]   # only inside the workspace
     if not paths:
         print(f"No .log files in {folder}")
         return 1

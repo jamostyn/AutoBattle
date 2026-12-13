@@ -20,6 +20,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 
+from . import odds_text
 from . import vocabulary as V
 from .auras import refresh_auras
 from .combat import Battle
@@ -125,7 +126,8 @@ class _Team:
         self.side, self.name = None, None
 
 
-def run_duos(minions, team_a, team_b, rng=None, scripts=None, player_cards=None, keep_log=False):
+def run_duos(minions, team_a, team_b, rng=None, scripts=None, player_cards=None, keep_log=False,
+             damage_cap=None):
     """Fight team A (two Warbands, first board first) against team B (same).
     Returns a DuosResult. The same rng seed gives the same result."""
     rng = rng or random.Random()
@@ -133,7 +135,7 @@ def run_duos(minions, team_a, team_b, rng=None, scripts=None, player_cards=None,
     wiped, log, result = [], [], None
     for _ in range(MAX_FIGHTS):
         fight = DuosFight(minions, teams[0].enter(), teams[1].enter(), rng=rng, keep_log=keep_log,
-                          scripts=scripts, player_cards=player_cards)
+                          scripts=scripts, player_cards=player_cards, damage_cap=damage_cap)
         for index, team in enumerate(teams):
             if team.side is not None:
                 fight.carry_in(index, team.side)
@@ -172,6 +174,10 @@ class DuosStats:
 
     def percent(self, count):
         return 100.0 * count / self.scored if self.scored else 0.0
+
+    def percent_text(self, count):
+        """``percent`` as it is shown everywhere (odds_text)."""
+        return odds_text.percent(count, self.scored)
 
     def add_error(self, error, count=1):
         self.errors += count

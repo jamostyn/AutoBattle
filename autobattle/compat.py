@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 IS_WIN = sys.platform == "win32"
@@ -53,6 +54,41 @@ def launch_app(app: Path, *args: str) -> None:
         subprocess.Popen(command, stdin=subprocess.DEVNULL)  # noqa: S603, S607
     else:
         subprocess.Popen([str(app), *args], stdin=subprocess.DEVNULL, **DETACHED)  # noqa: S603
+
+
+def own_program(*args: str) -> dict:
+    """What ``subprocess`` needs to start a second, windowless copy of this program with ``args`` (entry.py's
+    flags): the packaged app itself, or this source copy."""
+    program = [sys.executable] if IS_FROZEN else [sys.executable, "-m", "autobattle"]
+    return {"args": [*program, *args], "cwd": None if IS_FROZEN else Path(__file__).parents[1], **NO_CONSOLE}
+
+
+def take_pipes():
+    """For a helper copy started with pipes: (what it is told, where it answers), both binary. From then on
+    anything the program prints goes nowhere, so a stray ``print`` can't garble an answer. OSError when there
+    are no pipes (a windowed Windows program started by hand has none)."""
+    told, answers = os.dup(0), os.dup(1)
+    if IS_WIN:
+        import msvcrt
+        for pipe in (told, answers):
+            msvcrt.setmode(pipe, os.O_BINARY)
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nowhere, 1)
+    os.close(nowhere)
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    return os.fdopen(told, "rb"), os.fdopen(answers, "wb")
+
+
+def give_way() -> None:
+    """Put this whole program behind others in line for the processor. If the system refuses, nothing changes."""
+    try:
+        if IS_WIN:
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)  # this process, BELOW_NORMAL
+        else:
+            os.nice(10)
+    except OSError:
+        pass
 
 
 def unzip_app(archive: Path, folder: Path) -> None:
@@ -100,6 +136,31 @@ def user_data_folder() -> Path:
     if IS_WIN:
         return Path(os.environ.get("APPDATA") or Path.home()) / APP_FOLDER_NAME
     return Path.home() / ".local" / "share" / APP_FOLDER_NAME
+
+
+@contextmanager
+def only_one(lock_file: Path):
+    """Hold a lock on ``lock_file`` (made if absent, never deleted) so two copies of the app don't change the
+    same files at once. BlockingIOError when another copy holds it. The system lets go if a copy crashes."""
+    with open(lock_file, "a+b") as handle:
+        if IS_WIN:
+            import msvcrt
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise BlockingIOError(str(lock_file)) from None
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            yield
+        finally:
+            if IS_WIN:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def list_programs() -> str | None:

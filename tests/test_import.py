@@ -892,6 +892,103 @@ class LiveTests(LogCase):
         self.assertEqual(self.library.warbands, {})
 
 
+def empty_log(mine, theirs, named=True, effect=(), end=()):
+    """One solo fight where a side may have no minions, written in the game's order: the combat view, both boards
+    named as fighting now, the opponent's board built inside that action, then the next outermost action."""
+    hero = lambda i, card, player: entity(i, card, CONTROLLER=player, CARDTYPE="HERO", ZONE="PLAY",
+                                          PLAYER_TECH_LEVEL=2, HEALTH=30)
+    minion = lambda i, player: entity(i, "FAKE_1", CONTROLLER=player, CARDTYPE="MINION", ZONE="PLAY",
+                                      ZONE_POSITION=i % 10 + 1, ATK=3, HEALTH=4, TECH_LEVEL=1)
+    tag = lambda who, name, value: f"{P}    TAG_CHANGE Entity={who} tag={name} value={value} "
+    return "\n".join([
+        "D 00:00:00.0000000 GameState.DebugPrintGame() - GameType=GT_BATTLEGROUNDS", f"{P}CREATE_GAME",
+        f"{P}    Player EntityID=2 PlayerID=7 GameAccountId=[hi=123 lo=4]",
+        f"{P}    Player EntityID=3 PlayerID=15 GameAccountId=[hi=0 lo=0]",
+        "D 00:00:00.0000000 GameState.DebugPrintGame() - PlayerID=7, PlayerName=FakeMe#1",
+        *hero(10, "FAKE_HERO_A", 7), *(line for i in range(mine) for line in minion(20 + i, 7)),
+        tag("GameEntity", "BOARD_VISUAL_STATE", 2),
+        f"{P}BLOCK_START BlockType=TRIGGER Entity=FakeOther EffectCardId=x",   # before any board is named
+        *([tag("FakeMe#1", "BACON_CURRENT_COMBAT_PLAYER_ID", 7)] if named else []),
+        *([tag("FakeOther", "BACON_CURRENT_COMBAT_PLAYER_ID", 5)] if named else []),
+        *hero(11, "FAKE_HERO_B", 15),
+        f"{P}    BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x",   # inside the building action
+        *(line for i in range(theirs) for line in minion(30 + i, 15)),
+        f"{P}BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x", *effect,
+        *([f"{P}BLOCK_START BlockType=ATTACK Entity={ref(*end)} EffectCardId=x"] if end else []),
+    ] + [""])
+
+
+OVER = f"{P}TAG_CHANGE Entity=GameEntity tag=BOARD_VISUAL_STATE value=1 \n"
+
+
+class EmptyBoardTests(LogCase):
+    """Fights where a side starts with no minions."""
+
+    def read(self, text):
+        self.log.write_text(text)
+        return read_combats(self.log)[0]
+
+    def test_the_odds_say_what_an_empty_board_means(self):
+        """Catches: such a fight never read ("waiting for fight"), or its sides mixed up. The numbers come from
+        the simulator: damage = 2 (tavern tier) + 2 (card tier) for each minion left."""
+        from autobattle.live import odds
+        path = self.folder / "cards.json"
+        path.write_text(json.dumps(FAKE_CARDS))
+        for mine, theirs, wins, ties, losses, damage in ((0, 2, 0, 0, 9, 6), (0, 0, 0, 9, 0, 0), (3, 0, 9, 0, 0, 8)):
+            with self.subTest(mine=mine, theirs=theirs):
+                combat, = self.read(empty_log(mine, theirs))
+                self.assertEqual((len(combat.you.minions), len(combat.opponent.minions)), (mine, theirs))
+                self.assertEqual((combat.you.hero_card, combat.opponent.hero_card), ("FAKE_HERO_A", "FAKE_HERO_B"))
+                stats = odds(combat, self.library, load_cards(path), {}, runs=9, seed=1)
+                self.assertEqual((stats.wins_a, stats.ties, stats.wins_b), (wins, ties, losses))
+                self.assertEqual(dict(stats.outcomes), {("A" if wins else "B" if losses else None, damage): 9})
+
+    def test_a_board_not_written_yet_is_never_taken_for_an_empty_one(self):
+        """Catches: a sure loss or win shown because the log is still being written, was cut, or never named
+        the boards; or the board taken inside the action that builds it."""
+        text = empty_log(0, 2)
+        self.assertEqual(self.read(empty_log(0, 2, named=False)), [])
+        last = text.rindex(f"{P}BLOCK_START")
+        self.assertEqual(self.read(text[:last]), [])
+        for start in range(text.index(f"{P}CREATE_GAME") + 1, last, 400):   # a log that begins in the middle
+            self.assertEqual(self.read(text[text.index("\n", start) + 1:]), [])
+
+    def test_effects_at_the_start_of_the_fight_come_after_the_empty_board(self):
+        """Catches: a minion made by a start-of-combat effect counted as part of the board (it would be made twice)."""
+        made = entity(50, "FAKE_1", CONTROLLER=7, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1, ATK=1, HEALTH=1)
+        block = f"{P}BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x"
+        combat, = self.read(empty_log(0, 2, effect=[*made, block]))
+        self.assertEqual(combat.you.minions, [])
+
+    def test_the_turn_gets_its_boards_and_result(self):
+        """Catches: a fight with two empty boards left without a result, or the opponent not named."""
+        from autobattle.game_record import build_record, record_fights
+        from autobattle.game_story import read_game
+        cases = ((empty_log(0, 2, end=(11, "FAKE_HERO_B", "Fake B", 15)), "lost", 0, 2), (empty_log(0, 0), "tie", 0, 0),
+                 (empty_log(2, 0, end=(10, "FAKE_HERO_A", "Fake A", 7)), "won", 2, 0))
+        for text, result, mine, theirs in cases:
+            reader = read_game((text + OVER).splitlines())
+            turn = reader.stories[0].turns[0]
+            self.assertEqual((turn.result, len(turn.warband), len(turn.opponent_warband), turn.combat_number),
+                             (result, mine, theirs, 1))
+            self.assertIn(turn.opponent, ("Fake B", "FAKE_HERO_B"))
+            # The saved game, written and read back, gives the same fight and turn (what the replay windows use).
+            fight, = record_fights(json.loads(json.dumps(build_record(reader, 1))))
+            self.assertEqual((fight.combat, fight.turn), (reader.combats[0], turn))
+        cut = read_game((empty_log(0, 2, named=False) + OVER).splitlines())
+        self.assertEqual((cut.combats, [t.result for t in cut.stories[0].turns]), ([], []))
+
+    def test_the_number_of_a_fight_stays_the_same(self):
+        """Catches: fights after one with an empty board counted one too many or too few (saved games join on it)."""
+        second = empty_log(2, 1)
+        second = second[second.index(f"{P}    TAG_CHANGE Entity=GameEntity tag=BOARD"):]
+        combats = self.read(empty_log(0, 0) + OVER
+                            + "\n".join(entity(21, "FAKE_1", CONTROLLER=7, CARDTYPE="MINION", ZONE="PLAY", ATK=1,
+                                               HEALTH=1)) + "\n" + second)
+        self.assertEqual([(c.number, len(c.you.minions), len(c.opponent.minions)) for c in combats],
+                         [(1, 0, 0), (2, 1, 1)])
+
+
 class LogBaseStatsTests(unittest.TestCase):
     """A card the game changed (R57, Jack: "take from the log"): the log's base stats and tier for new copies."""
 
@@ -914,6 +1011,25 @@ class LogBaseStatsTests(unittest.TestCase):
         self.assertEqual(reader.base_stats(), {"FAKE_3": [4, 6, 4]})
         reader.feed(f"{P}CREATE_GAME")
         self.assertEqual(reader.base_stats(), {})
+
+    def test_each_combat_carries_the_damage_limit_of_its_start(self):
+        """Catches: a limit missed in one of the three ways the game writes it, one raised during the fight
+        used for that fight, a switched-off limit still used, or one kept for the next game."""
+        cap, on = "tag=BACON_COMBAT_DAMAGE_CAP value={} ", "tag=BACON_COMBAT_DAMAGE_CAP_ENABLED value={} "
+        named, numbered, block = (P + "TAG_CHANGE Entity=GameEntity ", P + "TAG_CHANGE Entity=7 ", P + "    ")
+        lines = fake_log().splitlines()
+        start = lines.index(f"{P}CREATE_GAME") + 1
+        for where in (named, numbered, block):
+            reader = LogReader()
+            for line in lines[:start] + [where + cap.format(5), where + on.format(1)] + lines[start:]:
+                reader.feed(line)
+            reader.feed(named + cap.format(10))
+            self.assertEqual((reader.combats[0].damage_cap, reader.damage_cap()), (5, 10))
+            reader.feed(named + on.format(0))
+            self.assertIsNone(reader.damage_cap())
+            reader.feed(named + on.format(1))
+            reader.feed(f"{P}CREATE_GAME")
+            self.assertIsNone(reader.damage_cap())
 
     def test_combats_carry_the_log_values_and_the_fight_uses_them(self):
         """Catches: the combat snapshot without the values, the fight's templates or the saved minions

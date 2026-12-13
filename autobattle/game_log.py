@@ -50,6 +50,10 @@ COPIED_FROM_TAG = "COPIED_FROM_ENTITY_ID"                # on a board copy: the 
 # that now fights for that side (CHECKED: first pair at the start of the fight, later boards when they enter).
 COMBAT_BOARD_TAG = "BACON_CURRENT_COMBAT_PLAYER_ID"
 HAND_MARK = "TB_BaconShopBadsongE"   # the enchantment on every HAND card in a board copy (minion or spell): not on the board
+# The most damage a fight can deal, and whether that limit is on. Only the game itself carries these tags,
+# written by name, by number or in its own block, so the tag alone is matched.
+DAMAGE_CAP_TAG, DAMAGE_CAP_ON_TAG = "BACON_COMBAT_DAMAGE_CAP", "BACON_COMBAT_DAMAGE_CAP_ENABLED"
+DAMAGE_CAP = re.compile(rf"tag=({DAMAGE_CAP_ON_TAG}|{DAMAGE_CAP_TAG}) value=(\d+)")
 GAME_STATE_TAG, GAME_OVER = "STATE", "COMPLETE"   # the line TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE
 COMBAT_VIEW = "2"  # BOARD_VISUAL_STATE value while a combat is on screen (1 = shop)
 
@@ -137,6 +141,7 @@ class Combat:
                                 # would be a solo fight, so the overlay must not show them as the team's odds
     base_stats: dict = field(default_factory=dict)  # card id -> [attack, health, tier] the game gives a new copy
                                                     # in this game (LogReader.base_stats); may differ from the card file
+    damage_cap: int | None = None   # the most damage this fight can deal (None: no limit, or the log did not say)
 
 
 @dataclass
@@ -161,6 +166,7 @@ class DuosCombat:
     # that have entered were read (LogReader._read_fight_boards; kept in LogReader.refined, memory only).
     stage: str = ""
     base_stats: dict = field(default_factory=dict)  # as Combat.base_stats
+    damage_cap: int | None = None                   # as Combat.damage_cap
 
 
 def _int(tags, name, default=0):
@@ -232,9 +238,11 @@ class LogReader:
         self._player_block = None  # PlayerID whose block's tag lines are being read
         self.copies = []       # entities created since this combat began (Duos: the four board copies)
         self._duos_now = None  # the Duos fight being read, with the real values taken so far
+        self._fighting = set() # player numbers whose boards this combat's log has named as fighting now
         self._entered = []     # player numbers of boards whose real fight entities were just built
         self._teams_seen = set()  # you / opponent: whose first board has entered
         self._new_copy = None     # a minion just created, its creation tags still being read
+        self.cap_tags = {}        # DAMAGE_CAP_TAG / DAMAGE_CAP_ON_TAG -> value now
         self.creation_stats = {}  # card id -> {(attack, health, tier): times seen at creation} (this game)
 
     def feed(self, line):
@@ -265,6 +273,9 @@ class LogReader:
             self.games += 1
             self._new_game()
             return
+        cap = DAMAGE_CAP_TAG in body and DAMAGE_CAP.search(body)
+        if cap:
+            self.cap_tags[cap.group(1)] = cap.group(2)
         self._entity_line(body) or self._event_line(body, match.group("time"))
 
     def _entity_line(self, body):
@@ -320,6 +331,10 @@ class LogReader:
         key = (_int(tags, "ATK"), _int(tags, "HEALTH"), _int(tags, "TECH_LEVEL"))
         seen[key] = seen.get(key, 0) + 1
 
+    def damage_cap(self):
+        """The most damage a fight starting now can deal; None if the limit is off or was never logged."""
+        return _int(self.cap_tags, DAMAGE_CAP_TAG) or None if _int(self.cap_tags, DAMAGE_CAP_ON_TAG) else None
+
     def base_stats(self):
         """card id -> [attack, health, tier] for cards whose new copies this game were seen at least
         BASE_STAT_SIGHTINGS times, all alike (one buffed or odd copy among them: none for that card)."""
@@ -341,6 +356,7 @@ class LogReader:
                     self.taken = True
                 self.unread = None
                 self._duos_now, self._entered, self._teams_seen = None, [], set()
+                self._fighting = set()
                 if self.in_combat:
                     self.copies = []
                     self.combat_number += 1
@@ -352,8 +368,10 @@ class LogReader:
                 self.entities[ref]["tags"][tag] = value
             elif isinstance(ref, str) and ref != "GameEntity":
                 self.player_tags.setdefault(ref, {})[tag] = value  # a player, by name
-                if tag == COMBAT_BOARD_TAG and self.in_combat and self.game_type in DUOS_GAME_TYPES:
-                    self._entered.append(value)   # this board's real fight entities are being built
+                if tag == COMBAT_BOARD_TAG and self.in_combat:
+                    self._fighting.add(value)
+                    if self.game_type in DUOS_GAME_TYPES:
+                        self._entered.append(value)   # this board's real fight entities are being built
             return
         if BLOCK.match(body):
             self.current = None
@@ -365,7 +383,7 @@ class LogReader:
             # a snapshot there would miss the rest (22 of 376 real boards did).
             nested = indent > self.view_indent
             if self.in_combat and not self.taken and not nested:
-                self._try_snapshot(time)
+                self._try_snapshot(time, outermost=indent == 0)
             # The same for the real fight entities: the game builds a board's real minions inside one
             # block (or one sub-spell) and the first top-level block after it is where start of combat
             # begins (checked on 70 board entries of two real Duos games).
@@ -457,20 +475,39 @@ class LogReader:
             owner = self.player_tags.get(self.names.get(controller), None)
         return [_int(owner or {}, tag) for tag in tags]
 
-    def _try_snapshot(self, time):
+    def _other_player(self):
+        """Who fights you (a PlayerID): the owner of the other side's minions in play, else (its board is
+        empty) of the other hero in play; None if neither is there."""
+        for kind in ("MINION", "HERO"):
+            others = {e["tags"].get("CONTROLLER") for e in self.entities.values()
+                      if e["tags"].get("CARDTYPE") == kind and e["tags"].get("ZONE") == "PLAY"} - {self.me, None}
+            if others:
+                return min(others)
+        return None
+
+    def _boards_built(self, outermost):
+        """Whether a side without minions really has none, rather than being unwritten yet. The log names both
+        boards as fighting now (COMBAT_BOARD_TAG: your number and the other player's) and builds them inside
+        that same action, so at the next outermost action everything is there. CHECKED on the 37 solo fights of
+        three real games: at that moment both boards were always the ones the fight began with."""
+        return outermost and self.me in self._fighting and len(self._fighting) > 1
+
+    def _try_snapshot(self, time, outermost=False):
         if self.game_type not in BATTLEGROUNDS or self.me is None:
             return
         if self.game_type in DUOS_GAME_TYPES:
             self._try_duos(time)
             return
-        controllers = {e["tags"].get("CONTROLLER") for e in self.entities.values()
-                       if e["tags"].get("CARDTYPE") == "MINION" and e["tags"].get("ZONE") == "PLAY"}
-        others = sorted(c for c in controllers if c and c != self.me)
-        if self.me not in controllers or not others:
-            return  # a board is still empty: wait for the next action
+        other = self._other_player()
+        if other is None:
+            return
+        if not (self._owned(self.me, ("MINION",)) and self._owned(other, ("MINION",))) \
+                and not self._boards_built(outermost):
+            return  # a side shows no minions (yet): wait for the next action
         self.taken = True
         self.combats.append(Combat(self.games, self.combat_number, time, self._side(self.me),
-                                   self._side(others[0]), self.build, base_stats=self.base_stats()))
+                                   self._side(other), self.build, base_stats=self.base_stats(),
+                                   damage_cap=self.damage_cap()))
 
     def _try_duos(self, time):
         """A Duos fight counts only with all four boards read; until then (the copies still being
@@ -591,7 +628,7 @@ class LogReader:
                           (self._copy_side(groups[facing]), self._copy_side(groups[facing_mate])),
                           self.build, first in ("0", "1"), True, you_first,
                           (self.me, mate) if you_first else (mate, self.me), (facing, facing_mate),
-                          base_stats=self.base_stats())
+                          base_stats=self.base_stats(), damage_cap=self.damage_cap())
 
     # --- the real fight entities (Duos) -------------------------------------------------------------
     # The start copies are what the game shows before the fight. The real fight minions are made from them
@@ -689,7 +726,7 @@ class LogReader:
 
 def read_combats(path):
     """All Battlegrounds combats in one Power.log, plus card id -> name as seen in it.
-    A combat where either board was empty is left out (nothing to simulate)."""
+    A combat with an empty board counts too; one whose boards the log never finished writing is left out."""
     reader = LogReader()
     try:
         with open(path, encoding="utf-8", errors="replace") as log:

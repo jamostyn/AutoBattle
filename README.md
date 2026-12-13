@@ -29,6 +29,7 @@ Releases carry no card data (no card names, text or pictures). The app reads the
 on your computer; until they are there the app tells you so. Put them there once with
 File > Import card data from a folder... and pick the folder that holds `cards/cards.json`,
 `effects/`, `card_art/` and `tavern_rules.json` (or the project folder that contains it).
+Your own minions and warbands (`library.json`) are never replaced, and effect scripts in the folder are not taken.
 Copying again later brings in new cards and pictures and skips what is already there.
 The same copy works without a window: `python3 -m autobattle.card_data_import FOLDER`.
 Where the app keeps it: `card_data` inside the data folder (Mac: `~/Library/Application Support/Autobattler Helper/`,
@@ -102,7 +103,9 @@ The window has six tabs:
    offered and the one you played) and a turn: every tavern you saw (with
    its spell), what you bought and sold, when you levelled, who you fought,
    both boards, each attack and who won. Cards the log kept hidden are named
-   from the card file if you have it.
+   from the card file if you have it. "Watch this fight" plays the chosen
+   turn's fight in the simulator; "Best order" looks for the ten best
+   left-to-right orders of your minions in it.
 
 Minion effects: triggers such as start of combat, deathrattle, avenge,
 Rally, "after a friend dies" and "once you have space", and actions such as

@@ -80,6 +80,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           "dist/Autobattler Helper.app/Contents/MacOS/Autobattler Helper" --self-test
+          "dist/Autobattler Helper.app/Contents/MacOS/Autobattler Helper" --check-helpers
           python -c "import platform; assert platform.machine() == 'arm64', platform.machine()"
       - name: Build the Windows app
         if: runner.os == 'Windows'
@@ -88,6 +89,9 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--self-test", "$PWD\dist\check.txt" -Wait -PassThru
+          Get-Content dist\check.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--check-helpers", "$PWD\dist\check.txt" -Wait -PassThru
           Get-Content dist\check.txt
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Attach to the draft release (made by the draft job)

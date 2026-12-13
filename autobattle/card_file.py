@@ -14,12 +14,13 @@ from pathlib import Path
 from . import vocabulary as V
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, PlayerCard
-from .paths import CARD_DATA_DIR
+from .card_data_files import CARDS
+from .paths import CARD_DATA_DIR, card_data_file
 
-DEFAULT_PATH = CARD_DATA_DIR / "cards" / "cards.json"
+DEFAULT_PATH = card_data_file(CARDS.place)
 SOURCE_URL = "https://api.hearthstonejson.com/v1/latest/enUS/cards.json"
 # One card file per game version (build number), for comparing versions.
-BUILDS_DIR = DEFAULT_PATH.parent / "builds"
+BUILDS_DIR = CARD_DATA_DIR / "cards" / "builds"   # the user's own downloads: never in a synced version
 BUILD_URL = "https://api.hearthstonejson.com/v1/{build}/enUS/cards.json"
 
 # Card file race -> library minion type. "ALL" means every type.

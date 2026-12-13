@@ -62,9 +62,10 @@ def number(effect, field, moment):
 
 
 def in_group(template, group):
-    """True if a minion counts as `group`: one of its types, or its name
+    """True if a minion counts as `group`: every minion does, or one of its types, or its name
     (a golden copy counts as the plain card)."""
-    return group in template.types or template.name in (group, group + V.GOLDEN_SUFFIX)
+    return (group == V.EVERY_MINION or group in template.types
+            or template.name in (group, group + V.GOLDEN_SUFFIX))
 
 
 def _living(fighters, kind=None):
@@ -508,7 +509,7 @@ def custom(battle, effect, moment):
 
 # Which function runs each action. A test checks this matches vocabulary.ACTIONS.
 def game_buff_steps(battle, effect, moment):
-    """+attack/+health this game for a type or minion name: the ones on the
+    """+attack/+health this game for a type, a minion name or every minion: the ones on the
     board and in the hand now (unless pool_only), and every one summoned
     from its card later this combat (the side's total)."""
     attack, health = number(effect, "attack", moment), number(effect, "health", moment)

@@ -65,6 +65,16 @@ class RoundTripTests(Case):
         with open(log) as lines:
             self.assertEqual(read_stories(lines), gr.read_stories(saved.path))
 
+    def test_a_field_only_a_newer_app_knows_is_skipped_and_a_missing_one_gets_its_default(self):
+        """Catches: every saved game unreadable after an added field, read by either app."""
+        (saved,) = gr.convert_log(self.write(game_lines()), self.games)
+        record = gr.load_record(saved.path)
+        for entry in record["combats"]:
+            entry["field of the future"] = 1
+            del entry["damage_cap"]
+        fights = gr.record_fights(record)
+        self.assertEqual([f.combat.damage_cap for f in fights], [None] * len(record["combats"]))
+
     def test_duos_fight_keeps_all_four_boards_and_the_fight_start_values(self):
         """Catches: the four Duos boards, their order or the refined fight-start stage dropped."""
         log = self.write(duos_log(after=fight_lines()).splitlines())
@@ -107,13 +117,14 @@ class SaveTests(Case):
         self.assertEqual(path.read_bytes(), before)
 
     def test_shown_odds_of_the_older_record_are_carried_into_a_fuller_one(self):
+        """Catches: odds saved by an older version (one decimal) being dropped or changed on reading."""
         early = self.record(over=False)
-        early["combats"][0]["shown_odds"] = {"first": {"runs": 3, "win": 100.0, "tie": 0.0, "loss": 0.0, "duos": False}}
+        early["combats"][0]["shown_odds"] = {"first": {"runs": 1000, "win": 62.4, "tie": 0.1, "loss": 37.5, "duos": False}}
         path = gr.save_record(early, self.games)
         gr.save_record(self.record(), self.games)   # finished, converted from the log: no odds of its own
         saved = gr.load_record(path)
         self.assertTrue(saved["complete"])
-        self.assertEqual(saved["combats"][0]["shown_odds"]["first"]["runs"], 3)
+        self.assertEqual(saved["combats"][0]["shown_odds"], early["combats"][0]["shown_odds"])
 
     def test_an_incomplete_record_is_replaced_by_the_finished_one(self):
         incomplete = gr.save_record(self.record(over=False), self.games)

@@ -19,6 +19,12 @@ def key_for(labels, label):
     return next((key for key, shown in labels.items() if shown == label), None)
 
 
+def bonus_groups(types, groups):
+    """Who a 'this game' bonus can reach: the types, every minion, then the minion names.
+    `groups`: types and names together (an event filter offers only those)."""
+    return types + [V.EVERY_MINION] + [g for g in groups if g not in types and g != V.EVERY_MINION]
+
+
 class EffectEditor(ttk.Frame):
     """on_done(effect) runs with a checked effect; on_close() closes the window.
     own_name lets a minion summon copies of itself before it is saved.
@@ -71,7 +77,7 @@ class EffectEditor(ttk.Frame):
         self.return_copy = tk.BooleanVar(value=False)
         self.return_after_last = tk.BooleanVar(value=False)
         self.only_one = tk.BooleanVar(value=False)
-        self.group = tk.StringVar()                  # game_buff: a type or minion name
+        self.group = tk.StringVar()                  # game_buff: a type, every minion or a minion name
         self.pool_only = tk.BooleanVar(value=False)
         self.tavern_spell = tk.BooleanVar(value=False)
         self.with_deathrattle = tk.BooleanVar(value=False)  # random summon filters
@@ -125,6 +131,10 @@ class EffectEditor(ttk.Frame):
         """Minion types, then minion names: what a 'this game' bonus or an
         event filter can name."""
         return list(self.library.types) + [n for n in self.summon_choices() if n not in self.library.types]
+
+    def bonus_choices(self):
+        """Who a 'this game' bonus can reach: a type, every minion, or a minion by name."""
+        return bonus_groups(list(self.library.types), self.group_choices())
 
     def _choice(self, var, values):
         """A read-only drop-down; keeps var on a value that is in the list."""
@@ -211,7 +221,7 @@ class EffectEditor(ttk.Frame):
                     ("Hero health at most", number_box(d, self.hero_limit, 1, V.MAX_STAT)),
                     ("", ttk.Label(d, text="Armor does not count as health.", foreground="gray"))]
         if action == V.GAME_BUFF:
-            return [("Type/minion", self._choice(self.group, self.group_choices())),
+            return [("Type/minion", self._choice(self.group, self.bonus_choices())),
                     ("+ Attack", number_box(d, self.attack, 0, V.MAX_STAT)),
                     ("+ Health", number_box(d, self.health, 0, V.MAX_STAT)),
                     ("", ttk.Checkbutton(d, text="Minions there already have it (only later ones get it)",

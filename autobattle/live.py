@@ -121,4 +121,5 @@ def odds(combat, library, cards, catalog, runs=DEFAULT_RUNS, seed=None, stop=Non
     # The log's base stats for cards the game changed (never written to the library itself).
     minions, _ = patched(library.minions, library.card_ids, getattr(combat, "base_stats", {}), cards or {})
     return run_many(minions, you, opponent, runs, seed=seed, scripts=library.scripts,
-                    player_cards=library.player_cards, stop=stop)
+                    player_cards=library.player_cards, stop=stop,
+                    damage_cap=getattr(combat, "damage_cap", None))

@@ -14,8 +14,10 @@ from ..game_story import describe_game, describe_turn, read_stories, turn_summar
 from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, delete_dropped,
                            load_decisions, session_of, set_decision, still_there)
 from ..models import DataError
+from ..order_text import TITLE as ORDER_TITLE
 from .battle_view import BattleViewer
-from .widgets import PAD, in_background, button_row, guarded, open_dialog
+from .best_order_window import BestOrderWindow
+from .widgets import PAD, in_background, button_row, guarded, open_beside, open_dialog
 from .window_fit import limit_panes
 
 
@@ -58,13 +60,16 @@ class ReplayTab(ttk.Frame):
 
     def __init__(self, parent, prompts, logs=all_logs, read=_read_file, names=_card_names,
                  archive=ARCHIVE_DIR, export=export_game, dialog=open_dialog, viewer=BattleViewer,
-                 games=GAMES_DIR, convert=convert_log, pick_folder=None, folders=export_folder):
+                 games=GAMES_DIR, convert=convert_log, pick_folder=None, folders=export_folder,
+                 beside=open_beside, orderer=BestOrderWindow):
         super().__init__(parent, padding=PAD)
         self.prompts = prompts
         self.archive = archive
         self.export = export
         self.dialog = dialog
         self.viewer = viewer
+        self.beside, self.orderer = beside, orderer   # the "Best order" window, which leaves this one usable
+        self.order_window = None                      # the one open now: one search at a time
         self.folders = folders   # the test-copy folder setting (export_folder)
         self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=self, title=EXPORT_TITLE))
         self.games, self.convert = games, convert   # the saved game records' folder; log -> records
@@ -115,7 +120,8 @@ class ReplayTab(ttk.Frame):
         body = self.body = tk.PanedWindow(self, orient="horizontal", sashwidth=6, sashrelief="raised")
         body.pack(fill="both", expand=True, pady=PAD)
         left = ttk.Frame(body)
-        ttk.Button(left, text="Watch this fight", command=guarded(self.prompts, self.watch_selected)
+        button_row(left, [("Watch this fight", guarded(self.prompts, self.watch_selected)),
+                          ("Best order", guarded(self.prompts, self.order_selected))]
                    ).pack(side="bottom", anchor="w", pady=(PAD, 0))
         tree_box = ttk.Frame(left)
         tree_box.pack(fill="both", expand=True)
@@ -262,20 +268,36 @@ class ReplayTab(ttk.Frame):
         self.prompts.info(f"Saved a test copy with player names replaced, in the folder:\n{done.path.parent}\n\n"
                           f"File: {done.path.name}")
 
+    def _chosen_fight(self):
+        """(game, fight number) of the turn chosen in the tree; None when no turn is chosen."""
+        if self.read_path is None:
+            raise DataError("Read a game log first.")
+        chosen = self.tree.selection()
+        if not chosen or "t" not in chosen[0]:
+            return None
+        g, t = map(int, chosen[0][1:].split("t"))
+        turn = self.stories[g].turns[t]
+        if not turn.combat_number:
+            raise DataError("That turn has no fight. Pick a turn with a result.")
+        return self.stories[g].number, turn.combat_number
+
     def watch_selected(self):
         """Open the battle viewer on the file last read, at the chosen turn's fight
         (the first-listed fight if no turn is chosen)."""
-        if self.read_path is None:
-            raise DataError("Read a game log first.")
-        first, chosen = None, self.tree.selection()
-        if chosen and "t" in chosen[0]:
-            g, t = map(int, chosen[0][1:].split("t"))
-            turn = self.stories[g].turns[t]
-            if not turn.combat_number:
-                raise DataError("That turn has no fight. Pick a turn with a result.")
-            first = (self.stories[g].number, turn.combat_number)
+        first = self._chosen_fight()
         path, prompts, viewer = still_there(self.read_path, self.archive), self.prompts, self.viewer
         self.dialog(self, "Battle replay", lambda window, close: viewer(window, prompts, path, first))
+
+    def order_selected(self):
+        """Search the best order of your minions for the chosen turn's fight."""
+        key = self._chosen_fight()
+        if key is None:
+            raise DataError("Pick a turn first.")
+        if self.order_window is not None and self.order_window.winfo_exists():
+            self.order_window.lift()
+            raise DataError("A \"Best order\" window is already open. Close it first.")
+        path, prompts, orderer = still_there(self.read_path, self.archive), self.prompts, self.orderer
+        self.order_window = self.beside(self, ORDER_TITLE, lambda window, close: orderer(window, prompts, path, key, close))
 
     def read_other(self):
         path = self.prompts.open_file("Choose a Power.log")

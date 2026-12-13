@@ -4,11 +4,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from autobattle.card_file import load_cards
 from autobattle.export_game import export_game
 from tests.test_game_story import story_log
 from tools import inbox_check as ic
+from tools import workspace_logs
 
 CARDS = [{"id": "FAKE_1", "name": "Pebble", "type": "MINION", "techLevel": 1, "attack": 3, "health": 4},
          {"id": "FAKE_9", "name": "Thorn", "type": "MINION", "techLevel": 1, "attack": 2, "health": 2}]
@@ -18,7 +20,10 @@ class InboxTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.folder = Path(folder.name)
+        self.folder = Path(folder.name).resolve()
+        workspace = mock.patch.object(workspace_logs, "ROOT", self.folder)   # the tool reads nothing outside it
+        workspace.start()
+        self.addCleanup(workspace.stop)
         game = self.folder / "S" / "Power.log"
         game.parent.mkdir()
         lines = ["D 00:00:00.0000000 GameState.DebugPrintGame() - GameType=GT_BATTLEGROUNDS",

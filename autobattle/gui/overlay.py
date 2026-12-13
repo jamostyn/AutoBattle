@@ -1,5 +1,5 @@
 """The overlay: a small see-through window that stays on top of the game. By default
-it shows ONE line, the overall odds of the current / last fight ("Win 62% · Tie 8% · Loss 30%";
+it shows ONE line, the overall odds of the current / last fight ("Win 62.30% · Tie 8.10% · Loss 29.60%";
 a Duos fight: the team's), as small as the text. Right-click (or Ctrl-click) > "Show details"
 opens the full view, described next; "Hide details" goes back. The choice is not saved
 (settings.py holds only the app's on / off switches).
@@ -24,13 +24,13 @@ import tkinter as tk
 
 from ..board_now import BoardNow, board_now
 from ..card_art import CARD
-from ..card_effects import load_catalog, load_status
+from ..card_effects import load_catalog, load_status, status_with_missing, usable_catalog
 from ..card_file import load_cards, plain_text
 from ..game_record import GameRecorder
 from ..game_story import StoryReader
 from ..importer import find_logs
 from ..live import LogFollower
-from ..live_odds import KEEP, WAITING, OddsBoard, compact_text
+from ..live_odds import KEEP, WAITING, OddsBoard, compact_text, widest_compacts
 from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
 from . import app_identity
@@ -119,9 +119,14 @@ class Overlay:
     def _build(self):
         outer = tk.Frame(self.window, bg=COLORS["bg"], padx=8, pady=6)
         outer.pack(fill="both", expand=True)
-        self.compact = self._label(outer, WAITING, COLORS["text"], TEXT_FONT)  # the default view: one line
+        # The default view: one line, in a box that keeps its width while the numbers change.
+        self.compact_box = tk.Frame(outer, bg=COLORS["bg"])
+        self.compact = self._label(self.compact_box, WAITING, COLORS["text"], TEXT_FONT)
         self.compact.config(wraplength=ODDS_WIDTH)   # a long problem text wraps instead of running off the screen
-        self.compact.pack(anchor="w")
+        self.compact.grid(row=0, column=0, sticky="nw")
+        self._ruler = self._label(self.compact_box, "", COLORS["text"], TEXT_FONT)   # never shown: measures texts
+        self._ruler.config(wraplength=ODDS_WIDTH)
+        self.compact_box.pack(anchor="w")
         self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
         frame = tk.Frame(self.full, bg=COLORS["bg"])  # its lists; the hovered card sits beside them
         frame.pack(side="left", anchor="n")
@@ -159,7 +164,7 @@ class Overlay:
         self.details_text.pack(anchor="w")
         self.menu = self._make_menu()
         self._set_view()
-        for widget in (outer, self.compact, self.full, frame, top, self.status, *frame.winfo_children(),
+        for widget in (outer, self.compact_box, self.compact, self.full, frame, top, self.status, *frame.winfo_children(),
                        self.details):
             if widget not in (self.close_button, self.menu_button):
                 self._draggable(widget)
@@ -193,12 +198,12 @@ class Overlay:
     def _set_view(self):
         self.menu.entryconfigure(0, label="Hide details" if self.detailed else "Show details")
         if self.detailed:
-            self.compact.pack_forget()
+            self.compact_box.pack_forget()
             self.full.pack(anchor="w")
             self._keep_on_screen()
         else:
             self.full.pack_forget()
-            self.compact.pack(anchor="w")
+            self.compact_box.pack(anchor="w")
 
     def _keep_on_screen(self):
         """The window sizes itself to its content: when the content grows (full view, hovered card),
@@ -231,7 +236,7 @@ class Overlay:
 
     def render(self):
         if not self.detailed:  # only the odds line: nothing else is drawn, no picture is fetched
-            self._set(self.compact, self.problem or compact_text(self.odds.entries if self.odds else []))
+            self._render_compact(self.odds.entries if self.odds else [])
             return
         board = self.board
         self._fill("warband", board.warband, COLORS["text"])
@@ -245,6 +250,25 @@ class Overlay:
         self._render_odds()
         if self.hovered is not None:
             self.show_details(self.hovered)  # its picture may have just arrived
+
+    def _compact_room(self, entries):
+        """The width of the widest line the newest fight can show, as a label like the real one takes it: with its
+        font's widest digit and the label's own edges, which a font's bare text width leaves out."""
+        def width(text):
+            self._ruler.config(text=text)
+            return self._ruler.winfo_reqwidth()
+        digit = max("0123456789", key=lambda d: width(d * 10))
+        return max(map(width, widest_compacts(entries, digit)))
+
+    def _render_compact(self, entries):
+        room = self._compact_room(entries)
+        grew = self.problem and self.compact.cget("text") != self.problem
+        if self.compact_box.columnconfigure(0)["minsize"] != room:
+            self.compact_box.columnconfigure(0, minsize=room)
+            grew = True
+        self._set(self.compact, self.problem or compact_text(entries))
+        if grew:   # only then: a window the person put half off the screen is not moved at every update
+            self._keep_on_screen()
 
     def _render_odds(self):
         lines = self.odds.lines() if self.odds is not None else []
@@ -481,7 +505,8 @@ def open_overlay(parent, log_path=None, on_close=None, on_problems=None):
         print(err, file=sys.stderr)
         cards = {}
     try:
-        catalog, status = load_catalog(), load_status()
+        catalog, unusable = usable_catalog(cards, load_catalog())   # card data newer than the app
+        status = status_with_missing(load_status(), unusable)
     except DataError as err:  # without the effect catalog the odds are plainer, still shown
         print(err, file=sys.stderr)
         catalog, status = {}, {}

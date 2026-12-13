@@ -284,10 +284,11 @@ OWN_TIER = "own_tier"
 AVENGE_COUNTER = "avenge_counter"
 
 # --- "This game" bonuses: a player-level +attack/+health for a group --------
-# game_buff's "group" is a minion type or a minion name (its golden copy
-# counts too). Each side keeps a total per group; minions summoned from their
+# game_buff's "group" is a minion type, a minion name (its golden copy
+# counts too) or EVERY_MINION. Each side keeps a total per group; minions summoned from their
 # card during combat (and reborn ones) get it. Copies keep their own stats.
 GOLDEN_SUFFIX = " (golden)"  # added to a golden minion's name
+EVERY_MINION = "every minion"  # game_buff group: all of that side's minions, with or without a type
 
 # --- Gems: a player-level buff that grows during the game -------------------
 # A gem gives +GEM_BASE attack/health plus the player's bonus this game (read

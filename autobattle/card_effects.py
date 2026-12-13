@@ -14,11 +14,13 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import vocabulary as V
-from .card_file import VARIANT_SEP, minion_from_card
+from .card_file import RACE_TYPES, VARIANT_SEP, minion_from_card
+from .library import Library
 from .models import DataError, Minion, validate_effect
-from .paths import CARD_DATA_DIR
+from .card_data_files import EFFECTS, STATUS
+from .paths import card_data_file
 
-CATALOG_PATH = CARD_DATA_DIR / "effects" / "card_effects.json"
+CATALOG_PATH = card_data_file(EFFECTS.place)
 # In a catalog summon, the minion is named by game card id, since library
 # names are the user's. Turned into "minion" when the effect is applied.
 MINION_CARD = "minion_card"
@@ -96,7 +98,7 @@ def load_catalog(path=CATALOG_PATH):
         raise DataError(f"Could not read the effect catalog {path}: {err}") from err
 
 
-STATUS_PATH = CATALOG_PATH.with_name("status.json")  # private: card id -> "approx" / "partial"
+STATUS_PATH = card_data_file(STATUS.place)  # private: card id -> "approx" / "partial"
 
 
 def load_status(path=STATUS_PATH):
@@ -172,6 +174,61 @@ def _resolved(card_id, effects, library, cards):
             raise DataError(f"Effect catalog, card {card_id}: {problem}") from None
         done.append(effect)
     return done
+
+
+GROUP_FIELDS = ("group", "type", "event_type")   # effect fields that name a minion type or a minion
+
+
+def _parts(effects):
+    """Every effect in a list and those inside them (one a grant gives, one for each summon with no room)."""
+    for effect in effects:
+        yield effect
+        yield from _parts([effect[k] for k in ("effect", V.OVERFLOW) if isinstance(effect.get(k), dict)])
+
+
+def _unusable(library, cards, catalog):
+    """Card id -> one sentence, for every entry whose effects or keywords this app can't use, minion or not.
+    Also finds what the engine would run without doing anything: a group no minion belongs to (card data
+    newer than the app). May add minions the effects summon. Not saved."""
+    names = {info.name for info in cards.values()}
+    known = {V.EVERY_MINION, *library.types, *RACE_TYPES.values(), *names, *(n + V.GOLDEN_SUFFIX for n in names)}
+    found = {}
+    for card_id, entry in catalog.items():
+        try:
+            _resolved(card_id, entry["effects"], library, cards)
+            for word in entry["keywords"]:
+                if word not in V.KEYWORDS:
+                    raise DataError(f"Effect catalog, card {card_id}: unknown keyword {word!r}.")
+            for effect in _parts(entry["effects"]):
+                for field in GROUP_FIELDS:
+                    if effect.get(field, V.EVERY_MINION) not in known:
+                        raise DataError(f"Effect catalog, card {card_id}: no minions called {effect[field]!r}.")
+        except DataError as problem:
+            found[card_id] = str(problem)
+        except (KeyError, TypeError, ValueError, AttributeError) as problem:   # an effect not even shaped like one
+            found[card_id] = f"Effect catalog, card {card_id}: {type(problem).__name__}: {problem}"
+    return found
+
+
+def catalog_problems(library, cards, catalog):
+    """One sentence for every entry this app can't use (apply_catalog looks only at cards the library has)."""
+    return list(_unusable(library, cards, catalog).values())
+
+
+def usable_catalog(cards, catalog):
+    """(the catalog with every entry this app can't use emptied, {card id: why}). A fight with such a card
+    is then still simulated, the card without its effect; whoever loads the catalog for fights calls this and
+    says which cards (status_with_missing, Help > Card data problems). Emptied, not removed: a variant's entry
+    that is gone would fall back to the plain card's. Without a card file nothing can be checked."""
+    if not cards:
+        return catalog, {}
+    problems = _unusable(Library(Path("(not saved)")), cards, catalog)
+    return {**catalog, **{card_id: {"effects": [], "keywords": []} for card_id in problems}}, problems
+
+
+def status_with_missing(status, problems):
+    """The status table (load_status) with the cards `usable_catalog` emptied marked "missing"."""
+    return {**status, **{card_id.split(VARIANT_SEP)[0]: "missing" for card_id in problems}}
 
 
 def apply_catalog(library, cards, catalog):

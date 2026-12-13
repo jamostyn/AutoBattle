@@ -419,7 +419,7 @@ class BattleTabTests(WindowCase):
         self.tab.runs.set("25")
         self.tab.win_odds()
         self.assertIn("25 battles", self.tab.text())
-        self.assertIn("B (Right) wins: 100.0%", self.tab.text())
+        self.assertIn("B (Right) wins:    100%", self.tab.text())
 
     def test_watch_one_shows_steps_and_result(self):
         """Catches: the play-by-play missing its steps or its result line."""
@@ -436,7 +436,7 @@ class BattleTabTests(WindowCase):
             {"card": "", "kind": V.HERO_POWER, "values": [], "player_card": "Blast"})
         self.tab.runs.set("10")
         self.tab.win_odds()
-        self.assertIn("A (Left) wins: 100.0%", self.tab.text())
+        self.assertIn("A (Left) wins:    100%", self.tab.text())
         self.tab.watch_one()
         self.assertIn("Result: A wins", self.tab.text())
 

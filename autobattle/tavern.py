@@ -42,9 +42,10 @@ from pathlib import Path
 
 from .card_file import DEFAULT_PATH as CARD_FILE
 from .models import DataError
-from .paths import CARD_DATA_DIR
+from .card_data_files import RULES
+from .paths import card_data_file
 
-RULES_FILE = CARD_DATA_DIR / "tavern_rules.json"
+RULES_FILE = card_data_file(RULES.place)
 NEUTRAL_TYPES = ("ALL",)      # a minion of every type: in any lobby
 
 

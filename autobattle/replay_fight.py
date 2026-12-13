@@ -44,9 +44,10 @@ class FightSetup:
     player_cards: dict = field(default_factory=dict)
     card_ids: dict = field(default_factory=dict)   # minion name -> game card id (for pictures and text)
     notes: list = field(default_factory=list)      # cards whose base stats were taken from the log (log_stats)
+    damage_cap: int | None = None                  # the most damage this fight can deal (Combat.damage_cap)
 
     def options(self):
-        return {"scripts": self.scripts, "player_cards": self.player_cards}
+        return {"scripts": self.scripts, "player_cards": self.player_cards, "damage_cap": self.damage_cap}
 
 
 def card_ids_by_name(library, cards):
@@ -66,7 +67,7 @@ def setup_fight(combat, cards, catalog, names=None):
     you, opponent = warbands_for(combat, library, names)
     minions, notes = patched(library.minions, library.card_ids, getattr(combat, "base_stats", {}), cards)
     return FightSetup(minions, you, opponent, library.scripts, library.player_cards,
-                      card_ids_by_name(library, cards), notes)
+                      card_ids_by_name(library, cards), notes, getattr(combat, "damage_cap", None))
 
 
 @dataclass
@@ -82,9 +83,10 @@ class DuosSetup:
     order_known_a: bool = False
     order_known_b: bool = False
     notes: list = field(default_factory=list)      # as FightSetup.notes
+    damage_cap: int | None = None                  # as FightSetup.damage_cap
 
     def options(self):
-        return {"scripts": self.scripts, "player_cards": self.player_cards}
+        return {"scripts": self.scripts, "player_cards": self.player_cards, "damage_cap": self.damage_cap}
 
 
 def setup_duos(duos, cards, catalog, names=None):
@@ -100,7 +102,8 @@ def setup_duos(duos, cards, catalog, names=None):
     minions, notes = patched(library.minions, library.card_ids, getattr(duos, "base_stats", {}), cards)
     return DuosSetup(minions, (first[0], second[0]), (first[1], second[1]), library.scripts,
                      library.player_cards, card_ids_by_name(library, cards),
-                     getattr(duos, "order_known_you", False), getattr(duos, "order_known_opponent", False), notes)
+                     getattr(duos, "order_known_you", False), getattr(duos, "order_known_opponent", False), notes,
+                     getattr(duos, "damage_cap", None))
 
 
 def play(setup, seed):
@@ -143,7 +146,7 @@ def attack_steps(recording):
 
 def simulate(setup, runs, seed=None, stop=None):
     return run_many(setup.minions, setup.warband_a, setup.warband_b, runs, seed=seed, stop=stop,
-                    scripts=setup.scripts, player_cards=setup.player_cards)
+                    **setup.options())
 
 
 def card_lines(name, setup, cards):

@@ -16,7 +16,8 @@ import urllib.request
 from pathlib import Path
 
 from .models import DataError
-from .paths import CARD_DATA_DIR
+from .card_data_files import GOLDEN
+from .paths import CARD_DATA_DIR, card_data_file
 
 ART_DIR = CARD_DATA_DIR / "card_art"
 CARD = "card"  # the one kind drawn (the overlay's whole-card cells)
@@ -51,6 +52,11 @@ GOLDEN_MAP = "golden_to_normal.json"  # in the art folder; written by tools/fetc
 _maps = {}
 
 
+def _golden_map_file(folder):
+    """Beside the pictures, except that the app's own folder uses the synced list when there is one."""
+    return card_data_file(GOLDEN.place) if folder == ART_DIR else folder / GOLDEN_MAP
+
+
 def golden_to_normal(folder=ART_DIR):
     """Golden card id -> its normal card's id, for golden ids not ending in _G
     (read once per folder; empty, and looked for again next time, while the list is missing:
@@ -58,7 +64,7 @@ def golden_to_normal(folder=ART_DIR):
     folder = Path(folder)
     if folder not in _maps:
         try:
-            _maps[folder] = json.loads((folder / GOLDEN_MAP).read_text())
+            _maps[folder] = json.loads(_golden_map_file(folder).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
     return _maps[folder]

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from autobattle import release_update as ru
+from autobattle import web
 from autobattle.updates import UpdateError
 from tests.helpers import PROJECT_ROOT, TempFolderCase
 
@@ -70,16 +71,16 @@ class ReadingGitHub(unittest.TestCase):
         found = ru.newer_release("0.1.0", ru.MAC_ASSET, fetch=lambda url: fake_release())
         self.assertEqual(found.version, "0.2.0")
 
-    def test_only_github_over_https_is_ever_contacted(self):
-        """Catches: a tampered release page pointing the app at some other server."""
-        for url in ("http://github.com/x", "https://evil.example.com/x",
-                    "https://github.com.evil.example/x"):
-            with self.subTest(url=url), self.assertRaises(UpdateError):
-                ru._open(url)
+    def test_a_wrong_address_is_refused_before_anything_is_sent(self):
+        """Catches: the updater not using the address check, or answering with a traceback."""
+        with mock.patch.object(web.urllib.request, "build_opener") as opener, \
+                self.assertRaisesRegex(UpdateError, "isn't GitHub"):
+            ru._open("https://evilgithub.com/x")
+        opener.assert_not_called()
 
     def test_no_network_is_a_plain_message(self):
         """Catches: a crash with a traceback when the computer is offline."""
-        with mock.patch.object(ru.urllib.request, "urlopen", side_effect=OSError("offline")):
+        with mock.patch.object(web.urllib.request.OpenerDirector, "open", side_effect=OSError("offline")):
             with self.assertRaisesRegex(UpdateError, "internet connection"):
                 ru.get_json(ru.API_LATEST)
 

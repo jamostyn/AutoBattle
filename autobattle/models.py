@@ -284,7 +284,7 @@ def _inner(given, missing):
 
 def _game_buff(effect):
     if not isinstance(effect["group"], str) or not effect["group"].strip():
-        raise DataError("A 'this game' bonus must name a minion type or minion.")
+        raise DataError("A 'this game' bonus must name a minion type, a minion or every minion.")
     _stats("This-game")(effect)
 
 
@@ -564,7 +564,8 @@ def describe_effect(effect):
     elif action == V.EXTRA_BATTLECRIES:
         what = f"your battlecries trigger {effect['count']} extra time{'s' if effect['count'] > 1 else ''}"
     elif action == V.GAME_BUFF:
-        what = f"give your {effect['group']} +{number('attack')}/+{number('health')} this game, wherever they are"
+        whose = "all your minions" if effect["group"] == V.EVERY_MINION else f"your {effect['group']}"
+        what = f"give {whose} +{number('attack')}/+{number('health')} this game, wherever they are"
         if effect.get(V.POOL_ONLY):
             what += " (minions there already have it; only later ones get it)"
     elif action == V.GEM_BONUS:

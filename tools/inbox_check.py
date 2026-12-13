@@ -25,16 +25,15 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from autobattle.card_effects import load_catalog
+from autobattle.card_effects import load_catalog, usable_catalog
 from autobattle.card_file import load_cards
 from autobattle.duos import simulate_duos
 from autobattle.live import odds
 from autobattle.models import DataError
 from autobattle.replay_file import read_replay
 from autobattle.replay_fight import WINNER, ScratchLibrary, setup_duos
+from tools.workspace_logs import INBOX_DIR, files_in
 
-PROJECT = Path(__file__).resolve().parent.parent
-INBOX_DIR = PROJECT / "inbox"
 DEFAULT_RUNS = 500
 
 
@@ -67,10 +66,8 @@ class CombatCheck:
 
 
 def inbox_files(inbox=INBOX_DIR):
-    """The files to check, in name order (hidden files skipped)."""
-    folder = Path(inbox)
-    return sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")) \
-        if folder.is_dir() else []
+    """The files to check, in name order (hidden files skipped); only inside the workspace."""
+    return files_in(inbox)
 
 
 def check_file(path, cards, catalog, runs=DEFAULT_RUNS, seed=1):
@@ -123,7 +120,9 @@ def main(argv=None):
         if not files:
             print(f"No files in {inbox}. Copy exported games into it first.")
             return 0
-        cards, catalog = load_cards(), load_catalog()
+        cards = load_cards()
+        catalog, unusable = usable_catalog(cards, load_catalog())
+        print("\n".join(unusable.values()), end="\n" if unusable else "")
         everything = []
         for path in files:
             checks = check_file(path, cards, catalog, runs)

@@ -51,8 +51,10 @@ export PYINSTALLER_CONFIG_DIR="$PWD/build/.pyinstaller-cache"
     run.py
 
 APP="dist/Autobattler Helper.app"
-# The built app must start and pass its own check (no window opens).
+# The built app must start and pass its own check (no window opens), and be able to start the helper
+# copies of itself that a best-order search uses (not part of --self-test: the updater runs that one).
 "$APP/Contents/MacOS/Autobattler Helper" --self-test
+"$APP/Contents/MacOS/Autobattler Helper" --check-helpers
 
 rm -f "dist/$ZIP" "dist/$ZIP.sha256"
 ditto -c -k --keepParent "$APP" "dist/$ZIP"

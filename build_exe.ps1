@@ -39,6 +39,9 @@ $report = Join-Path $root "dist\self-test.txt"
 Remove-Item $report -ErrorAction SilentlyContinue
 $test = Start-Process -FilePath "dist\AutobattlerHelper.exe" -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
 if ($test.ExitCode -ne 0) { throw "The built app failed its self-test: $(Get-Content $report -Raw)" }
+# A best-order search starts copies of the app. Not part of --self-test: the updater runs that one.
+$test = Start-Process -FilePath "dist\AutobattlerHelper.exe" -ArgumentList "--check-helpers", "`"$report`"" -Wait -PassThru
+if ($test.ExitCode -ne 0) { throw "The built app can't start its helpers: $(Get-Content $report -Raw)" }
 
 Copy-Item "dist\AutobattlerHelper.exe" "dist\$release" -Force
 $hash = (Get-FileHash "dist\$release" -Algorithm SHA256).Hash.ToLower()

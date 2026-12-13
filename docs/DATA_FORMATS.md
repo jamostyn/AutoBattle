@@ -3,7 +3,7 @@
 ## `data/library.json`
 The only saved file. Written whole after every change in the window
 (`Library.save`), read once at start (`Library.load`). A missing file means
-a fresh library. The shapes are defined in `autobattle/models.py`.
+a fresh library. The shapes are defined in `autobattle/models.py`. File > Import card data never copies or replaces it.
 The `data/` folder is tracked in the private workspace repo (backup) but is
 private: never in a public release (see CLAUDE.md, "Private material").
 Saved game logs are the exception: they are not in `data/` (below).
@@ -155,7 +155,7 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   - `damage`: `target`, `amount`
   - `play_gem`: `target`, optional `type` (the gem's size is the player's)
   - `gem_bonus`: `attack`, `health` (added to every later gem this combat)
-  - `game_buff`: `group` (a minion type or minion name), `attack`, `health`;
+  - `game_buff`: `group` (a minion type, a minion name, or `every minion`), `attack`, `health`;
     optional `pool_only: true` (only minions summoned later get it; used with
     trigger `game_so_far` for a total read from the log)
   - `summon_combined`: `parts` (two or more library minion names),
@@ -258,6 +258,22 @@ for any player-owned card that has rules text, and for any attached card
 whose text acts in combat (`card_file.ACTS_IN_COMBAT`). No file: cards are matched by
 hand, as before.
 
+## Published card data: a version (read by the installed app; nothing is published yet)
+Files: `card_data_files.FILES` (cards.json packed with gzip, card_effects.json, status.json, tavern_rules.json,
+golden_to_normal.json) plus `contents.signed`: first line the RSA-3072 signature in hex (PKCS #1 v1.5, SHA-256, over
+`signature.PURPOSE` + the rest of the file), then JSON: `schema` (1), `version` (counts up, never reused), `date`,
+`game_build`, `needs_app`, `news` (lines), `files` (published name -> `size`, `sha256`, `blob` = git id, `full_size`,
+`full_sha256` = unpacked). Anything missing, extra or odd: refused (`card_data_contents.py`).
+On the computer: `<OS user folder>/card-data-versions/` (never the chosen data folder): `<version>/` (the files unpacked,
+in the places of a card-data folder, plus `contents.signed`), `state.json` (`active`, `previous`, `highest` = newest ever
+used here, `refused` = version -> the app version it didn't load in), `lock`. Signature and checksums are checked at every
+start. The same number is taken again only to repair the damaged active version. It can all be fetched again: nothing of the user's is in it.
+
+## Old minion names: `card_names.json` (user data folder, `app-state/`, made by the program)
+Every catalog name seen so far -> `card` (`CardInfo` fields, rules text left empty) and `effects` (its effect catalog
+entry or null). Names are only ever added or brought up to date (`old_names.py`); fields this app doesn't know are passed
+over. Damaged: set aside as `.bad`, `.bad2`, ... and begun again.
+
 ## App settings: `settings.json` (user data folder, `app-state/`, made by the program)
 One small JSON object of the app's on / off choices, written by `autobattle/settings.py` (whole file
 swapped in at once). Today: `{"auto_open_overlay": true}` (open the overlay when Hearthstone starts;
@@ -344,18 +360,23 @@ Fields (version 1; a reader refuses a newer version):
   minions the shops showed, from the card file; the game does not write the lobby, TAVERN_RULES 3.6; [] without
   the card file), `players` ([{label, role, hero}]: "You", and in Duos your teammate as "Player<number>", the
   log's player number), `names` (card id -> name as the log showed it).
+- Records made before fights with an empty board were read lack those fights in `combats`; the numbers of the others are
+  the same (every combat was always counted), so old and new records are read alike.
 - `turns`: one per turn (empty trailing ones dropped): `number`, `tier`, `taverns` (each shop seen: [name, card
   id] rows), `tavern_spells`, `bought`, `sold`, `levelled_to`, `refreshes`, `warband` / `opponent_warband`
   ([name, card id, attack, health] rows as the fight began), `opponent` (hero name), `attacks` ([attacker row,
   defender row, "you"/"opponent"]), `result` ("won" / "lost" / "tie" / ""), `damage`, `combat_number`.
+- A new field gets a default and no new `version` (a higher one sets every older record aside as `.bad`). Apps from
+  R86 on skip fields they don't know; earlier apps can't read a record that has one.
 - `combats`: one per fight: `game`, `number`, `time`, `build`, `teams_unread`, `you` and `opponent` (the logged
   side: `tier`, `hero_card`, `minions` / `hand` ({card_id, attack, health, keywords, tier, values, attached
   [{card, count, values}] = enchantments incl. Dark Gifts, parts, creation}), `player_cards`, hero health /
   armor / damage, `gems`, `spell_bonus`), `base_stats` (R57: card id -> [attack, health, tier] as the game
-  created new copies of it so far, only cards seen at least twice with one value; older records lack it = {}), `duos` (null, or {`start`: the DuosCombat from the start copies with
+  created new copies of it so far, only cards seen at least twice with one value; older records lack it = {}), `damage_cap` (R86: the most damage
+  this fight can deal; null = no limit, or not known, as in older records), `duos` (null, or {`start`: the DuosCombat from the start copies with
   its four boards in entering order, player numbers and order flags; `stages`: the same fight again for each
   real-fight-start / board-in reading, R35}), `shown_odds` (null, or {"first" / "fight start" / "board in":
-  {runs, win, tie, loss, duos}}: the simulator's own percentages as the overlay showed them; only a record made
+  {runs, win, tie, loss, duos}}: the simulator's own percentages, two decimals (one in records made before 2026-12-13; both read alike), as the overlay showed them; only a record made
   while the overlay ran has them; never a verdict, KNOWLEDGE.md binding rule).
 - Personal data: no player names, BattleTags or account numbers are written. A name the log tied to a card by
   mistake (any player name seen in the log or its short form) is replaced by the card id; a `name#digits`
@@ -377,6 +398,11 @@ Private custom effect files. Shape and rules: `docs/CUSTOM_EFFECTS.md`.
 
 ## The game's `Power.log` (read only)
 Read by `autobattle/game_log.py`. Checked on Jack's Mac logs, 2026-12-09.
+- A solo fight with an empty board: in each combat the log sets `BACON_CURRENT_COMBAT_PLAYER_ID` on both player
+  entities (your number, the opponent's number) and builds the opponent's board inside that same action. A side still
+  without minions at the next outermost action has none (`LogReader._boards_built`); before that it is "not written
+  yet" and the fight is not read. CHECKED on the 37 solo fights of three real games: at that moment both boards were
+  always those the fight began with; 4 of them had your board empty, none the opponent's or both.
 - Where: Mac `/Applications/Hearthstone/Logs/<session>/Power.log`, one folder
   per game session (the newest is the current one). Windows: the game's
   install folder's `Logs\<session>\Power.log`, by default under

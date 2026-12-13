@@ -4,7 +4,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
-from ..card_effects import CATALOG_PATH, load_catalog
+from ..card_effects import CATALOG_PATH, load_catalog, usable_catalog
 from ..card_file import DEFAULT_PATH as CARD_FILE, load_cards
 from ..game_log import read_combats
 from ..importer import import_combat, minion_from_log, unmapped_cards
@@ -109,7 +109,7 @@ class ImportDialog(ttk.Frame):
         Runs in the background thread, so it touches no widgets."""
         if self.cards is None:
             self.cards = load_cards(self.card_file)
-            self.catalog = load_catalog(self.catalog_file)
+            self.catalog = usable_catalog(self.cards, load_catalog(self.catalog_file))[0]
         return read_combats(path)
 
     def names(self):

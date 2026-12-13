@@ -6,11 +6,14 @@ import unittest
 from pathlib import Path
 
 from autobattle import vocabulary as V
-from autobattle.card_effects import load_catalog
+from autobattle.card_effects import load_catalog, status_with_missing, usable_catalog
 from autobattle.card_file import load_cards
 from autobattle.catalog_minions import add_catalog_minions
 from autobattle.combat import Battle
+from autobattle.game_log import Combat, LoggedMinion, LoggedSide
 from autobattle.library import Library
+from autobattle.live import odds
+from autobattle.live_odds import rough_cards
 from autobattle.models import DataError, Slot, Warband
 from tests.helpers import mk
 
@@ -29,7 +32,7 @@ CARDS = [
 DEATH = [{"trigger": V.DEATHRATTLE, "action": V.DAMAGE, "target": V.ALL_ENEMIES, "amount": 1}]
 
 
-class CatalogMinionTests(unittest.TestCase):
+class CatalogCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -43,6 +46,8 @@ class CatalogMinionTests(unittest.TestCase):
         path.write_text(json.dumps({"cards": cards}))
         return load_catalog(path)
 
+
+class CatalogMinionTests(CatalogCase):
     def add(self, effects=None):
         return add_catalog_minions(self.library, self.cards, self.effects(effects or {}))
 
@@ -97,3 +102,28 @@ class CatalogMinionTests(unittest.TestCase):
         reloaded = Library.load(self.library.path)
         add_catalog_minions(reloaded, self.cards, self.effects({}))   # the saved warband finds its minion again
         self.assertEqual(reloaded.minions[reloaded.warbands["L"].slots[0].minion].name, "Made Up Cat")
+
+
+class NewerCardDataTests(CatalogCase):
+    """Card data made for a newer app: what this one doesn't understand is said, never dropped in silence."""
+
+    def test_an_unknown_effect_leaves_the_fight_running_and_the_card_marked_missing(self):
+        """Catches: an unknown action stopping the whole fight, an unknown group quietly doing nothing
+        (also inside another effect), or the card not named as missing."""
+        bonus = {"trigger": V.DEATHRATTLE, "action": V.GAME_BUFF, "group": "minions of the future", "attack": 1, "health": 0}
+        summon = {"trigger": V.DEATHRATTLE, "action": V.SUMMON, "minion_card": "FAKE_A", "count": 1}
+        for effect in ({"trigger": V.DEATHRATTLE, "action": "action of the future"}, bonus, {**summon, V.OVERFLOW: bonus}):
+            catalog, problems = usable_catalog(self.cards, self.effects({"FAKE_B1": [effect], "FAKE_C": DEATH}))
+            self.assertEqual(list(problems), ["FAKE_B1"])
+            self.assertEqual(catalog["FAKE_C"]["effects"], DEATH)
+            sides = [LoggedSide(1, "", [LoggedMinion(card, 1, 1, [], 1)]) for card in ("FAKE_B1", "FAKE_C")]
+            combat, status = Combat(1, 1, "t", *sides), status_with_missing({}, problems)
+            self.assertEqual(rough_cards(combat, self.cards, catalog, status), ["Twin (missing)"])
+            self.assertEqual(odds(combat, Library(self.folder / "new.json"), self.cards, catalog, runs=3).ties, 3)
+
+    def test_everything_this_app_knows_stays(self):
+        """Catches: a type no loaded minion has yet, a golden name or every minion taken for unknown."""
+        given = self.effects({"FAKE_B1": [
+            {"trigger": V.DEATHRATTLE, "action": V.GAME_BUFF, "group": group, "attack": 1, "health": 0}
+            for group in ("Quilboar", "Made Up Cat (golden)", V.EVERY_MINION)]})
+        self.assertEqual(usable_catalog(self.cards, given), (given, {}))

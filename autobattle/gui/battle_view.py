@@ -16,7 +16,7 @@ from tkinter import ttk
 from ..battle_capture import ATTACKER, MARKERS, NEW, SHIELD, SOURCE, TARGET
 from .. import vocabulary as V
 from ..card_art import CARD
-from ..card_effects import load_catalog
+from ..card_effects import load_catalog, usable_catalog
 from ..card_file import load_cards
 from ..models import DataError
 from ..replay_file import read_replay
@@ -451,4 +451,4 @@ def _load_data():
         cards = load_cards()
     except (DataError, OSError):
         cards = {}
-    return cards, load_catalog()
+    return cards, usable_catalog(cards, load_catalog())[0]

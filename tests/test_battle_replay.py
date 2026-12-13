@@ -145,6 +145,25 @@ class ReplayFightTests(unittest.TestCase):
             odds(combat, ScratchLibrary(), self.cards, {}, runs=1)
         self.assertEqual(seen["Pebble"].attack, 9)
 
+    def test_the_damage_limit_reaches_every_way_a_fight_is_simulated(self):
+        """Catches: the limit left out of the viewer's fight, its runs, the odds or a Duos fight,
+        or a weaker win raised to it."""
+        from dataclasses import replace as changed
+        from autobattle.duos import simulate_duos
+        from autobattle.game_log import DuosCombat
+        from autobattle.live import odds
+        from autobattle.replay_fight import setup_duos
+        plain = read_replay(self.path).fights[0].combat   # its winner deals 3 without a limit
+        for cap, dealt in ((2, 2), (50, 3)):
+            combat = changed(plain, damage_cap=cap)
+            setup = setup_fight(combat, self.cards, {}, {})
+            self.assertEqual({play(setup, seed)[3].damage for seed in range(5)} - {0}, {dealt})
+            for stats in (simulate(setup, 5, seed=1), odds(combat, ScratchLibrary(), self.cards, {}, runs=5, seed=1)):
+                self.assertEqual({damage for (winner, damage) in stats.outcomes if winner}, {dealt})
+        duos = DuosCombat(1, 1, "t", (plain.you, plain.you), (plain.opponent, plain.opponent), damage_cap=2)
+        stats = simulate_duos(setup_duos(duos, self.cards, {}, {}), 5, seed=1)
+        self.assertEqual({damage for (winner, damage) in stats.damage if winner}, {2})
+
     def test_scratch_library_never_saves(self):
         """Catches: the in-memory library writing a file."""
         library = ScratchLibrary()

@@ -15,9 +15,10 @@ import) is not added again.
 from collections import Counter
 
 from . import card_art
-from .card_effects import apply_catalog, load_catalog
+from .card_effects import apply_catalog, load_catalog, usable_catalog
 from .card_file import load_cards, minion_from_card
 from .models import DataError
+from .old_names import keep_old_names
 from . import vocabulary as V
 
 
@@ -37,30 +38,37 @@ def add_catalog_minions(library, cards, effects):
     wanted = catalog_cards(cards)
     shared = Counter((c.name, is_golden(c)) for c in wanted.values())
     before = set(library.minions)
-    for card_id, info in wanted.items():
-        if library.card_ids.get(card_id) in library.minions:
-            continue
-        golden = is_golden(info)
-        name = info.name
-        if shared[(info.name, golden)] > 1 or name + (V.GOLDEN_SUFFIX if golden else "") in library.minions:
-            name = f"{name} ({card_id})"
-        minion_from_card(info, library, name=name + (V.GOLDEN_SUFFIX if golden else ""))
     problems = []
     try:
+        for card_id, info in wanted.items():
+            if library.card_ids.get(card_id) in library.minions:
+                continue
+            golden = is_golden(info)
+            end = V.GOLDEN_SUFFIX if golden else ""
+            name = info.name
+            if shared[(info.name, golden)] > 1 or name + end in library.minions:
+                name = f"{name} ({card_id})"
+            while name + end in library.minions:   # the user has a minion of exactly that name too
+                name += " (card)"
+            minion_from_card(info, library, name=name + end)
         for card_id, entry in effects.items():  # one at a time: a bad entry leaves only its own minion plain
             try:
                 apply_catalog(library, cards, {card_id: entry})  # may add minions its effects summon
             except DataError as problem:
                 problems.append(str(problem))
-    finally:  # whatever happens, unmarked (= saveable) catalog minions must not be left behind
+    finally:  # whatever happens (also in the first loop), unmarked (= saveable) catalog minions must not be left behind
         library.catalog = set(library.minions) - before
         library.catalog_golden = {library.card_ids[i] for i, c in wanted.items()
                                   if is_golden(c) and library.card_ids.get(i) in library.catalog}
     return problems
 
 
-def add_from_card_data(library):
-    """The same from the app's own card data (paths.CARD_DATA_DIR) -> the problems list. Nothing is
-    added when there is no card file: the window already says card data is missing."""
+def add_from_card_data(library, names_file):
+    """The same from the app's own card data (paths.card_data_file) -> the problems list. Nothing is
+    added when there is no card file: the window already says card data is missing. Names that the user's
+    warbands use and the card data no longer has are kept working (old_names.py; ``names_file`` remembers them)."""
     cards = load_cards()
-    return add_catalog_minions(library, cards, load_catalog()) if cards else []
+    if not cards:
+        return []
+    effects, unusable = usable_catalog(cards, load_catalog())
+    return list(unusable.values()) + add_catalog_minions(library, cards, effects) + keep_old_names(library, cards, effects, names_file)

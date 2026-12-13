@@ -192,7 +192,7 @@ class Battle:
                 raise TypeError(f"{cls.__name__} overrides {name}; override {name}_steps instead (steps.py).")
 
     def __init__(self, minions, warband_a, warband_b, rng=None, keep_log=False, scripts=None,
-                 player_cards=None):
+                 player_cards=None, damage_cap=None):
         """minions: name -> Minion, used for the warbands and for summons.
         scripts: name -> custom.Script, for custom effects.
         player_cards: name -> PlayerCard, for warband extras linked to one."""
@@ -201,6 +201,7 @@ class Battle:
         self.player_cards = player_cards or {}
         self.rng = rng or random.Random()
         self.keep_log = keep_log
+        self.damage_cap = damage_cap   # the most damage the winner can deal (None: no limit)
         self._striker = None  # the attacker while it takes the defender's hit back
         self.log = []
         self.effect_runs = 0
@@ -210,6 +211,7 @@ class Battle:
         self.last_targets = {}  # id(owner) -> minions its last targeted or summoning effect picked
         self.returning = []     # (side, copy, position, only_when_empty): destroyed minions coming back
         self._draining = False
+        self._hold_space = False    # between the two swings of a windfury attack
         self.capped = False         # a summon chain went past V.MAX_CHAIN_SUMMONS and was cut
         self._chain_depth = 0       # how deep inside _run_effect we are
         self._chain_summons = 0     # summoning effects since the outermost effect began
@@ -546,11 +548,19 @@ class Battle:
         return None
 
     def _swings_steps(self, attacker, side, enemy):
-        """One attack, or two with windfury (stops if either side runs out)."""
-        for _ in range(2 if V.WINDFURY in attacker.keywords else 1):
+        """One attack, or two with windfury (stops if either side runs out).
+        "Once you have space" effects wait until both swings are done (log, R86: a
+        space made by the first swing was filled after the second, 1 of 1)."""
+        swings = 2 if V.WINDFURY in attacker.keywords else 1
+        outer = self._hold_space
+        for left in reversed(range(swings)):
             if attacker not in side.fighters or not enemy.fighters:
                 break
+            self._hold_space = outer or left > 0
             yield self._attack_steps(attacker, side, enemy)
+        self._hold_space = outer
+        if swings > 1 and not outer:
+            yield self._resolve_deaths_steps(side, enemy)
 
     def attack_now_steps(self, fighter, side, enemy):
         """An extra attack out of turn ("attacks immediately"; windfury swings
@@ -696,7 +706,7 @@ class Battle:
                     continue  # "after your last minion dies": not while one is left
                 self.returning.remove(entry)
                 yield self.summon_into_steps(side, self.other(side), min(entry[2], len(side.fighters)), [entry[1]])
-            if len(side.fighters) < V.BOARD_SIZE:
+            if len(side.fighters) < V.BOARD_SIZE and not self._hold_space:
                 enemy = self.other(side)
                 for player in side.players:
                     yield self._fire_player_steps(V.HAS_SPACE, player, side, enemy)
@@ -834,7 +844,7 @@ class Battle:
         winner = a if a.fighters else b
         # Damage to the losing hero: winner's tier plus the tier of each survivor.
         damage = winner.tier + sum(f.template.tier for f in winner.fighters)
-        return Result(winner.label, damage, self.log)
+        return Result(winner.label, damage if self.damage_cap is None else min(damage, self.damage_cap), self.log)
 
 
 # The same steps run to their end, for callers outside a chain (tests, scripts, set-up). Inside a chain

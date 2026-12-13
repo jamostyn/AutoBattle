@@ -156,3 +156,8 @@ def open_dialog(parent, title, make_content):
     window = build_dialog(parent, title, make_content)
     window.grab_set()
     return window
+
+
+def open_beside(parent, title, make_content):
+    """As open_dialog, but the main window (and the overlay) stay usable: for work that takes a while."""
+    return build_dialog(parent, title, make_content)

@@ -577,6 +577,19 @@ class PerCombatTests(unittest.TestCase):
         fight._start_of_combat()
         self.assertEqual([f.name for f in fight.sides[0].fighters], ["M", "Tok", "Tok"])
 
+    def test_space_made_by_a_first_windfury_swing_waits_for_the_second(self):
+        """Catches: a 'once you have space' summon placed between the two swings of a double attack
+        (it could then be hit by the second), or not at all when the attacker dies in the first."""
+        for health, swings in ((99, 2), (1, 1)):
+            caller = mk("Caller", 1, 10, effects=[fx(V.HAS_SPACE, V.SUMMON, minion="Tok", count=1)])
+            fight = battle([mk("Fast", 5, health, keywords=[V.WINDFURY])], [caller] + [mk("F", 1, 1)] * 6,
+                           extra=[mk("Tok", 0, 1)])
+            side, enemy = fight.sides
+            enemy.fighters[1].keywords.add(V.TAUNT)   # the first swing kills this one
+            fight._take_turn(side, enemy)
+            lines = [line.split()[1] for line in fight.log if " attacks " in line or "Tok" in line and "is summoned" in line]
+            self.assertEqual(lines, ["Fast"] * swings + ["Tok"])
+
     def test_deaths_caused_by_space_effects_are_resolved(self):
         """Catches: minions killed by a 'once you have space' effect left on the board."""
         bomber = mk("Bomb", 0, 10, effects=[fx(V.HAS_SPACE, V.DAMAGE, target=V.ALL_ENEMIES, amount=5)])
@@ -1309,6 +1322,15 @@ class GameBonusTests(unittest.TestCase):
         self.assertEqual((side.hand[0].attack, side.hand[0].health), (6, 6))
         self.assertEqual(side.game_bonus, {"Beast": [5, 5]})
 
+    def test_the_form_offers_every_minion_for_a_bonus_only(self):
+        """Catches: "every minion" missing from the bonus list (an effect that has it would be saved back
+        as the first type), listed twice, or put among the minion names."""
+        from autobattle.gui.effect_editor import bonus_groups   # no window is opened
+        self.assertEqual(bonus_groups(["Beast", "Mech"], ["Beast", "Mech", "Pup"]),
+                         ["Beast", "Mech", V.EVERY_MINION, "Pup"])
+        self.assertIn("all your minions +1/+0", describe_effect(
+            fx(V.START_OF_COMBAT, V.GAME_BUFF, group=V.EVERY_MINION, attack=1, health=0)))
+
     def test_bonus_so_far_only_reaches_newcomers_and_reborn(self):
         """Catches: a bonus from earlier turns added again to minions whose logged
         stats already include it, or a reborn minion coming back without it."""
@@ -1323,6 +1345,23 @@ class GameBonusTests(unittest.TestCase):
         side.fighters[0].health = 0
         fight._resolve_deaths(side, enemy)
         self.assertEqual((side.fighters[0].attack, side.fighters[0].health), (6, 8))  # 2/1 reborn +4/+7
+
+    def test_every_minion_group_outlasts_its_owner(self):
+        """Catches: "all your minions" missing a minion with no type or of another type,
+        or a minion summoned after the giver died not getting the bonus."""
+        give = fx(V.START_OF_COMBAT, V.GAME_BUFF, group=V.EVERY_MINION, attack=1, health=0)
+        later = fx(V.DEATHRATTLE, V.SUMMON, minion="Scrap", count=1)
+        fight = battle([mk("Giver", 1, 1, effects=[give], types=["Beast"]), mk("Plain", 3, 3),
+                        mk("Den", 0, 1, effects=[later], types=["Mech"])],
+                       [mk("Foe", 0, 9)], extra=[mk("Scrap", 1, 1)])
+        side, enemy = fight.sides
+        fight._start_of_combat()
+        self.assertEqual([f.attack for f in side.fighters], [2, 4, 1])
+        for dying in (0, 1):   # the giver first, then the one that summons
+            side.fighters[dying].health = 0
+            fight._resolve_deaths(side, enemy)
+        self.assertEqual([(f.name, f.attack) for f in side.fighters], [("Plain", 4), ("Scrap", 2)])
+        self.assertEqual(enemy.fighters[0].attack, 0)
 
     def test_copies_keep_their_own_stats(self):
         """Catches: a copy (not made from the card) getting the bonus a second time."""

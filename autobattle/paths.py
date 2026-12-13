@@ -5,12 +5,19 @@ library) is private and never part of a release. Order: env ``AUTOBATTLE_CARD_DA
 from source: the project's own ``data/`` folder (as always); packaged app: ``card_data`` next to
 the saved logs, in the user data folder (``data_folder.logs_dir().parent``). Updates never touch
 it. ``card_data_import`` puts files there; ``state_path`` is for the updater's own small files.
+
+An installed app may also have a synced version of the card data (``card_data_versions.py``, in the OS user
+folder of this computer). When there is a good one it is used, whole, for the files in
+``card_data_files.FILES``; ``card_data_file`` is the one place that decides. Pictures, card files of other game
+builds, effect scripts and the saved library always come from ``CARD_DATA_DIR``. The choice is made once, when
+this module is loaded, so one run never mixes two versions; a new version is used from the next start.
 """
 
 import os
 from pathlib import Path
 
-from . import compat
+from . import card_data_versions, compat
+from .card_data_files import FILES
 from .data_folder import default_data_folder, logs_dir
 
 CARD_DATA_ENV = "AUTOBATTLE_CARD_DATA_DIR"
@@ -25,18 +32,43 @@ def card_data_dir():
 
 CARD_DATA_DIR = card_data_dir()
 
-# What the app needs to be useful, as (path under CARD_DATA_DIR, what it holds).
-REQUIRED = (("cards/cards.json", "the card file"),
-            ("effects/card_effects.json", "the card effects"),
-            ("tavern_rules.json", "the shop rules"))
+
+def synced_versions():
+    """Where this computer keeps synced card data: never in the chosen data folder, which may itself be a
+    folder that a cloud service copies about."""
+    return card_data_versions.Versions(compat.user_data_folder() / "card-data-versions")
+
+
+def _synced():
+    """(number, folder) of the synced version this run uses, or None. Never for a source copy (its data/ folder
+    is where the card data is made) or when the environment names the folder."""
+    if not compat.IS_FROZEN or os.environ.get(CARD_DATA_ENV):
+        return None
+    return synced_versions().in_use()
+
+
+SYNCED = _synced()
+
+
+def synced_loaded(worked):
+    """Told at start whether the synced version in use really loaded: see ``Versions.loaded``."""
+    if SYNCED:
+        synced_versions().loaded(SYNCED[0], worked)
+
+
+def card_data_file(place):
+    """Where the app reads one of ``card_data_files.FILES`` (``place``) from in this run."""
+    return (SYNCED[1] if SYNCED else CARD_DATA_DIR) / place
+
+
 MISSING_HELP = ("Choose File > Import card data from a folder... and pick the folder that holds "
                 "cards, effects and card_art.")
 
 
 def missing(folder=None):
     """What is absent from the card-data folder: names like 'the card file'."""
-    folder = Path(folder or CARD_DATA_DIR)
-    return [what for name, what in REQUIRED if not (folder / name).is_file()]
+    return [f.words for f in FILES if f.needed
+            and not (Path(folder) / f.place if folder else card_data_file(f.place)).is_file()]
 
 
 def missing_text(folder=None):

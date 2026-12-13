@@ -28,7 +28,7 @@ import json
 import os
 import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from . import vocabulary as V
@@ -177,13 +177,17 @@ def _side(data):
     return LoggedSide(**data)
 
 
+def _known(kind, data):
+    """Only the fields this app has: a record saved by a newer one may carry more (no new VERSION for those)."""
+    return {f.name: data[f.name] for f in fields(kind) if f.name in data}
+
+
 def _combat(entry):
-    entry = {k: v for k, v in entry.items() if k not in ("duos", "shown_odds")}
-    return Combat(**{**entry, "you": _side(entry["you"]), "opponent": _side(entry["opponent"])})
+    return Combat(**{**_known(Combat, entry), "you": _side(entry["you"]), "opponent": _side(entry["opponent"])})
 
 
 def _duos(data):
-    return DuosCombat(**{**data, "you": tuple(_side(s) for s in data["you"]),
+    return DuosCombat(**{**_known(DuosCombat, data), "you": tuple(_side(s) for s in data["you"]),
                          "opponent": tuple(_side(s) for s in data["opponent"]),
                          "you_numbers": tuple(data["you_numbers"]),
                          "opponent_numbers": tuple(data["opponent_numbers"])})

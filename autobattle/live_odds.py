@@ -12,8 +12,10 @@ runs"); one real game is never a judgement of the odds, so no line here says
 the odds were right or wrong.
 """
 
+import re
 from dataclasses import dataclass, field
 
+from . import odds_text
 from .card_file import acts_in_combat
 from .duos import DuosStats, simulate_duos
 from .duos_odds import short_line
@@ -128,17 +130,17 @@ def possible(entry):
 
 def format_line(entry):
     """The overlay's line for one combat, e.g.
-    'vs Hero: win 62% · tie 8% · loss 30% · avg dmg +5.2/-7.1 · 1000 runs'."""
+    'vs Hero: win 62.30% · tie 8.10% · loss 29.60% · avg dmg +5.21 / -7.13 · 1000 runs'."""
     head = f"vs {entry.hero or 'opponent'}: "
     stats = entry.stats
     if stats is None or not stats.runs:
         return head + (entry.note or "working out the odds...")
     if entry.duos:  # the team fight; the real result of one board says nothing about the team fight
         return head + short_line(stats) + (f" ({entry.refined})" if entry.refined else "")
-    gain = f"+{stats.average_damage(stats.damage_a, stats.wins_a):.1f}"
-    loss = f"-{stats.average_damage(stats.damage_b, stats.wins_b):.1f}"
-    line = (f"{head}win {stats.percent(stats.wins_a):.0f}% · tie {stats.percent(stats.ties):.0f}% · "
-            f"loss {stats.percent(stats.wins_b):.0f}% · avg dmg {gain} / {loss}{error_mark(stats)} · {stats.runs} runs")
+    gain = f"+{odds_text.damage(stats.damage_a, stats.wins_a)}"
+    loss = f"-{odds_text.damage(stats.damage_b, stats.wins_b)}"
+    line = (f"{head}win {stats.percent_text(stats.wins_a)} · tie {stats.percent_text(stats.ties)} · "
+            f"loss {stats.percent_text(stats.wins_b)} · avg dmg {gain} / {loss}{error_mark(stats)} · {stats.runs} runs")
     if entry.rough:
         more = len(entry.rough) - ROUGH_NAMED
         line += " · rough: " + ", ".join(entry.rough[:ROUGH_NAMED]) + (f" +{more}" if more > 0 else "")
@@ -150,21 +152,40 @@ def format_line(entry):
 
 
 WAITING = "waiting for fight…"
+WORKING = "working out the odds…"
 
 
 def compact_text(entries):
     """The overlay's whole default view: the newest fight's overall odds, e.g.
-    'Win 62% · Tie 8% · Loss 30%' (a Duos fight: the team's). Nothing else. These are the
+    'Win 62.30% · Tie 8.10% · Loss 29.60%' (a Duos fight: the team's). Nothing else. These are the
     simulator's own numbers (binding rule above), so no real result is added."""
     if not entries:
         return WAITING
     entry = entries[-1]
     stats = entry.stats
     if stats is None or not stats.runs:
-        return entry.note or "working out the odds…"
-    return (f"Win {stats.percent(stats.wins_a):.0f}% · Tie {stats.percent(stats.ties):.0f}% · "
-            f"Loss {stats.percent(stats.wins_b):.0f}%" + error_mark(stats)
+        return entry.note or WORKING
+    return (f"Win {stats.percent_text(stats.wins_a)} · Tie {stats.percent_text(stats.ties)} · "
+            f"Loss {stats.percent_text(stats.wins_b)}" + error_mark(stats)
             + (f" ({entry.refined})" if entry.refined else ""))
+
+
+def widest_compacts(entries, digit="8"):
+    """The longest lines ``compact_text`` can give for the newest fight while its numbers are worked out; the
+    overlay keeps room for the widest of them, so it doesn't change width at each update. ``digit``: the widest
+    digit of the font in use (in some fonts a 1 is narrower than an 8, and "<" wider than either). Two lines of
+    numbers are enough, as the three shares add up to 100%: three ordinary ones, or nearly all in one and the
+    least that so many battles can show in the other two."""
+    newest = entries[-1] if entries else None
+    runs = sum(STAGES)
+    least = odds_text.percent(1, runs)
+    shares = [("88.88%",) * 3, (odds_text.percent(runs - 1, runs), least, least)]
+    lines = [f"Win {a} · Tie {b} · Loss {c}" for a, b, c in shares]
+    if newest and newest.stats and newest.stats.errors:   # a fault in the program, so room only once there is one
+        lines = [line + error_mark(Stats(errors=runs)) for line in lines]
+    if newest and newest.duos:
+        lines = [f"{line} ({stage})" for line in lines for stage in ("fight start", "board in")]
+    return [WAITING, WORKING, *(re.sub(r"\d", digit, line) for line in lines)]
 
 
 class OddsBoard:
@@ -207,8 +228,9 @@ class OddsBoard:
             if stats is None or not stats.runs or (slot and slot["runs"] >= stats.runs):
                 continue
             self.history.setdefault((e.game, e.number), {})[e.refined or "first"] = {
-                "runs": stats.runs, "win": round(stats.percent(stats.wins_a), 1),
-                "tie": round(stats.percent(stats.ties), 1), "loss": round(stats.percent(stats.wins_b), 1),
+                "runs": stats.runs, "win": round(stats.percent(stats.wins_a), odds_text.DECIMALS),
+                "tie": round(stats.percent(stats.ties), odds_text.DECIMALS),
+                "loss": round(stats.percent(stats.wins_b), odds_text.DECIMALS),
                 "duos": e.duos}
 
     def _look_again(self, reader):

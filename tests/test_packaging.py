@@ -10,6 +10,7 @@ from unittest import mock
 from autobattle import card_data_import as cdi
 from autobattle import entry, paths, selftest
 from autobattle.models import DataError
+from autobattle.order_crew import CHECK_FLAG
 from tests.helpers import PROJECT_ROOT, TempFolderCase
 
 
@@ -55,14 +56,13 @@ class CardDataFolder(TempFolderCase):
 class ImportingCardData(TempFolderCase):
     def test_the_needed_parts_are_copied_and_the_rest_is_left_behind(self):
         """Catches: development scripts, notes or private tests landing on a device, or a needed
-        part (effect scripts, art, builds, rules, library) not arriving."""
+        part (effects, art, builds, rules) not arriving."""
         source, dest = make_source(self.tmp / "src"), self.tmp / "dest"
         summary = cdi.import_card_data(source, dest)
         got = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
         self.assertEqual(got, ["card_art/card/A.png", "cards/builds/1.json", "cards/cards.json",
-                               "effects/card_effects.json", "effects/one.py", "effects/status.json",
-                               "library.json", "tavern_rules.json"])
-        self.assertEqual((summary.copied, summary.skipped), (8, 0))
+                               "effects/card_effects.json", "effects/status.json", "tavern_rules.json"])
+        self.assertEqual((summary.copied, summary.skipped), (6, 0))
         self.assertIsNone(paths.missing_text(dest))
 
     def test_repeating_copies_only_what_is_new_or_changed_and_deletes_nothing(self):
@@ -74,9 +74,26 @@ class ImportingCardData(TempFolderCase):
         (source / "card_art/card/B.png").write_text("new picture", encoding="utf-8")
         (source / "tavern_rules.json").write_text('{"changed": true}', encoding="utf-8")
         again = cdi.import_card_data(source, dest)
-        self.assertEqual((again.copied, again.skipped), (2, 7))
+        self.assertEqual((again.copied, again.skipped), (2, 5))
         self.assertTrue((dest / "extra.json").exists())
         self.assertIn("changed", (dest / "tavern_rules.json").read_text(encoding="utf-8"))
+
+    def test_the_users_own_library_is_never_touched_and_what_is_left_out_is_said(self):
+        """Catches: an import replacing the user's own minions and warbands with the folder's, a
+        program from the folder being put where the app runs it, or either left out in silence."""
+        source, dest = make_source(self.tmp / "src"), self.tmp / "dest"
+        dest.mkdir()
+        mine = dest / "library.json"
+        mine.write_text('{"mine": 1}', encoding="utf-8")
+        for _ in range(2):
+            text = cdi.import_card_data(source, dest).text()
+            self.assertEqual(mine.read_text(encoding="utf-8"), '{"mine": 1}')
+            self.assertIn("your own stay as they are", text)
+            self.assertIn("1 effect script was not copied", text)
+        self.assertEqual(list(dest.rglob("*.py")), [])
+        (source / "library.json").unlink()
+        (source / "effects/one.py").unlink()
+        self.assertNotIn("not copied", cdi.import_card_data(source, dest).text())
 
     def test_the_project_folder_works_as_well_as_its_data_folder(self):
         """Catches: picking the folder that contains data/ being refused."""
@@ -99,7 +116,7 @@ class ImportingCardData(TempFolderCase):
                 mock.patch.object(cdi.paths, "CARD_DATA_DIR", self.tmp / "dest"), \
                 mock.patch("builtins.print") as printed:
             self.assertEqual(cdi.main([str(self.tmp / "src")]), 0)
-            self.assertIn("Copied 8 files", printed.call_args_list[0].args[0])
+            self.assertIn("Copied 6 files", printed.call_args_list[0].args[0])
             self.assertEqual(cdi.main([str(self.tmp)]), 1)
 
 
@@ -143,10 +160,11 @@ class BuildFilesAgree(unittest.TestCase):
         check only on the owner's computer), or skips the self-test."""
         for name in ("build_mac.sh", "build_exe.ps1"):
             text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
-            for needle in ("example_effects", "assets", "--self-test", "run.py"):
+            for needle in ("example_effects", "assets", "--self-test", CHECK_FLAG, "run.py"):
                 self.assertIn(needle, text, f"{name} lacks {needle}")
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("autobattle.__version__", workflow)
+        self.assertEqual(workflow.count(CHECK_FLAG), 2)   # the built Mac app and the built Windows app
 
     def test_only_one_job_creates_the_draft_release(self):
         """Catches: build jobs that each create a release (drafts do not lock a tag, so two

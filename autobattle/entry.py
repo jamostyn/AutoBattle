@@ -16,5 +16,11 @@ def run(argv=None):
     if flag == "--import-card-data": # headless copy of the card data (also in the File menu)
         from . import card_data_import
         return card_data_import.main(rest)
+    if flag == "--check-card-data":  # headless: does a card-data folder load? (before a version is used or published)
+        from . import card_data_check
+        return card_data_check.main(rest)
+    if flag in ("--order-battles", "--check-helpers"):  # a best-order search's helper; the builds' check of helpers
+        from . import order_crew
+        return order_crew.helper_main() if flag == order_crew.HELPER_FLAG else order_crew.check_main(rest)
     from .gui import app
     return app.main()

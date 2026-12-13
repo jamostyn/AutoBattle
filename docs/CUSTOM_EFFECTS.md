@@ -8,6 +8,8 @@ file)" in its effect form, with any trigger.
 - `data/effects/` - your real ones. Private: the whole `data/` folder is
   never in a public release (private workspace repo only).
 - `autobattle/example_effects/` - made-up examples, public.
+- The installed app reads `effects/` in its card-data folder. File > Import card data never copies scripts
+  there (they are programs); put your own in by hand.
 - The file name (without `.py`) is the effect's name. Names must be unique
   across both folders. Files starting with `_` are ignored (drafts, helpers).
 - Top level of `data/effects/*.py` is for effect files ONLY: the app runs every

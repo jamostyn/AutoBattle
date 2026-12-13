@@ -231,7 +231,7 @@ class OverlayWindowTests(unittest.TestCase):
         overlay = self.overlay(odds=board, detailed=False, art=art, log_path=self.log)   # fill the board after this
         board.entries = [OddsEntry(1, 1, "H", stats=Stats(runs=10, wins_a=6, ties=1, wins_b=3))]
         overlay.tick()
-        self.assertEqual(overlay.compact_line(), "Win 60% · Tie 10% · Loss 30%")
+        self.assertEqual(overlay.compact_line(), "Win 60.00% · Tie 10.00% · Loss 30.00%")
         self.assertEqual(overlay.shown("warband"), [])
         art.image.assert_not_called()
         self.assertFalse(overlay.full.winfo_manager())
