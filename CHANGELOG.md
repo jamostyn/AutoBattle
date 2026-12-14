@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-13
+- Groundwork for card-data updates for invited people (sign-in with a GitHub account). It isn't switched on yet, so
+  nothing of it shows.
+- Two open copies of the app no longer save over each other's minions and warbands. A second copy says the app is
+  already open and closes. If anything else changed the saved library meanwhile, that is never written over: what you
+  see is saved in a file of its own beside it, and a message and a line at the top of the window name the file.
+- Game replay: a fight with a Deity gave different odds when you opened it a second time, because the Deity was left out.
+  The same could happen to "Best order" and, in Duos, to the overlay's improved odds during a fight. Fixed.
+- After updating, import the card data again (File > Import card data from a folder...): some cards need this version.
+  In 0.1.7 the new card data works as before, with those cards marked "(missing)".
+- Effect form: "Remove keywords" can take only the keywords you tick. New: make your tavern spells give more, get cards,
+  "Whenever a card is added to your hand", "After this, attacked, kills its attacker", and +attack/+health for the
+  left-most minion in your hand. A "this game" bonus can count as a tavern spell.
+
 ## [0.1.7] - 2026-12-13
 - After updating, import the card data again (File > Import card data from a folder...). Update first: version 0.1.6
   and older don't understand the newest card data and would leave a bonus out without saying so.

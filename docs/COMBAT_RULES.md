@@ -94,6 +94,8 @@ deathrattle.
 | After a gem is played on a friendly minion | After the gem's stats are added, for the receiving minion. A gem played by an effect run by this trigger does not set it off again. Use `limit` for "3 times per combat". A card that counts only gems the PLAYER plays does nothing here (log: such a card was set off 0 times by four rounds of combat gems) | the minion that got the gem |
 | Once this reaches N Attack (a mission) | When a buff, gem or "this game" buff takes this minion's Attack from below N to N or more (a big jump counts; being past N already does not). Use `limit` 1 for "once". An effect run by it does not set it off again | none |
 | Whenever this gains stats | After a buff, gem or "this game" buff gives this minion Attack and/or Health (auras and summon-time stats do not count). The effect may add what was gained (`gained_attack`, `gained_health`) | none |
+| After this, attacked, kills its attacker | After the hit's deaths, if this survived. "Whenever this kills a minion" = this and "after this kills" (from card wording, no log) | the attacker (already gone) |
+| Whenever a card is added to your hand | Once per card, after it is added, for that side's minions and player cards (log: 1 of 1, one run for the one card a hand with 9 took, not for the second). A card got by an effect of this trigger does not set it off again | none |
 | Overkill | Like "kills", only when the hit took the target below 0 health. Only when this attacks, never when it is attacked | the target |
 | After a friendly minion dies | See Deaths | the dead minion (already gone, so it cannot be buffed) |
 | Avenge (X) | After X friendly minions die; the count then restarts. X may come from a counter ("mission: 7 left"; log: fired mid-combat at 7 left) | the last dead minion |
@@ -163,6 +165,10 @@ count only one minion type; for avenge, other deaths do not count toward X.
   owner keeps its stats.
 - "Get random minions": shop-pool minions (as for random summons) go to
   the right end of the hand, up to 10; nothing more once it is full.
+- "Get other cards" (`get_cards`: coins, spells and the like) puts nothing in the simulated hand, which holds minions
+  only; it sets off "whenever a card is added to your hand". How many cards a hand already holds is not known, so a
+  full hand (10) does not stop it as it does in the game.
+- "The left-most minion in your hand" is a target for +attack/+health only.
 - The opponent's hand is only partly known from the log, so effects that
   read or summon from it can pick a different minion than the game did.
 - "Summon a copy": an exact copy of each target (stats, keywords,
@@ -246,7 +252,8 @@ count only one minion type; for avenge, other deaths do not count toward X.
 - Bonus keywords (`vocabulary.BONUS_KEYWORDS`, a guess at the game's list;
   resilient added after a log showed it as a random bonus keyword, 1 of 1):
   "a random bonus keyword" picks one the target lacks (none if it has all);
-  "remove bonus keywords" takes only those; a summon can pass on its
+  "remove keywords" takes the ones it names, or all bonus keywords if it names none (resilient goes
+  also from a minion that halves twice); a summon can pass on its
   owner's bonus keywords. "Once for each of your minion types" repeats an
   effect once per distinct type among that side's living minions (a minion
   of several types counts each), times its "times".
@@ -283,7 +290,9 @@ count only one minion type; for avenge, other deaths do not count toward X.
   gives that player's tavern spell bonus this game, read from the log like
   the gem bonus (a minion that "casts" a spell in combat). A tavern spell
   played before combat that acts at its start is a player card of kind
-  "spell" (the log keeps it as a secret).
+  "spell" (the log keeps it as a secret). A "this game" bonus can be marked so too (log: a cast +2/+2 read
+  +4/+4 with a +2/+2 spell bonus, 1 of 1). `spell_bonus` raises the bonus for the rest of the combat, for that
+  side only (log: +2 at once, each time a shield was lost).
 - "Set health to N" makes N the target's health and max health (damage
   forgotten). "Double its attack": +attack with the target's own attack
   added (`plus_stat` `target_attack`, +attack/+health only), read per target.

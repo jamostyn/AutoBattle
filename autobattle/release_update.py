@@ -11,14 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import time
 import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
 
 import shutil
 
-from . import __version__, compat, release_install, web
+from . import __version__, compat, daily, release_install, web
 from .app_version import is_newer, parse_version
 from .compat import IS_MAC, IS_WIN
 from .paths import state_path
@@ -31,7 +30,6 @@ API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 MAC_ASSET = "AutobattlerHelper-mac-arm64.zip"
 WINDOWS_ASSET = "AutobattlerHelper-windows-x64.exe"
 CHECKSUM_SUFFIX = ".sha256"
-CHECK_EVERY_S = 24 * 3600     # the automatic check at start-up runs at most once a day
 TIMEOUT_S = 20                # a slow connection gets this long per request
 MAX_BYTES = 400 * 1024 * 1024  # larger than any real build; refuses a runaway download
 MAX_NEWS_LINES = 30
@@ -86,8 +84,7 @@ def _news(body: str) -> list[str]:
 # -- talking to GitHub ----------------------------------------------------------------------------
 def _open(url: str):
     try:
-        return web.open_url(url, {"User-Agent": f"AutobattlerHelper/{__version__}",
-                                  "Accept": "application/vnd.github+json"}, TIMEOUT_S)
+        return web.open_url(url, {"Accept": "application/vnd.github+json"}, TIMEOUT_S)
     except web.UnsafeAddress:
         raise UpdateError("The update points somewhere that isn't GitHub, so it was refused.") from None
 
@@ -181,19 +178,11 @@ def _stamp_file() -> Path:
 
 def check_is_due(now: float | None = None, stamp: Path | None = None) -> bool:
     """False when the automatic check already ran within the last day."""
-    try:
-        last = float(json.loads((stamp or _stamp_file()).read_text(encoding="utf-8"))["last"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return True
-    return (time.time() if now is None else now) - last >= CHECK_EVERY_S or last > time.time() + 60
+    return daily.is_due(stamp or _stamp_file(), now)
 
 
 def record_check(now: float | None = None, stamp: Path | None = None) -> None:
-    try:
-        (stamp or _stamp_file()).write_text(
-            json.dumps({"last": time.time() if now is None else now}), encoding="utf-8")
-    except OSError:
-        pass  # worst case the next start checks again
+    daily.record(stamp or _stamp_file(), now)
 
 
 # -- the packaged-app updater, as the Check for updates button uses it ------------------------------

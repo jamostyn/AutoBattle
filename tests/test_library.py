@@ -1,11 +1,13 @@
 """Saving, loading and the rules that keep the library consistent."""
 
 import inspect
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from autobattle import actions, combat, vocabulary as V
+from autobattle import actions, combat, compat, vocabulary as V
 from autobattle.library import Library
 from autobattle.models import Warband, DataError, Slot, describe_effect, validate_effect
 from autobattle.simulate import run_many
@@ -33,6 +35,64 @@ class FileTests(LibraryCase):
         loaded = Library.load(self.path)
         self.assertEqual((loaded.types, loaded.minions, loaded.warbands),
                          (self.library.types, self.library.minions, self.library.warbands))
+
+    def test_what_another_copy_saved_is_never_written_over(self):
+        """Catches: two open copies, or a file changed by hand, losing minions or warbands at the next save."""
+        self.library.save()
+        other = Library.load(self.path)
+        other.put_minion(mk("Theirs", 1, 1))
+        other.save()
+        saved = self.path.read_bytes()
+        told = []
+        self.library.on_aside = lambda path: told.append(path.name)
+        self.library.put_minion(mk("Mine", 1, 1))
+        with mock.patch.object(compat.os, "replace", side_effect=OSError("disk full")), self.assertRaises(DataError):
+            self.library.save()
+        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["library.json"])
+        for name in ("Mine 2", "Mine 3"):   # saved, so no error (whoever saves goes on), and it says where
+            self.library.put_minion(mk(name, 1, 1))
+            self.library.save()
+        self.assertEqual(told, ["library (other copy 1).json"] * 2)
+        self.assertEqual(self.path.read_bytes(), saved)
+        mine = Library.load(self.path.with_name("library (other copy 1).json"))
+        self.assertEqual((mine.minions, mine.warbands), (self.library.minions, self.library.warbands))
+        other.put_minion(mk("Theirs too", 1, 1))
+        other.save()                                  # the copy that did know the file goes on as before
+        self.assertIn("Theirs too", Library.load(self.path).minions)
+        third = Library(self.path)                    # never read it: the same rule, and the aside file is kept
+        third.save()
+        self.assertTrue(self.path.with_name("library (other copy 2).json").exists())
+        self.assertEqual(Library.load(mine.path).minions, self.library.minions)
+
+    def test_a_save_that_stops_half_way_leaves_the_old_file(self):
+        """Catches: a full disk or crash cutting the library short, or leaving odd files behind."""
+        self.library.save()
+        before = self.path.read_bytes()
+        self.library.put_minion(mk("New", 1, 1))
+        for step in ("fsync", "replace"):
+            with mock.patch(f"autobattle.library.os.{step}", side_effect=OSError("disk full")), \
+                    self.assertRaisesRegex(DataError, "disk full"):
+                self.library.save()
+            self.assertEqual(([p.name for p in self.path.parent.iterdir()], self.path.read_bytes()),
+                             (["library.json"], before))
+        self.library.save()   # and the next one works
+        self.assertIn("New", Library.load(self.path).minions)
+        self.path.unlink()    # a file that is gone: nothing to write over
+        self.library.save()
+        self.assertIn("New", Library.load(self.path).minions)
+
+    def test_a_file_held_for_a_moment_is_tried_again_on_windows(self):
+        """Catches: a virus scanner's look at the new file turning into "Could not save"."""
+        real, refusals = os.replace, [PermissionError("held")] * 3
+
+        def replace(source, target):
+            if refusals:
+                raise refusals.pop()
+            real(source, target)
+        with mock.patch.object(compat, "IS_WIN", True), mock.patch.object(compat.time, "sleep"), \
+                mock.patch.object(compat.os, "replace", replace):
+            self.library.save()
+        self.assertEqual(Library.load(self.path).minions, self.library.minions)
 
     def test_damaged_file_gives_a_clear_error(self):
         """Catches: a crash with a raw traceback, or silently starting empty over a broken file."""
@@ -174,6 +234,8 @@ def minimal_effect(action, **extra):
 def sample_value(name):
     if name == V.OVERFLOW:
         return {"trigger": V.DEATHRATTLE, "action": V.DAMAGE, "target": V.ALL_ENEMIES, "amount": 1}
+    if name == V.KEYWORD_LIST:
+        return [V.TAUNT]
     if name == V.WITH_KEYWORD:
         return V.TAUNT
     if name == V.TIER_PARITY:

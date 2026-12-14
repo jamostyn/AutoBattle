@@ -7,17 +7,20 @@ app.py builds it once; tests give fakes for every outside action."""
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from .. import card_data_import, compat, data_folder, export_folder, hearthstone_watch, paths, settings
+from .. import card_data_import, card_data_source, compat, data_folder, export_folder, hearthstone_watch, paths, settings
 from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
-from . import update_button
+from . import card_data_window, update_button
 from .widgets import PAD, open_dialog
 
 IMPORT_TITLE = "Choose the folder that holds the card data (cards, effects, card_art)"
 OPEN_OVERLAY, CLOSE_OVERLAY = "Open the overlay", "Close the overlay"
 AUTO_LABEL = "Open the overlay when Hearthstone starts"
 PROBLEMS_LABEL = "Card data problems..."
+SAVED_ASIDE = ("Something else changed your saved minions and warbands while the app was open, so nothing was written over "
+               "them. What you see here is saved in its own file: {path}. Close the app and open it again to go on with "
+               "the other version.")
 DATA_FOLDER_LABEL = "Choose data folder..."
 DATA_FOLDER_TITLE = "Choose the folder for your saved game logs and game records"
 TEST_COPY_LABEL = "Choose test-copy folder..."
@@ -65,7 +68,7 @@ class AppShell:
     def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
                  open_overlay=None, missing_text=None, preferences=None, game_running=None,
                  card_problems=(), dialog=None, pick_data_folder=None, data_folder_choice=None,
-                 pick_test_folder=None, test_folder_choice=None):
+                 pick_test_folder=None, test_folder_choice=None, card_updates=None):
         """above: the widget the bars are packed before (the notebook).
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
@@ -74,7 +77,9 @@ class AppShell:
             the overlay adds cards whose base stats the game log corrects (add_card_problems).
         dialog: shows them in a window, dialog(parent, problems) (tests pass a fake).
         pick_data_folder / data_folder_choice: ask for a folder; the module with save_choice / offer_due /
-        copy_over (data_folder). The other arguments replace the real outside actions in tests."""
+        copy_over (data_folder).
+        card_updates: card_data_window.CardDataUpdates (None: made here if the feature is set up, else absent).
+        The other arguments replace the real outside actions in tests."""
         self.root, self.prompts, self.above = root, prompts, above
         self.backend = current() if backend is None else (backend or None)
         self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=root, title=IMPORT_TITLE))
@@ -93,27 +98,34 @@ class AppShell:
             lambda: self.preferences.get(settings.AUTO_OPEN_OVERLAY), game_running or hearthstone_watch.game_running,
             self.overlay_is_open, self._open_overlay, self.close_overlay)
         self._job = None
+        self.update_text = self.card_data_text = ""   # what the bottom-left line says besides the card problems
+        if card_updates is None and card_data_source.set_up():
+            card_updates = card_data_window.CardDataUpdates(root, self.say_card_data)
+        self.card_updates = card_updates
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self.missing_text = missing_text or paths.missing_text
+        self.aside_text = ""   # where the minions and warbands are saved, once that isn't the usual file
         self.update_button = None
         self.bottom = ttk.Frame(root)
         self.bottom.pack(side="bottom", fill="x", before=above)
         self.notice = ttk.Label(root, foreground="#a33", wraplength=700, justify="left")
         self.notice.pack(side="top", fill="x", padx=PAD, before=above)
-        self.status = ttk.Label(self.bottom, text="")
+        self.status = ttk.Label(self.bottom, text="", wraplength=640, justify="left")   # beside the update button
         self.status.pack(side="left", padx=PAD)
         if self.backend:
             self.update_button = update_button.UpdateButton(self.bottom, self._restart, self.backend, self._busy)
             self.update_button.pack(side="right", padx=4, pady=2)
         self._menus()
         self.refresh_notice()
-        self._show_status("")
+        self._show_status()
 
     def _menus(self):
         bar = tk.Menu(self.root)
         file_menu = tk.Menu(bar, tearoff=False, postcommand=self.refresh_resets)
         # Two groups, split by a line: where the program's data comes from, then the overlay.
         file_menu.add_command(label="Import card data from a folder...", command=self.import_clicked)
+        if self.card_updates:
+            file_menu.add_command(label=card_data_window.MENU_LABEL, command=self.card_updates.open)
         file_menu.add_command(label=DATA_FOLDER_LABEL, command=self.data_folder_clicked)
         file_menu.add_command(label=DATA_RESET, command=self.data_reset_clicked)
         file_menu.add_command(label=TEST_COPY_LABEL, command=self.test_folder_clicked)
@@ -142,17 +154,30 @@ class AppShell:
         """New card-data lines found while the app runs (the overlay calls this on the window thread)."""
         if merge_problems(self.card_problems, lines):
             self._add_problems_entry()
-            self._show_status("")
+            self._show_status()
 
     def problems_clicked(self):
         self.dialog(self.root, self.card_problems)
 
-    def _show_status(self, busy_text):
-        """The bottom-left line: the update message while updating, else the card-problems note."""
-        self.status.configure(text=busy_text or (problems_note(len(self.card_problems)) if self.card_problems else ""))
+    def say_card_data(self, text):
+        """What the card-data updates have to say (card_data_window.py); "" takes it away."""
+        self.card_data_text = text
+        self._show_status()
+
+    def _show_status(self):
+        """The bottom-left line: the update message while updating, else the card data's news and problems."""
+        notes = [self.card_data_text, problems_note(len(self.card_problems)) if self.card_problems else ""]
+        self.status.configure(text=self.update_text or "  ·  ".join(filter(None, notes)))
+
+    def saved_aside(self, path):
+        """Library.on_aside: a message once, and a line that stays. The message waits until the save's caller is done."""
+        if not self.aside_text:
+            self.aside_text = SAVED_ASIDE.format(path=path)
+            self.refresh_notice()
+            self.root.after_idle(lambda: self.prompts.info(self.aside_text))
 
     def refresh_notice(self):
-        text = self.missing_text()
+        text = "\n".join(filter(None, [self.aside_text, self.missing_text()]))
         self.notice.configure(text=text or "")
         if not text:
             self.notice.pack_forget()
@@ -293,13 +318,15 @@ class AppShell:
             self.prompts.info(note)
         if self.update_button:
             self.update_button.auto_check()
+        if self.card_updates:
+            self.card_updates.quiet_check()
         self.watch()   # the game may already be running: the overlay opens at once
 
     def _busy(self, label):
         if self.update_button:
             self.help_menu.entryconfigure(0, state="disabled" if label else "normal")
-        self._show_status("Updating... the app will close and open again by itself."
-                          if label == "Updating…" else "")
+        self.update_text = "Updating... the app will close and open again by itself." if label == "Updating…" else ""
+        self._show_status()
 
     def _restart(self):
         """The new files are in place; a helper starts the app again once this one has quit."""

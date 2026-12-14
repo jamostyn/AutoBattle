@@ -212,6 +212,15 @@ class EffectEditorTests(WindowCase):
             self.assertLessEqual(required, set(effect), action)
             form.destroy()
 
+    def test_form_removes_only_the_ticked_keywords(self):
+        """Catches: the ticks not saved, or none ticked saved as an empty (refused) list."""
+        form = EffectEditor(self.holder, self.library, FakePrompts())
+        form.action.set(V.ACTIONS[V.REMOVE_KEYWORDS])
+        form.show_details()
+        self.assertNotIn(V.KEYWORD_LIST, form.get_effect())
+        form.removed[V.REBORN].set(True)
+        self.assertEqual(form.get_effect()[V.KEYWORD_LIST], [V.REBORN])
+
     def test_switching_action_resets_target_to_one_that_fits(self):
         """Catches: a buff target left in place after switching to damage (an unusable effect)."""
         form = EffectEditor(self.holder, self.library, FakePrompts())
@@ -1333,6 +1342,16 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertFalse(self.made[0].is_open)
         self.assertEqual(self.file_labels(shell).count(OPEN_OVERLAY), 1)
         self.assertNotIn(CLOSE_OVERLAY, self.file_labels(shell))
+        shell.quit()
+
+    def test_saving_beside_a_changed_library_is_told_once_and_stays_on_screen(self):
+        """Catches: a message at every save, or nothing on screen about where the minions now go."""
+        shell = self.shell()
+        shell.saved_aside(Path("other copy 1.json"))
+        shell.saved_aside(Path("other copy 1.json"))
+        self.top.update()
+        self.assertEqual(len(shell.prompts.infos), 1)
+        self.assertIn("other copy 1.json", shell.notice.cget("text"))
         shell.quit()
 
     def test_choose_data_folder_saves_it_and_offers_the_copy_once(self):

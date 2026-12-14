@@ -722,6 +722,19 @@ class BonusKeywordTests(unittest.TestCase):
         fight._start_of_combat()
         self.assertEqual(fight.sides[1].fighters[0].keywords, {V.CLEAVE})
 
+    def test_remove_takes_only_the_named_keywords(self):
+        """Catches: named keywords ignored (all taken), or a minion that halves twice staying resilient."""
+        wiper = mk("Wipe", 0, 5, effects=[fx(V.START_OF_COMBAT, V.REMOVE_KEYWORDS, target=V.ALL_ENEMIES,
+                                             keywords=[V.TAUNT, V.RESILIENT])])
+        foe = mk("Foe", 0, 50, keywords=[V.TAUNT, V.DIVINE_SHIELD, V.RESILIENT, V.RESILIENT_TWICE])
+        fight = battle([wiper], [foe])
+        fight._start_of_combat()
+        self.assertEqual(fight.sides[1].fighters[0].keywords, {V.DIVINE_SHIELD})
+        for bad in ([], ["no such"], V.TAUNT):
+            with self.assertRaises(DataError):
+                validate_effect(fx(V.RALLY, V.REMOVE_KEYWORDS, target=V.EVENT_MINION, keywords=bad))
+        self.assertIn("remove taunt, resilient from", describe_effect(wiper.effects[0]))
+
     def test_summon_passes_bonus_keywords_only_when_asked(self):
         """Catches: summons missing the owner's bonus keywords, or getting its other keywords."""
         for keep, expected in ((True, {V.TAUNT, V.WINDFURY}), (False, set())):
@@ -1936,6 +1949,50 @@ class HandPickTests(unittest.TestCase):
         with self.assertRaises(DataError):
             validate_effect(fx(V.DEATHRATTLE, V.SUMMON_FROM_HAND, count=1, pick="tallest"))
         self.assertIn("into your hand", describe_effect(fx(V.AVENGE, V.GET_RANDOM, count=2, avenge=4)))
+
+
+class SpellBonusAndHandTests(unittest.TestCase):
+    """Tavern spells that give more, cards that come to the hand, kills while attacked."""
+
+    def test_a_raised_spell_bonus_reaches_later_spells_only_if_marked(self):
+        """Catches: the bonus not raised during the fight, or added to bonuses that are no tavern spell."""
+        more = fx(V.START_OF_COMBAT, V.SPELL_BONUS, attack=2, health=1)
+        cast = fx(V.START_OF_COMBAT, V.GAME_BUFF, group="Beast", attack=2, health=2)
+        for marked, expected in (({V.TAVERN_SPELL: True}, (5, 4)), ({}, (3, 3))):
+            fight = battle([mk("Cat", 1, 1, types=["Beast"], effects=[more, {**cast, **marked}])], [mk("Wall", 0, 50)])
+            fight._start_of_combat()
+            cat = fight.sides[0].fighters[0]
+            self.assertEqual((cat.attack, cat.health), expected)
+
+    def test_each_card_to_the_hand_is_noticed_once_and_never_in_a_loop(self):
+        """Catches: one run for several cards, a random minion not counted, a full hand counted,
+        the enemy's cards counted, or a card got by this very trigger setting it off again."""
+        watch = fx(V.CARD_TO_HAND, V.BUFF, target=V.SELF, attack=1, health=0)
+        again = fx(V.CARD_TO_HAND, V.GET_CARDS, count=1)
+        fight = battle([mk("Me", 0, 5, effects=[watch, again])], [mk("Foe", 0, 5, effects=[watch])],
+                       extra=[mk("Pooled", 1, 1)])
+        side, enemy = fight.sides
+        moment = Moment(side.fighters[0], side, enemy, 1)
+        run_action(fight, fx(V.DEATHRATTLE, V.GET_CARDS, count=2), moment)
+        run_action(fight, fx(V.DEATHRATTLE, V.GET_RANDOM, count=1), moment)
+        self.assertEqual((side.fighters[0].attack, enemy.fighters[0].attack, len(side.hand)), (3, 0, 1))
+        side.hand = side.hand * V.HAND_SIZE
+        run_action(fight, fx(V.DEATHRATTLE, V.GET_RANDOM, count=1), moment)
+        self.assertEqual(side.fighters[0].attack, 3)
+
+    def test_killing_the_attacker_buffs_the_leftmost_hand_minion(self):
+        """Catches: a kill while attacked missed or also counted as an attack's kill, a killed
+        defender still acting, or the wrong hand minion buffed."""
+        gift = {"target": V.LEFTMOST_IN_HAND, "attack": 6, "health": 6}
+        for health, expected in ((9, [7, 1]), (1, [1, 1])):   # with 1 health it dies in the same hit
+            wall = mk("Wall", 5, health, effects=[fx(V.KILLS_ATTACKER, V.BUFF, **gift),
+                                                  fx(V.KILLS, V.DAMAGE, target=V.ALL_ENEMIES, amount=1)])
+            fight = battle([wall], [mk("Weak", 2, 2), mk("Other", 0, 9)])
+            side, enemy = fight.sides
+            side.hand = [fight.new_fighter(mk(n, 1, 1)) for n in ("First", "Second")]
+            fight._attack(enemy.fighters[0], enemy, side)
+            self.assertEqual([f.attack for f in side.hand], expected)
+            self.assertEqual(enemy.fighters[0].health, 9)
 
 
 class OneOffTests(unittest.TestCase):

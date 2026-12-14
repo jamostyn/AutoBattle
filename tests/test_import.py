@@ -811,6 +811,14 @@ class VariantTests(LogCase):
         import_combat(combat, self.library, "Plain")
         self.assertNotIn("variant", self.library.warbands["Plain (opponent)"].extras[0])
 
+    def test_a_fight_set_up_again_keeps_its_variant(self):
+        """Catches: the player card gone the second time the same fight is simulated or watched."""
+        from autobattle.importer import auto_match
+        for _ in range(2):   # each set-up starts from a library of its own
+            library = Library(self.folder / "again.json")
+            auto_match([self.combat.opponent], library, self.cards)
+            self.assertIn("FAKE_RULE/FAKE_GOD", library.player_card_ids)
+
     def test_catalog_entry_for_variant_or_plain_card(self):
         """Catches: a variant ignoring its own catalog entry or the plain card's."""
         from autobattle.card_effects import apply_catalog

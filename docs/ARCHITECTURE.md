@@ -5,7 +5,7 @@ Exception: `tools/` scripts (run by hand, never imported by the app) may draw im
 
 | Part | Owns | May depend on |
 |---|---|---|
-| `autobattle/gui/app.py` | Program start, main window, the seven tabs, refreshing tabs on change, the Back / Forward bar (`notebook.navigator`) | the tabs, navigation, card_file, custom, library, log_saver, models |
+| `autobattle/gui/app.py` | Program start (one open copy per library: `only_copy`), main window, the seven tabs, refreshing tabs on change, the Back / Forward bar (`notebook.navigator`) | the tabs, navigation, card_file, custom, library, log_saver, models |
 | `autobattle/gui/replay_tab.py` | Game replay: pick a log (the game's or a saved copy) or a saved game record, a game, a turn; shows the game (hero choice) or that turn as text (reads the log in the background); "Save game records" converts the chosen log | card_file, game_story, game_record, log_archive, export_game, battle_view, widgets |
 | `autobattle/gui/battle_view.py` | The battle replay window ("Watch this fight" in the Game replay tab, any Power.log-format file): both boards as cards (picture, numbers, keywords, rules text), attacker/target highlight and arrow, Play (play/pause/step/speed/new random battle) and Simulate outcomes; the real attack list as text. Draw helpers (`slot_x`, `arrow_points`) are pure | art_loader, card_art (kind), card_effects, card_file, replay_file, replay_fight, duos, duos_odds, battle_capture, widgets |
 | `autobattle/gui/best_order_window.py` | The "Best order" window (Game replay tab): the order played on top, the ten best under it, drawn on two canvases; runs `best_order.Search` through `in_background` and looks at it on its own timer; Stop, and closing, stop the search. Opened with `open_beside`, so the app and overlay stay usable | best_order, order_text, order_search, art_loader, card_art (kind), widgets |
@@ -73,8 +73,14 @@ Exception: `tools/` scripts (run by hand, never imported by the app) may draw im
 | `autobattle/gui/update_button.py` | The "Check for updates" button; the work is in the backend `updates` gives | updates (any backend with the same few methods) |
 | `autobattle/entry.py` | Program start for every way of opening the app (source, `run.py`, packaged): window, or a headless flag (`--self-test`, `--apply-update`, `--import-card-data`, `--order-battles`, `--check-helpers`) | selftest, release_install, card_data_import, gui (only when a window is wanted) |
 | `autobattle/updates.py` | Which updater this copy uses: packaged app = GitHub Releases (`release_update`), source copy = none (no button) | release_update, compat |
-| `autobattle/release_update.py` | Finding, downloading and checking a newer release (public API, no sign-in; network passed in as functions) | web, compat, `__version__` |
-| `autobattle/web.py` | Which addresses the app may contact (exact GitHub hosts, https, every redirect checked) and opening one | compat |
+| `autobattle/release_update.py` | Finding, downloading and checking a newer release (public API, no sign-in; network passed in as functions) | web, daily, compat, `__version__` |
+| `autobattle/daily.py` | Was something already done within the last day (one stamp file per caller) | nothing |
+| `autobattle/card_data_source.py` | Where published card data comes from (client id, owner, repository: empty until they exist) and `set_up()`: may this copy offer updates at all | paths, signature |
+| `autobattle/secret_store.py` | One secret in the system's own store (Keychain, Credential Manager, else none); knows nothing of GitHub | compat |
+| `autobattle/github_sign_in.py` | Sign-in with a code, renewing, signing out (`Session`); client id, store and web access are handed in; knows nothing of card data | compat, web, models |
+| `autobattle/card_data_sync.py` | Fetching the newest published card data and installing it; each expected outcome is one `Result` | card_data_source, card_data_contents, card_data_check, github_sign_in, daily, paths, web, models |
+| `autobattle/gui/card_data_window.py` | `CardDataUpdates` (one per run, owned by app_shell: the session, one piece of work at a time, the quiet check, what to show as a plain `View`) and the window that draws it | card_data_source, card_data_sync, github_sign_in, secret_store, compat, paths, widgets |
+| `autobattle/web.py` | Which addresses the app may contact (exact GitHub hosts, https, every redirect checked; a token only to the API, and neither a token nor a form ever along a redirect) and opening one | compat, `__version__` |
 | `autobattle/release_install.py` | Swapping a downloaded version in place of the running app, in a helper started with `--apply-update`; backup, self-test, roll back on failure; never touches the data folder | compat, selftest |
 | `autobattle/selftest.py` | `--self-test`: headless check that a built app is whole (no window) | library, combat, paths |
 | `autobattle/compat.py` | The OS differences packaging and updating need (folders, app location, the list of running programs, the Back / Forward shortcut keys); the rest of the program has no `sys.platform` checks | nothing |
@@ -91,11 +97,18 @@ Exception: `tools/` scripts (run by hand, never imported by the app) may draw im
 | `autobattle/old_names.py` | Catalog names seen so far (`card_names.json`); a name that is gone but still used by a warband comes back in memory, never in `library.json` | card_effects, card_file, models |
 | `autobattle/card_data_import.py` | Copy card data from a folder into `CARD_DATA_DIR` (File menu or `--import-card-data`); skips same-size-and-date files, never deletes, never takes `library.json` (the user's own) or effect scripts and says so | paths |
 | `tools/public_repo.py`, `release.py`, `push_tests.py`, `publish_check.py`, `ci_status.py`, `make_icon.py` | Dev tools (workspace-only, never shipped; nothing imports them): prepare the public AutoBattle repository's release or `dev-tests` commit (shippable files only, checked by `publish_check`, commits as the no-reply identity, STOP before any push; a new empty repository is handled: the first commit has no parent), read CI results, draw the app icon | autobattle (tests, `make_icon`) |
-| `autobattle/library.py` | The saved file; keeping minions, warbands and types consistent; refuses to change or delete (and never saves) `catalog` minions | models, vocabulary |
+| `autobattle/library.py` | The saved file; keeping minions, warbands and types consistent; refuses to change or delete (and never saves) `catalog` minions; never writes over a file something else changed | models, vocabulary |
 | `autobattle/models.py` | Data shapes, validation, one-line descriptions | vocabulary |
 | `autobattle/vocabulary.py` | Every keyword, trigger, action, target and limit | nothing |
 
 Rules that follow from this:
+- An access token goes only to api.github.com and a refresh token only to github.com, never along a redirect: `web.py`
+  refuses anything else. No token in a message, `repr`, log or file.
+- The refresh token works once: it is read, used, replaced and deleted only inside `github_sign_in.Session`, under one
+  lock (`github-sign-in.lock` in the OS user folder) that holds for threads and other copies alike. Only GitHub's
+  `bad_refresh_token`, or signing out, ends a sign-in.
+- `card_data_sync` returns what is expected to go wrong (no internet, no access, signed out) as a `Result`; everything
+  else follows the DataError rule.
 - Synced card data is data only: `custom.py` never looks for scripts in it, and an effect naming one is refused. Other
   games builds' card files, pictures, scripts and `library.json` always come from `CARD_DATA_DIR`; everything in
   `card_data_files.FILES` is found through `paths.card_data_file`.
@@ -108,13 +121,14 @@ Rules that follow from this:
   reuse them unchanged.
 - Nothing outside `gui/` draws, starts a thread or keeps shared state
   between calls. Waiting on another process is allowed only in `compat`,
-  `card_data_check`, `release_install` and `order_crew` (its caller owns the
+  `card_data_check`, `secret_store`, `release_install` and `order_crew` (its caller owns the
   helpers and must close them); window code calls these off the window's thread. A second front end (the overlay, a
   script) uses `live.py` and `board_now.py` and must not need anything from
   `gui/` but its own window. Threads live only in `gui/`:
   `art_loader.py`'s picture downloader, `log_saver.py`'s log copier, `odds_worker.py`'s odds thread (it only changes whole `Stats` snapshots on entries, never in place), and
   the log reads and card-file downloads started through
-  `widgets.in_background` (which reports every failure); none touches tkinter.
+  `widgets.in_background` (which reports every failure); none touches tkinter. One exception: `github_sign_in` renews on
+  a thread Python waits for before it ends, so closing the app never loses the new pair.
   None may hold the last reference to a window object either (a widget, Tk variable or
   picture): the thread that frees it would call Tk off the window's thread ("main thread is
   not in main loop"). So `in_background` keeps the work on the main window and lets go of it

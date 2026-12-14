@@ -94,6 +94,8 @@ FRIEND_BATTLECRY = "friend_battlecry"  # after you trigger a battlecry (once per
 FRIEND_GEM_PLAYED = "friend_gem_played"  # after a gem is played on a friendly minion (not by an effect run by this trigger)
 REACHES_ATTACK = "reaches_attack"  # this minion's Attack rises to the effect's "at_least" (a mission: crossing it once)
 GAINS_STATS = "gains_stats"        # this minion gains Attack and/or Health from a buff, gem or "this game" buff
+KILLS_ATTACKER = "kills_attacker"  # this minion, attacked, killed its attacker and survived
+CARD_TO_HAND = "card_to_hand"      # a card comes to its side's hand (once per card; not by an effect this trigger ran)
 SHIELD_BLOCKS = "shield_blocks"
 EXCESS_SUMMON = "excess_summon"
 SUMMONED = "summoned"
@@ -111,6 +113,7 @@ TRIGGERS = {
     AFTER_ATTACK: "After this attacks",
     WHEN_DAMAGED: "Whenever this takes damage",
     KILLS: "After this kills a minion",
+    KILLS_ATTACKER: "After this, attacked, kills its attacker",
     OVERKILL: "Overkill",
     FRIEND_DIES: "After a friendly minion dies",
     AVENGE: "Avenge (X)",
@@ -135,6 +138,7 @@ TRIGGERS = {
     SHIELD_BLOCKS: "After a friendly divine shield blocks damage",
     EXCESS_SUMMON: "Whenever you would summon a minion with no room (once per summoning effect)",
     SUMMONED: "When this is summoned (during combat)",
+    CARD_TO_HAND: "Whenever a card is added to your hand",
     GAME_SO_FAR: "Before combat: this game's bonus so far (minions there already have it)",
     ALWAYS: "While this is on the board (always on)",
 }
@@ -159,6 +163,7 @@ DAMAGE = "damage"
 CUSTOM = "custom"
 PLAY_GEM = "play_gem"
 GEM_BONUS = "gem_bonus"
+SPELL_BONUS = "spell_bonus"
 REMOVE_KEYWORDS = "remove_keywords"
 DESTROY = "destroy"
 SUMMON_DEAD = "summon_dead"
@@ -184,6 +189,7 @@ ATTACK_NOW = "attack_now"
 GROW_COUNTER = "grow_counter"
 SUMMON_COPY = "summon_copy"
 GET_RANDOM = "get_random"
+GET_CARDS = "get_cards"  # cards that do nothing in this fight by themselves: only CARD_TO_HAND notices them
 
 ACTIONS = {
     SUMMON: "Summon minions",
@@ -193,7 +199,8 @@ ACTIONS = {
     CUSTOM: "Custom effect (an effect file)",
     PLAY_GEM: "Play a gem (+attack/+health that grows each game)",
     GEM_BONUS: "Make your gems give more this game",
-    REMOVE_KEYWORDS: "Remove bonus keywords",
+    SPELL_BONUS: "Make your tavern spells give more this game",
+    REMOVE_KEYWORDS: "Remove keywords",
     DESTROY: "Destroy",
     SUMMON_DEAD: "Summon the first friendly minions that died this combat (highest stats)",
     SUMMON_RANDOM: "Summon random minions from the shop pool",
@@ -217,6 +224,7 @@ ACTIONS = {
     ATTACK_NOW: "Make minions attack immediately (an extra attack)",
     SUMMON_COPY: "Summon an exact copy of minions (each next to its original)",
     GET_RANDOM: "Get random minions from the shop pool (into your hand)",
+    GET_CARDS: "Get other cards (a coin, a spell: sets off 'a card is added to your hand')",
     GROW_COUNTER: "Add to one of this card's counters (\"improve this\")",
 }
 # Actions that are always-on rules: only with trigger ALWAYS, and ALWAYS only
@@ -258,6 +266,7 @@ RETURN_COPY = "return_copy"
 # your last minion dies, resummon them"); implies an exact copy, so it is not
 # combined with return_copy.
 RETURN_AFTER_LAST = "return_after_last"
+KEYWORD_LIST = "keywords"  # remove_keywords: only these; left out: every bonus keyword
 # buff filters: only friendly minions with this keyword / with an odd or even tier ("repeat for your
 # minions with Divine Shield", "your odd-Tier minions"). Applies to the friendly minions the target rule picks from.
 WITH_KEYWORD = "with_keyword"
@@ -306,6 +315,7 @@ LEFTMOST_FRIEND = "leftmost_friend"
 LEFTMOST_FRIENDS = "leftmost_friends"
 LEFTMOST_COUNT = 3     # how many minions "leftmost_friends" names
 RIGHTMOST_FRIEND = "rightmost_friend"
+LEFTMOST_IN_HAND = "leftmost_in_hand"  # a buff only: the left-most minion in the hand
 EVENT_MINION = "event_minion"
 FRIEND_TO_LEFT = "friend_to_left"
 FRIEND_TO_RIGHT = "friend_to_right"
@@ -393,7 +403,7 @@ DAMAGE_TARGETS = {
 }
 
 # Which targets each targeted action may use (summon and custom have none).
-TARGETS = {BUFF: FRIEND_TARGETS, GIVE_KEYWORD: FRIEND_TARGETS, DAMAGE: DAMAGE_TARGETS,
+TARGETS = {BUFF: {**FRIEND_TARGETS, LEFTMOST_IN_HAND: "the left-most minion in your hand"}, GIVE_KEYWORD: FRIEND_TARGETS, DAMAGE: DAMAGE_TARGETS,
            TRIGGER_DEATHRATTLES: FRIEND_TARGETS, TRIGGER_BATTLECRIES: FRIEND_TARGETS, SPLIT_STATS: FRIEND_TARGETS, GRANT: FRIEND_TARGETS, SET_HEALTH: DAMAGE_TARGETS,
            ATTACK_NOW: FRIEND_TARGETS, SUMMON_COPY: FRIEND_TARGETS,
            PLAY_GEM: FRIEND_TARGETS, REMOVE_KEYWORDS: DAMAGE_TARGETS,
@@ -404,6 +414,7 @@ TARGETS = {BUFF: FRIEND_TARGETS, GIVE_KEYWORD: FRIEND_TARGETS, DAMAGE: DAMAGE_TA
 # add one of its owner's counters to a number ("+X/+X, X improves each turn").
 COUNTERS = {1: "counter 1", 2: "counter 2", 3: "counter 3"}
 COUNTER_FIELDS = {BUFF: ("attack", "health"), DAMAGE: ("amount",), GEM_BONUS: ("attack", "health"),
+                  SPELL_BONUS: ("attack", "health"),
                   GAME_BUFF: ("attack", "health"),
                   SUMMON: ("attack", "health")}
 # A number may also add the owner's own stat ("damage equal to this minion's
@@ -448,7 +459,7 @@ TARGET_HALVED = ("target_half_attack",)  # rounded down
 GAIN_STATS = {"gained_attack": 0, "gained_health": 1}
 # The stats the player's hidden rule gives its Deity when it wakes (the rule's counters).
 DEITY_STATS = {"deity_attack": "attack", "deity_health": "health"}
-# A buff marked as a tavern spell also gives the player's tavern spell bonus
+# A buff or "this game" bonus marked as a tavern spell also gives the player's tavern spell bonus
 # this game (read from the log, like the gem bonus): effect "tavern_spell": true.
 TAVERN_SPELL = "tavern_spell"
 
@@ -469,12 +480,13 @@ ACTION_FIELDS = {
     CUSTOM: ({"script"}, set()),
     PLAY_GEM: ({"target"}, {"type"}),
     GEM_BONUS: ({"attack", "health"}, set()),
-    REMOVE_KEYWORDS: ({"target"}, set()),
+    SPELL_BONUS: ({"attack", "health"}, set()),
+    REMOVE_KEYWORDS: ({"target"}, {KEYWORD_LIST}),
     DESTROY: ({"target"}, {RETURN_COPY, RETURN_AFTER_LAST}),
     SUMMON_DEAD: ({"count"}, {"type", PLAIN}),
     SUMMON_RANDOM: ({"count"}, {"type", WITH_DEATHRATTLE, OWN_TIER}),
     SUMMON_FROM_HAND: ({"count", "pick"}, {"type", "attack", "health"}),
-    GAME_BUFF: ({"group", "attack", "health"}, {POOL_ONLY}),
+    GAME_BUFF: ({"group", "attack", "health"}, {POOL_ONLY, TAVERN_SPELL}),
     TRIGGER_DEATHRATTLES: ({"target"}, set()),
     TRIGGER_BATTLECRIES: ({"target"}, set()),
     SPLIT_STATS: ({"target"}, {"type"}),
@@ -493,6 +505,7 @@ ACTION_FIELDS = {
     ATTACK_NOW: ({"target"}, set()),
     SUMMON_COPY: ({"target"}, {"type", "attack", "health"}),
     GET_RANDOM: ({"count"}, {"type"}),  # attack/health: the copy's stats instead
+    GET_CARDS: ({"count"}, set()),
     GROW_COUNTER: ({"counter", "amount"}, set()),
 }
 # On/off fields: true or left out.
@@ -525,7 +538,8 @@ PLAYER_CARD_KINDS = {
 # a minion on the board.
 PLAYER_TRIGGERS = (START_OF_COMBAT, FRIEND_DIES, AVENGE, FRIEND_SUMMONED, FRIEND_LOSES_SHIELD, HAS_SPACE,
                    FRIEND_ATTACKS, FRIEND_KILLS, SHIELD_BLOCKS, EXCESS_SUMMON, GAME_SO_FAR, FRIEND_ATTACKED,
-                   FRIEND_GAINS_KEYWORD, FRIEND_DEATHRATTLE, FRIEND_AFTER_ATTACK, FRIEND_BATTLECRY, FRIEND_GEM_PLAYED)
+                   FRIEND_GAINS_KEYWORD, FRIEND_DEATHRATTLE, FRIEND_AFTER_ATTACK, FRIEND_BATTLECRY, FRIEND_GEM_PLAYED,
+                   CARD_TO_HAND)
 # Triggers only a player card can use.
 PLAYER_ONLY_TRIGGERS = (GAME_SO_FAR,)
 # Targets that only make sense for a minion ("this minion", "next to this").

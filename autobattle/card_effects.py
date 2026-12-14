@@ -27,6 +27,10 @@ MINION_CARD = "minion_card"
 # An entry for an attached card may say it carries a copy of another card's
 # deathrattles, that card named by number in one of its values (1-3).
 COPIES_DEATHRATTLE_OF = "copies_deathrattle_of"
+# An entry may hold effects that need a newer app beside plain "effects": an app that can run them uses them,
+# any other the plain ones (apps up to 0.1.7 don't know the key and read only "effects").
+NEWER_EFFECTS = "newer_effects"
+OLDER_EFFECTS = "older_effects"   # where a loaded entry keeps the plain ones (never in the file)
 # A combined summon names its parts by game card id; turned into "parts".
 PARTS_CARDS = "parts_cards"
 
@@ -119,6 +123,10 @@ def _entry(entry):
             or entry.get(COPIES_DEATHRATTLE_OF, 1) not in V.COUNTERS:
         raise ValueError(f"an entry must be a list of effects or {{effects, keywords}}: {entry!r}")
     full = {"effects": entry.get("effects", []), "keywords": entry.get("keywords", [])}
+    if NEWER_EFFECTS in entry:   # kept apart: an app that can't run them goes back to "effects" (fitting_catalog)
+        if not isinstance(entry[NEWER_EFFECTS], list):
+            raise ValueError(f"{NEWER_EFFECTS} must be a list: {entry!r}")
+        full[OLDER_EFFECTS], full["effects"] = full["effects"], entry[NEWER_EFFECTS]
     if COPIES_DEATHRATTLE_OF in entry:
         full[COPIES_DEATHRATTLE_OF] = entry[COPIES_DEATHRATTLE_OF]
     return full
@@ -215,6 +223,16 @@ def catalog_problems(library, cards, catalog):
     return list(_unusable(library, cards, catalog).values())
 
 
+def fitting_catalog(cards, catalog):
+    """The catalog in which an entry whose newer effects this app can't run has its older ones instead."""
+    both = {card_id: entry for card_id, entry in catalog.items() if OLDER_EFFECTS in entry}
+    if not cards or not both:
+        return catalog
+    old = {card_id: {**both[card_id], "effects": both[card_id][OLDER_EFFECTS]}
+           for card_id in _unusable(Library(Path("(not saved)")), cards, both)}
+    return {**catalog, **old}
+
+
 def usable_catalog(cards, catalog):
     """(the catalog with every entry this app can't use emptied, {card id: why}). A fight with such a card
     is then still simulated, the card without its effect; whoever loads the catalog for fights calls this and
@@ -222,6 +240,7 @@ def usable_catalog(cards, catalog):
     that is gone would fall back to the plain card's. Without a card file nothing can be checked."""
     if not cards:
         return catalog, {}
+    catalog = fitting_catalog(cards, catalog)
     problems = _unusable(Library(Path("(not saved)")), cards, catalog)
     return {**catalog, **{card_id: {"effects": [], "keywords": []} for card_id in problems}}, problems
 

@@ -20,7 +20,7 @@ from tkinter import ttk
 from unittest import mock
 
 from autobattle import vocabulary as V
-from autobattle.gui import app_shell, window_fit
+from autobattle.gui import app_shell, card_data_window, window_fit
 from autobattle.gui.app import START_SIZE, build_app
 from autobattle.gui.app_shell import AppShell, show_problems
 from autobattle.gui.art_loader import ArtLoader
@@ -199,7 +199,9 @@ class MainWindowTests(SizeCase):
                              replay_options={"logs": lambda: [], "games": self.dir},
                              tavern_options={"load": lambda: ([], {})})
         shell = AppShell(top, FakePrompts(), notebook, backend=object(), card_problems=["a problem"] * 60,
-                         missing_text=lambda: "The card data is missing. " * 12, open_overlay=lambda *a, **k: None)
+                         missing_text=lambda: "The card data is missing. " * 12, open_overlay=lambda *a, **k: None,
+                         card_updates=mock.Mock())
+        shell.say_card_data("Card data 1234 is ready. It is used the next time you open the app.")
         tabs = [notebook.nametowidget(name) for name in notebook.tabs()]
         tabs[2].extras_text.set("\n".join(f"Imported line {i}" for i in range(60)))
         tabs[4].tally_text.set("\n".join(f"Watched card {i}: in 3 refreshes" for i in range(60)))
@@ -251,11 +253,46 @@ class MainWindowTests(SizeCase):
         self.assertEqual(labels[:split], ["Import card data from a folder...", app_shell.DATA_FOLDER_LABEL,
                                           app_shell.DATA_RESET, app_shell.TEST_COPY_LABEL, app_shell.TEST_COPY_RESET])
         self.assertEqual(labels[split + 1:], [app_shell.OPEN_OVERLAY, app_shell.AUTO_LABEL])
+        # The card-data updates show nowhere until they are set up; then one entry, which opens their window.
+        other, updates = self.window(), mock.Mock()
+        above = ttk.Frame(other)
+        above.pack()
+        shell = AppShell(other, FakePrompts(), above, backend=False, card_updates=updates)
+        self.assertEqual(shell.file_menu.entrycget(1, "label"), card_data_window.MENU_LABEL)
+        shell.file_menu.invoke(1)
+        updates.open.assert_called_once_with()
+        shell.say_card_data("Card data 2 is ready.")
+        shell.add_card_problems(["a problem"])
+        self.assertIn("Card data 2 is ready.", shell.status.cget("text"))
+        self.assertIn("1 card data problem", shell.status.cget("text"))
         self.assertEqual([notebook.tab(t, "text") for t in notebook.tabs()],
                          ["Minions", "Player cards", "Warbands", "Battle", "Tavern", "Game versions", "Game replay"])
 
 
 class DialogTests(SizeCase):
+    def test_the_card_data_window_keeps_its_size_in_every_state(self):
+        # Catches: buttons jumping or cut off when the state changes or a message is long.
+        w = card_data_window
+        updates = w.CardDataUpdates(self.root, lambda text: None, session=mock.Mock(), sync=mock.Mock(),
+                                    background=lambda *_: None)
+        views = [w.View(w.INVITED, (w.SIGN_IN, w.CLOSE)), w.View("One moment...", (w.CLOSE,), busy=True),
+                 w.View(w.STEPS.format(minutes=15), (w.COPY, w.PAGE, w.CANCEL), "WWWW-WWWW"),
+                 w.View("A very long message about what went wrong. " * 60, (w.CHECK, w.SIGN_OUT, w.CLOSE))]
+        updates.view = views[0]
+        top = self.dialog(lambda window, close: w.CardDataWindow(window, updates))
+        content, = [c for c in top.winfo_children() if isinstance(c, w.CardDataWindow)]
+        self.show(top)
+        sizes = set()
+        for view in views:
+            updates.view = view
+            content.show(view)
+            top.update()
+            sizes.add((top.winfo_reqwidth(), top.winfo_reqheight()))
+            self.assert_fits(top, "card data updates")
+            shown = [b for b in content.buttons if b.winfo_ismapped()]
+            self.assertEqual([b.cget("text") for b in shown], list(view.buttons))
+        self.assertEqual(len(sizes), 1, sizes)
+
     def test_the_small_dialogs(self):
         # Catches: dialogs that could be dragged smaller than their buttons and fields.
         library = self.library

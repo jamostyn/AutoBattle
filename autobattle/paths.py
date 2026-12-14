@@ -39,12 +39,15 @@ def synced_versions():
     return card_data_versions.Versions(compat.user_data_folder() / "card-data-versions")
 
 
+def may_sync():
+    """Whether this copy uses synced card data at all. Never a source copy (its data/ folder is where the card
+    data is made), nor one whose environment names the folder."""
+    return compat.IS_FROZEN and not os.environ.get(CARD_DATA_ENV)
+
+
 def _synced():
-    """(number, folder) of the synced version this run uses, or None. Never for a source copy (its data/ folder
-    is where the card data is made) or when the environment names the folder."""
-    if not compat.IS_FROZEN or os.environ.get(CARD_DATA_ENV):
-        return None
-    return synced_versions().in_use()
+    """(number, folder) of the synced version this run uses, or None."""
+    return synced_versions().in_use() if may_sync() else None
 
 
 SYNCED = _synced()

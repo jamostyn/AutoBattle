@@ -185,6 +185,7 @@ def pick_targets(battle, effect, moment):
         V.LEFTMOST_FRIEND: lambda: friends[:1],
         V.LEFTMOST_FRIENDS: lambda: friends[:V.LEFTMOST_COUNT],
         V.RIGHTMOST_FRIEND: lambda: friends[-1:],
+        V.LEFTMOST_IN_HAND: lambda: [f for f in moment.side.hand if not kind or kind in f.template.types][:1],
         V.EVENT_MINION: lambda: _living([event] if event is not None else [], kind),
         V.FRIEND_TO_LEFT: lambda: [f for f in _beside(moment)[:1] if f in friends],
         V.FRIEND_TO_RIGHT: lambda: [f for f in _beside(moment)[1:] if f in friends],
@@ -399,7 +400,21 @@ def summon_random_steps(battle, effect, moment):
     return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers))
 
 
-def get_random(battle, effect, moment):
+def _card_gotten_steps(battle, effect, moment):
+    """One card came to the hand: tell the side, unless "a card is added to your hand" itself got it (no loops)."""
+    if effect["trigger"] != V.CARD_TO_HAND:
+        yield battle.card_gotten_steps(moment.side)
+
+
+def get_cards_steps(battle, effect, moment):
+    """Cards that are no minions, or whose minion never matters in this fight. Not kept in the hand: how many
+    cards it already holds isn't known (the log's hand is read for minions only), so a full one stops nothing."""
+    for _ in range(effect["count"]):
+        yield _card_gotten_steps(battle, effect, moment)
+    return 0
+
+
+def get_random_steps(battle, effect, moment):
     """Random pool minions into the owner's hand (while it has room). The
     owner remembers them, for a later 'summon the ones this got'."""
     pool = pool_minions(battle, effect, moment.side)
@@ -410,6 +425,7 @@ def get_random(battle, effect, moment):
         fighter.fresh = True
         moment.side.hand.append(fighter)
         battle.gotten.setdefault(id(moment.owner), []).append(fighter)
+        yield _card_gotten_steps(battle, effect, moment)
     return 0
 
 
@@ -461,8 +477,12 @@ def give_keyword_steps(battle, effect, moment):
 
 
 def remove_keywords(battle, effect, moment):
+    """The named keywords, or every bonus keyword. Resilient goes however often it halves."""
+    gone = set(effect.get(V.KEYWORD_LIST, V.BONUS_KEYWORDS))
+    if V.RESILIENT in gone:
+        gone.add(V.RESILIENT_TWICE)
     for fighter in pick_targets(battle, effect, moment):
-        fighter.keywords -= set(V.BONUS_KEYWORDS)
+        fighter.keywords -= gone
     return 0
 
 
@@ -491,6 +511,12 @@ def gem_bonus(battle, effect, moment):
     return 0
 
 
+def spell_bonus(battle, effect, moment):
+    moment.side.spell_attack += number(effect, "attack", moment)
+    moment.side.spell_health += number(effect, "health", moment)
+    return 0
+
+
 def custom(battle, effect, moment):
     name = effect["script"]
     script = battle.scripts.get(name)
@@ -514,6 +540,8 @@ def game_buff_steps(battle, effect, moment):
     from its card later this combat (the side's total)."""
     attack, health = number(effect, "attack", moment), number(effect, "health", moment)
     group, side = effect["group"], moment.side
+    if effect.get(V.TAVERN_SPELL):
+        attack, health = attack + side.spell_attack, health + side.spell_health
     if not effect.get(V.POOL_ONLY):
         for fighter in side.fighters + side.hand:
             if fighter.alive and in_group(fighter.template, group):
@@ -570,6 +598,7 @@ def summon_combined_steps(battle, effect, moment):
     for fighter in made:
         if effect.get(V.ALSO_GET) and len(moment.side.hand) < V.HAND_SIZE:
             moment.side.hand.append(battle.copy_fighter(fighter))
+            yield _card_gotten_steps(battle, effect, moment)
     return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, made))
 
 
@@ -655,6 +684,8 @@ stats_gained = stepped(stats_gained_steps)
 buff = stepped(buff_steps)
 summon_dead = stepped(summon_dead_steps)
 summon_random = stepped(summon_random_steps)
+get_random = stepped(get_random_steps)
+get_cards = stepped(get_cards_steps)
 summon_from_hand = stepped(summon_from_hand_steps)
 give_keyword = stepped(give_keyword_steps)
 play_gem = stepped(play_gem_steps)
@@ -680,6 +711,7 @@ ACTION_RUNNERS = {
     V.SPLIT_STATS: split_stats,
     V.SUMMON_COMBINED: summon_combined,
     V.GET_RANDOM: get_random,
+    V.GET_CARDS: get_cards,
     V.TRIGGER_DEATHRATTLES: trigger_deathrattles,
     V.GRANT: grant,
     V.GAIN_DEATHRATTLES: gain_deathrattles,
@@ -691,6 +723,7 @@ ACTION_RUNNERS = {
     V.CUSTOM: custom,
     V.PLAY_GEM: play_gem,
     V.GEM_BONUS: gem_bonus,
+    V.SPELL_BONUS: spell_bonus,
     V.REMOVE_KEYWORDS: remove_keywords,
     V.DESTROY: destroy,
     V.SUMMON_DEAD: summon_dead,

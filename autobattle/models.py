@@ -322,6 +322,15 @@ def _give_keyword(effect):
         _check_int("Extra hits", effect[V.EXTRA_HITS], 1, V.MAX_TIMES)
 
 
+def _remove_keywords(effect):
+    words = effect.get(V.KEYWORD_LIST, [V.TAUNT])
+    if not isinstance(words, list) or not words:
+        raise DataError("The keywords to remove must be a list of at least one (or left out: every bonus keyword).")
+    for word in words:
+        if word not in V.KEYWORDS:
+            raise DataError(f"Unknown keyword {word!r} to remove.")
+
+
 def _damage(effect):
     # 0 is fine when the owner's stat is added ("damage equal to its attack").
     low = 0 if "amount" in effect.get("plus_stat", {}) else 1
@@ -335,9 +344,12 @@ _VALUE_CHECKS = {
     V.DAMAGE: _damage,
     V.CUSTOM: _custom,
     V.GEM_BONUS: _stats("Gem"),
+    V.SPELL_BONUS: _stats("Tavern spell"),
+    V.REMOVE_KEYWORDS: _remove_keywords,
     V.SUMMON_DEAD: _count,
     V.SUMMON_RANDOM: _count,
     V.GET_RANDOM: _count,
+    V.GET_CARDS: lambda e: _count(e, V.HAND_SIZE, "How many cards"),
     V.SUMMON_COMBINED: _summon_combined,
     V.SUMMON_FROM_HAND: _summon_from_hand,
     V.GAME_BUFF: _game_buff,
@@ -490,7 +502,9 @@ def describe_effect(effect):
     elif action == V.PLAY_GEM:
         what = f"play a gem on {who}{only}"
     elif action == V.REMOVE_KEYWORDS:
-        what = f"remove the bonus keywords of {who}"
+        words = effect.get(V.KEYWORD_LIST)
+        what = (f"remove {', '.join(w.replace('_', ' ') for w in words)} from {who}" if words
+                else f"remove the bonus keywords of {who}")
     elif action == V.DESTROY:
         what = f"destroy {who}"
         if effect.get(V.RETURN_AFTER_LAST):
@@ -506,6 +520,8 @@ def describe_effect(effect):
     elif action == V.GET_RANDOM:
         kind = f" {effect['type']}" if effect.get("type") else ""
         what = f"get {effect['count']} random{kind} minion(s) from the shop pool into your hand"
+    elif action == V.GET_CARDS:
+        what = f"get {effect['count']} card(s) that do nothing in this fight by themselves"
     elif action == V.SUMMON_RANDOM:
         kind = f" {effect['type']}" if effect.get("type") else ""
         what = (f"summon {effect['count']} random{kind} minion(s) from the shop pool"
@@ -566,10 +582,14 @@ def describe_effect(effect):
     elif action == V.GAME_BUFF:
         whose = "all your minions" if effect["group"] == V.EVERY_MINION else f"your {effect['group']}"
         what = f"give {whose} +{number('attack')}/+{number('health')} this game, wherever they are"
+        if effect.get(V.TAVERN_SPELL):
+            what += " (a tavern spell: plus your tavern spell bonus)"
         if effect.get(V.POOL_ONLY):
             what += " (minions there already have it; only later ones get it)"
     elif action == V.GEM_BONUS:
         what = f"gems give an extra +{number('attack')}/+{number('health')} this game"
+    elif action == V.SPELL_BONUS:
+        what = f"your tavern spells give an extra +{number('attack')}/+{number('health')} this game"
     else:
         what = f"custom effect '{effect['script']}'"
     times = effect.get("times", 1)

@@ -4,6 +4,10 @@
 The only saved file. Written whole after every change in the window
 (`Library.save`), read once at start (`Library.load`). A missing file means
 a fresh library. The shapes are defined in `autobattle/models.py`. File > Import card data never copies or replaces it.
+Only one open copy of the app works on a library (a lock in `app-state/open-<checksum of its path>.lock`,
+`gui/app.py` `only_copy`). `Library.save` also compares the file with what this copy last read or wrote: changed by
+anything else, it stays as it is and this copy saves to `library (other copy <n>).json` beside it from then on. That
+counts as saved: no error, the window says where (`Library.on_aside`).
 The `data/` folder is tracked in the private workspace repo (backup) but is
 private: never in a public release (see CLAUDE.md, "Private material").
 Saved game logs are the exception: they are not in `data/` (below).
@@ -128,13 +132,14 @@ added when two catalog cards share a name or a custom minion has it). A custom c
     optional `with_keyword` (a keyword: only friendly minions that have it),
     optional `tier_parity` (`odd` or `even`: only friendly minions of such a tier)
   - `give_keyword`: `target`, `keyword` (or `random_bonus_keyword`), optional `type`
-  - `remove_keywords`: `target` (takes its bonus keywords)
+  - `remove_keywords`: `target`, optional `keywords` (a list: only these; left out: every bonus keyword)
   - `destroy`: `target`, optional `return_copy: true` (once its side has
     space, an exact copy comes back where it stood) or `return_after_last:
     true` (the copies come back together once its side has no minion left;
     not both). Target `leftmost_friends` = the 3 leftmost friendly minions
   - `get_random`: `count`, optional `type`: random shop-pool minions into
     the owner's hand (while it has room); the card remembers them
+  - `get_cards`: `count` (other cards; they only set off `card_to_hand`)
   - `summon_from_hand`: `count`, `pick` (`highest_attack`, `highest_health`,
     `random`, or `got_by_this`: only the ones this card's `get_random` got),
     optional `type`, optional `attack`/`health` (added to each chosen hand
@@ -155,7 +160,9 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   - `damage`: `target`, `amount`
   - `play_gem`: `target`, optional `type` (the gem's size is the player's)
   - `gem_bonus`: `attack`, `health` (added to every later gem this combat)
+  - `spell_bonus`: `attack`, `health` (added to every later effect marked `tavern_spell` this combat)
   - `game_buff`: `group` (a minion type, a minion name, or `every minion`), `attack`, `health`;
+    optional `tavern_spell: true` (adds the tavern spell bonus);
     optional `pool_only: true` (only minions summoned later get it; used with
     trigger `game_so_far` for a total read from the log)
   - `summon_combined`: `parts` (two or more library minion names),
@@ -227,6 +234,8 @@ Avenge summons may set `except_summoned: true` (its own summons' deaths
 don't count). Any summon may set `only_one: true` (skipped while a minion
 of that name is already on its side; an avenge summon also stops counting
 deaths meanwhile). An
+entry may hold `"newer_effects"` beside `"effects"`: an app that can run the newer ones uses them, else the plain
+ones (apps up to 0.1.7 read only `"effects"`), so a card doesn't lose its effect in an older app. An
 attached card's entry may add `"copies_deathrattle_of": N` (1-3): the card
 carries a copy of another minion's deathrattles, that minion named by card
 number in its value N. Import makes the copied minion from the card file
@@ -238,9 +247,10 @@ the catalog leaves out behaves as before (stats and keywords only).
 
 ## `data/cards/` (private)
 - `cards.json`: the community card file (HearthstoneJSON, every card's name,
-  tier, stats, types, mechanics and rules text). Downloaded 2026-12-09 from
+  tier, stats, types, mechanics and rules text). Downloaded 2026-12-13 from
   `https://api.hearthstonejson.com/v1/latest/enUS/cards.json`; download it
-  again after a game patch.
+  again after a game patch. The file does not say its build. This one holds the 2026-12-10 patch,
+  which kept build number 258741: `builds/258741.json` is the file from BEFORE it.
 - `builds/<build>.json`: the same card file for one game version, from
   `https://api.hearthstonejson.com/v1/<build>/enUS/cards.json` (the Game
   versions tab downloads it; the site refuses Python's default user agent,
@@ -258,7 +268,7 @@ for any player-owned card that has rules text, and for any attached card
 whose text acts in combat (`card_file.ACTS_IN_COMBAT`). No file: cards are matched by
 hand, as before.
 
-## Published card data: a version (read by the installed app; nothing is published yet)
+## Published card data: a version (made by the owner's publishing tool, read by the installed app; nothing is published yet)
 Files: `card_data_files.FILES` (cards.json packed with gzip, card_effects.json, status.json, tavern_rules.json,
 golden_to_normal.json) plus `contents.signed`: first line the RSA-3072 signature in hex (PKCS #1 v1.5, SHA-256, over
 `signature.PURPOSE` + the rest of the file), then JSON: `schema` (1), `version` (counts up, never reused), `date`,
@@ -267,7 +277,13 @@ golden_to_normal.json) plus `contents.signed`: first line the RSA-3072 signature
 On the computer: `<OS user folder>/card-data-versions/` (never the chosen data folder): `<version>/` (the files unpacked,
 in the places of a card-data folder, plus `contents.signed`), `state.json` (`active`, `previous`, `highest` = newest ever
 used here, `refused` = version -> the app version it didn't load in), `lock`. Signature and checksums are checked at every
-start. The same number is taken again only to repair the damaged active version. It can all be fetched again: nothing of the user's is in it.
+start. A bad version is withdrawn by publishing older data under the next number, then the corrected data under the one
+after: an app never takes a number at or below `highest`. The same number is taken again only to repair the damaged active version. It can all be fetched again: nothing of the user's is in it.
+
+## The sign-in for card-data updates
+Never in a file: one entry named "Autobattler Helper card data" (account "github") in the Mac Keychain or the Windows
+Credential Manager, base64 of JSON `access`, `access_until` (seconds since 1970, or null), `renew` (or null).
+Elsewhere only in memory. `app-state/card_data_check.json`: `last` = when GitHub last answered a look for card data.
 
 ## Old minion names: `card_names.json` (user data folder, `app-state/`, made by the program)
 Every catalog name seen so far -> `card` (`CardInfo` fields, rules text left empty) and `effects` (its effect catalog

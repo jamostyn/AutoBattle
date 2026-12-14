@@ -13,7 +13,7 @@ from pathlib import Path
 from . import compat, paths, vocabulary as V
 from .card_art import CARD_ID
 from .card_data_files import CARDS, EFFECTS, FILES, GOLDEN, RULES, STATUS
-from .card_effects import catalog_problems, load_catalog, load_status
+from .card_effects import catalog_problems, fitting_catalog, load_catalog, load_status
 from .card_file import load_cards
 from .catalog_minions import add_catalog_minions, catalog_cards
 from .library import Library
@@ -58,6 +58,7 @@ def problems(folder):
         if scripts:
             return scripts
         library = Library(folder / "not-saved.json")   # in memory only
+        catalog = fitting_catalog(cards, catalog)      # an entry with older effects to go back to is no problem
         return add_catalog_minions(library, cards, catalog) + catalog_problems(library, cards, catalog)
     except (OSError, MemoryError):
         raise   # the computer's fault: nothing is known about the data

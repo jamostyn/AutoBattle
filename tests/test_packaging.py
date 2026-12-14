@@ -2,6 +2,7 @@
 flags, the self-test and the files a release must never carry. No window, no network."""
 
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -136,6 +137,33 @@ class StartFlags(unittest.TestCase):
         with mock.patch("autobattle.gui.app.main", return_value=0) as window:
             entry.run([])
             window.assert_called_once_with()
+
+
+class OneCopy(TempFolderCase):
+    def test_a_second_copy_on_the_same_library_does_not_open(self):
+        """Catches: two open windows saving over each other; a copy that crashed, or another library, blocking the app."""
+        from autobattle.gui import app
+        library, other = self.tmp / "library.json", self.tmp / "other.json"
+        code = ("import sys; from pathlib import Path; from unittest import mock; from autobattle.gui import app\n"
+                "with mock.patch.object(app.paths, 'state_path', lambda name: Path(sys.argv[1]) / name):\n"
+                "    with app.only_copy(sys.argv[2], 0) as alone:\n"
+                "        print(alone, flush=True); sys.stdin.read()")
+        command = lambda path: [sys.executable, "-c", code, str(self.tmp), str(path)]
+        with mock.patch.object(app.paths, "state_path", lambda name: self.tmp / name):
+            with subprocess.Popen(command(library), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                  cwd=PROJECT_ROOT) as first:
+                self.assertEqual(first.stdout.readline().strip(), "True")
+                with app.only_copy(library, 0) as alone:
+                    self.assertFalse(alone)
+                with app.only_copy(other, 0) as alone:
+                    self.assertTrue(alone)
+                first.kill()
+                first.communicate()
+            with app.only_copy(library, 5) as alone:
+                self.assertTrue(alone)
+        with mock.patch.object(app.paths, "state_path", lambda name: self.tmp / "no such folder" / name), \
+                app.only_copy(library, 0) as alone:   # nowhere to put the lock: the app still opens
+            self.assertTrue(alone)
 
 
 class SelfTest(TempFolderCase):

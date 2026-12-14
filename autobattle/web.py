@@ -8,8 +8,9 @@ to ask and what to do with the answer is the caller's business (``release_update
 import ssl
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
+from . import __version__
 from .compat import IS_MAC
 
 HOSTS = frozenset({"github.com", "api.github.com"})   # what the app asks: exact names, nothing that only ends alike
@@ -17,6 +18,7 @@ HOSTS = frozenset({"github.com", "api.github.com"})   # what the app asks: exact
 # (objects., release-assets.), so any name UNDER this domain, which only GitHub can make, is fine there.
 DOWNLOAD_DOMAIN = ".githubusercontent.com"
 HTTPS_PORT = 443
+TOKEN_HOST = "api.github.com"   # the only place a signed-in person's token is ever sent
 MAC_CA_FILE = "/etc/ssl/cert.pem"  # Python on a Mac has no certificates of its own; the system has
 
 
@@ -43,12 +45,32 @@ class CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error (HTTPError 3xx): whatever the request carried goes nowhere else."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _context():
     return ssl.create_default_context(cafile=MAC_CA_FILE if IS_MAC and Path(MAC_CA_FILE).is_file() else None)
 
 
-def open_url(url, headers, timeout):
-    """The open reply. UnsafeAddress before anything is sent to a wrong place; network errors as urllib raises them."""
+def prepare(url, headers, form=None):
+    """(the request, the redirect rule) for an address. UnsafeAddress for a wrong place, or for a token
+    (``Authorization``) that would go anywhere but to TOKEN_HOST. A request with a token or a form (which may
+    hold one) never follows a redirect."""
     check_address(url)
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_context()), CheckedRedirects)
-    return opener.open(urllib.request.Request(url, headers=headers), timeout=timeout)
+    token = any(name.lower() == "authorization" for name in headers)
+    if token and urlsplit(url).hostname != TOKEN_HOST:
+        raise UnsafeAddress(url)
+    request = urllib.request.Request(url, headers={"User-Agent": f"AutobattlerHelper/{__version__}", **headers},
+                                     data=None if form is None else urlencode(form).encode("ascii"))
+    return request, CheckedRedirects if form is None and not token else NoRedirects
+
+
+def open_url(url, headers, timeout, form=None):
+    """The open reply; ``form``: fields to send (a POST). UnsafeAddress before anything is sent to a wrong place;
+    network errors as urllib raises them."""
+    request, redirects = prepare(url, headers, form)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_context()), redirects)
+    return opener.open(request, timeout=timeout)

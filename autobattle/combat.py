@@ -169,6 +169,7 @@ class Side:
 # Battle's methods that can set off more effects: each is a step (`<name>_steps`, a generator run by
 # steps.drive) plus a plain version of the same name for callers outside a chain.
 CHAIN_STEPS = ("summon_into", "run_deathrattles", "run_battlecries", "keyword_gained", "stats_gained", "gem_played",
+               "card_gotten",
                "_play", "_start_of_combat", "_take_turn", "_swings", "attack_now", "_attack", "_resolve_deaths",
                "_count_avenge", "_check_space", "_fire_own", "_fire_friends", "_fire_player", "_run_or_owe",
                "_run_effect", "_drain")
@@ -362,6 +363,10 @@ class Battle:
             yield self._fire_own_steps(V.GEM_PLAYED, target, side, enemy, event=source)
         if cause != V.FRIEND_GEM_PLAYED:
             yield self._fire_friends_steps(V.FRIEND_GEM_PLAYED, side, enemy, event=target)
+
+    def card_gotten_steps(self, side):
+        """A card came to this side's hand."""
+        yield self._fire_friends_steps(V.CARD_TO_HAND, side, self.other(side))
 
     def deal(self, source, victim, amount):
         """Damage one fighter. source is None for damage from an effect
@@ -602,6 +607,8 @@ class Battle:
             yield self._fire_own_steps(V.KILLS, attacker, side, enemy, event=target, amount=excess)
             if attacker.alive and attacker in side.fighters:
                 yield self._fire_friends_steps(V.FRIEND_KILLS, side, enemy, event=attacker)
+        if attacker.killed_by is target and not attacker.alive:
+            yield self._fire_own_steps(V.KILLS_ATTACKER, target, enemy, side, event=attacker)
         if overkill:
             yield self._fire_own_steps(V.OVERKILL, attacker, side, enemy, event=target)
         yield self._fire_own_steps(V.AFTER_ATTACK, attacker, side, enemy, event=target)

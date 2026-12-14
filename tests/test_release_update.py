@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from autobattle import release_update as ru
-from autobattle import web
+from autobattle import daily, web
 from autobattle.updates import UpdateError
 from tests.helpers import PROJECT_ROOT, TempFolderCase
 
@@ -123,8 +123,8 @@ class OncePerDay(TempFolderCase):
         stamp = self.tmp / "stamp.json"
         self.assertTrue(ru.check_is_due(1000, stamp))
         ru.record_check(1000, stamp)
-        self.assertFalse(ru.check_is_due(1000 + ru.CHECK_EVERY_S - 1, stamp))
-        self.assertTrue(ru.check_is_due(1000 + ru.CHECK_EVERY_S, stamp))
+        self.assertFalse(ru.check_is_due(1000 + daily.EVERY_S - 1, stamp))
+        self.assertTrue(ru.check_is_due(1000 + daily.EVERY_S, stamp))
         stamp.write_text("garbage", encoding="utf-8")
         self.assertTrue(ru.check_is_due(5000, stamp))
 

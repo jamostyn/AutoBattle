@@ -70,6 +70,7 @@ class EffectEditor(ttk.Frame):
         self.aura_health = tk.StringVar(value="0")
         self.hero_limit = tk.StringVar(value="15")   # aura_hero_low: most hero health it applies at
         self.keyword = tk.StringVar(value=next(iter(V.KEYWORD_CHOICES.values())))
+        self.removed = {k: tk.BooleanVar(value=False) for k in V.KEYWORDS}  # remove_keywords: only these
         self.per_type = tk.BooleanVar(value=False)
         self.each_excess = tk.BooleanVar(value=False)  # excess_summon: once per extra minion
         self.keep_keywords = tk.BooleanVar(value=False)
@@ -185,6 +186,8 @@ class EffectEditor(ttk.Frame):
                     ("Only type", self._choice(self.kind, [ANY_TYPE] + self.library.types)),
                     ("", ttk.Label(d, text="Picked from library minions marked 'in the shop pool'.",
                                    foreground="gray"))]
+        if action == V.GET_CARDS:
+            return [("How many", number_box(d, self.count, 1, V.HAND_SIZE))]
         if action == V.SUMMON_FROM_HAND:
             return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
                     ("Which", self._choice(self.pick, list(V.HAND_PICKS.values()))),
@@ -225,11 +228,13 @@ class EffectEditor(ttk.Frame):
                     ("+ Attack", number_box(d, self.attack, 0, V.MAX_STAT)),
                     ("+ Health", number_box(d, self.health, 0, V.MAX_STAT)),
                     ("", ttk.Checkbutton(d, text="Minions there already have it (only later ones get it)",
-                                         variable=self.pool_only))] + self._counter_rows(action)
+                                         variable=self.pool_only)),
+                    ("", ttk.Checkbutton(d, text="A tavern spell (adds this game's tavern spell bonus)",
+                                         variable=self.tavern_spell))] + self._counter_rows(action)
         if action == V.GROW_COUNTER:
             return [("Counter", self._choice(self.grown, list(V.COUNTERS.values()))),
                     ("Add", number_box(d, self.amount, 1, V.MAX_STAT))]
-        if action == V.GEM_BONUS:
+        if action in (V.GEM_BONUS, V.SPELL_BONUS):
             rows = [("+ Attack", number_box(d, self.attack, 0, V.MAX_STAT)),
                     ("+ Health", number_box(d, self.health, 0, V.MAX_STAT))]
             return rows + self._counter_rows(action)
@@ -256,6 +261,12 @@ class EffectEditor(ttk.Frame):
             rows.append(("Extra hits", number_box(d, self.extra_hits, 0, V.MAX_TIMES)))
             rows.append(("", ttk.Label(d, text="Divine shield only: one that already has it takes this many "
                                                "more hits to break (0: none).", foreground="gray")))
+        elif action == V.REMOVE_KEYWORDS:
+            ticks = ttk.Frame(d)
+            for spot, (word, var) in enumerate(self.removed.items()):
+                ttk.Checkbutton(ticks, text=V.KEYWORD_CHOICES[word], variable=var).grid(
+                    row=spot // 3, column=spot % 3, sticky="w")
+            rows += [("Keywords", ticks), ("", ttk.Label(d, text="None ticked: every bonus keyword.", foreground="gray"))]
         elif action == V.GRANT:
             rows += [("", ttk.Button(d, text="Effect to give...", command=self.open_granted_dialog)),
                      ("", ttk.Label(d, textvariable=self.granted_note, foreground="gray", wraplength=360))]
@@ -398,6 +409,8 @@ class EffectEditor(ttk.Frame):
             effect["count"] = read_int(self.count, "How many")
             if self.kind.get() != ANY_TYPE:
                 effect["type"] = self.kind.get()
+        elif action == V.GET_CARDS:
+            effect["count"] = read_int(self.count, "How many")
         elif action == V.SUMMON_RANDOM:
             effect["count"] = read_int(self.count, "How many")
             if self.kind.get() != ANY_TYPE:
@@ -439,11 +452,13 @@ class EffectEditor(ttk.Frame):
             effect["health"] = read_int(self.health, "Health to add")
             if self.pool_only.get():
                 effect[V.POOL_ONLY] = True
+            if self.tavern_spell.get():
+                effect[V.TAVERN_SPELL] = True
             self._add_counters(effect, action)
         elif action == V.GROW_COUNTER:
             effect["counter"] = key_for(V.COUNTERS, self.grown.get())
             effect["amount"] = read_int(self.amount, "Add")
-        elif action == V.GEM_BONUS:
+        elif action in (V.GEM_BONUS, V.SPELL_BONUS):
             effect["attack"] = read_int(self.attack, "Attack to add")
             effect["health"] = read_int(self.health, "Health to add")
             self._add_counters(effect, action)
@@ -465,6 +480,10 @@ class EffectEditor(ttk.Frame):
                 hits = read_int(self.extra_hits, "Extra hits") if self.extra_hits.get().strip() else 0
                 if hits and effect["keyword"] == V.DIVINE_SHIELD:
                     effect[V.EXTRA_HITS] = hits
+            elif action == V.REMOVE_KEYWORDS:
+                words = [word for word, var in self.removed.items() if var.get()]
+                if words:
+                    effect[V.KEYWORD_LIST] = words
             elif action == V.DAMAGE:
                 effect["amount"] = read_int(self.amount, "Damage")
             elif action == V.SET_HEALTH:

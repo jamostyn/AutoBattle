@@ -18,7 +18,6 @@ import json
 import os
 import shutil
 import tempfile
-import time
 import zlib
 from pathlib import Path
 
@@ -55,16 +54,6 @@ def _write_down(path, data):
         out.write(data)
         out.flush()
         os.fsync(out.fileno())
-
-
-def _move(source, target):
-    """os.replace, tried for two seconds on Windows, where a virus scanner may hold a new file for a moment."""
-    for _ in range(20 if compat.IS_WIN else 0):
-        try:
-            return os.replace(source, target)
-        except PermissionError:
-            time.sleep(0.1)
-    os.replace(source, target)
 
 
 class Versions:
@@ -173,7 +162,7 @@ class Versions:
                 json.dump(state, out)
                 out.flush()
                 os.fsync(out.fileno())
-            _move(name, self.folder / STATE)
+            compat.replace_file(name, self.folder / STATE)
         except BaseException:
             Path(name).unlink(missing_ok=True)
             raise
@@ -219,7 +208,7 @@ class Versions:
             target = self.path(number)
             if target.exists():   # put there by an install that stopped before the switch
                 shutil.rmtree(target)
-            _move(staged, target)
+            compat.replace_file(staged, target)
             if self.whole(number) is None:
                 raise DataError(f"Card data {number} wasn't saved whole. The card data in use stays.")
             # The one step that switches.

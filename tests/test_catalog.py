@@ -121,6 +121,16 @@ class NewerCardDataTests(CatalogCase):
             self.assertEqual(rough_cards(combat, self.cards, catalog, status), ["Twin (missing)"])
             self.assertEqual(odds(combat, Library(self.folder / "new.json"), self.cards, catalog, runs=3).ties, 3)
 
+    def test_newer_effects_are_used_if_they_run_else_the_older_ones(self):
+        """Catches: newer effects ignored, an entry lost because only its newer effects are unknown,
+        or such an entry named as a problem."""
+        future = [{"trigger": V.DEATHRATTLE, "action": "action of the future"}]
+        better = [{"trigger": V.DEATHRATTLE, "action": V.GET_CARDS, "count": 1}]
+        given = self.effects({"FAKE_B1": {"effects": DEATH, "newer_effects": future},
+                              "FAKE_B2": {"effects": DEATH, "newer_effects": better}})
+        catalog, problems = usable_catalog(self.cards, given)
+        self.assertEqual((catalog["FAKE_B1"]["effects"], catalog["FAKE_B2"]["effects"], problems), (DEATH, better, {}))
+
     def test_everything_this_app_knows_stays(self):
         """Catches: a type no loaded minion has yet, a golden name or every minion taken for unknown."""
         given = self.effects({"FAKE_B1": [

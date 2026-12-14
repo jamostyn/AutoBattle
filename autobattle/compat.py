@@ -138,28 +138,51 @@ def user_data_folder() -> Path:
     return Path.home() / ".local" / "share" / APP_FOLDER_NAME
 
 
-@contextmanager
-def only_one(lock_file: Path):
-    """Hold a lock on ``lock_file`` (made if absent, never deleted) so two copies of the app don't change the
-    same files at once. BlockingIOError when another copy holds it. The system lets go if a copy crashes."""
-    with open(lock_file, "a+b") as handle:
+def _locked(handle) -> bool:
+    """Take the system's lock on this open file now; False when another program has it."""
+    try:
         if IS_WIN:
             import msvcrt
             handle.seek(0)
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                raise BlockingIOError(str(lock_file)) from None
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):   # what the two systems say when it is taken
+        return False
+    return True
+
+
+def replace_file(source, target) -> None:
+    """os.replace, tried for two seconds on Windows, where a virus scanner may hold a new file for a moment."""
+    for _ in range(20 if IS_WIN else 0):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            time.sleep(0.1)
+    os.replace(source, target)
+
+
+@contextmanager
+def only_one(lock_file: Path, wait_s: float = 0):
+    """Hold a lock on ``lock_file`` (made if absent, never deleted) so two copies of the app don't change the
+    same files at once. BlockingIOError when another copy still holds it after ``wait_s`` seconds. The system
+    lets go if a copy crashes."""
+    until = time.monotonic() + wait_s
+    with open(lock_file, "a+b") as handle:
+        while not _locked(handle):
+            if time.monotonic() >= until:
+                raise BlockingIOError(str(lock_file))
+            time.sleep(0.1)
         try:
             yield
         finally:
             if IS_WIN:
+                import msvcrt
                 handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
+                import fcntl
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
 

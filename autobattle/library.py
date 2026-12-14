@@ -1,10 +1,12 @@
 """The saved collection of minion types, minions and warbands (one JSON file)."""
 
+import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
 
-from . import vocabulary as V
+from . import compat, vocabulary as V
 from .paths import CARD_DATA_DIR
 from .models import (DataError, Minion, PlayerCard, Warband, effect_parts, validate_minion, validate_player_card,
                      validate_warband)
@@ -29,6 +31,9 @@ class Library:
         self.card_ids = {}
         self.player_cards = {}     # name -> PlayerCard (hero powers, trinkets, ...)
         self.player_card_ids = {}  # game card id -> player card name
+        self._known = None    # checksum of the file as this copy last read or wrote it (None: there was none)
+        self._aside = None    # where this copy saves once someone else has changed the file
+        self.on_aside = lambda path: None   # called after each save that went there (the window tells the user)
 
     # --- File ---------------------------------------------------------------
     @classmethod
@@ -38,7 +43,8 @@ class Library:
         if not library.path.exists():
             return library
         try:
-            raw = json.loads(library.path.read_text(encoding="utf-8"))
+            data = library.path.read_bytes()
+            raw = json.loads(data.decode("utf-8"))
             library.types = list(raw["types"])
             library.minions = {m["name"]: Minion.from_dict(m) for m in raw["minions"]}
             library.warbands = {b["name"]: Warband.from_dict(b) for b in raw["warbands"]}
@@ -46,7 +52,8 @@ class Library:
             library.player_cards = {c["name"]: PlayerCard.from_dict(c)
                                     for c in raw.get("player_cards", [])}
             library.player_card_ids = dict(raw.get("player_card_ids", {}))
-        except (OSError, json.JSONDecodeError, KeyError, TypeError) as err:
+            library._known = hashlib.sha256(data).digest()
+        except (OSError, ValueError, KeyError, TypeError) as err:
             raise DataError(
                 f"Could not read the library file {library.path}: {err}. "
                 "Fix or move the file, then start again."
@@ -54,8 +61,10 @@ class Library:
         return library
 
     def save(self):
-        """Write the whole library. Writes a temp file first so a crash
-        mid-save cannot leave a half-written library."""
+        """Write the whole library, in one step (a crash or full disk leaves the old file). If the file isn't the
+        one this copy last read or wrote, another copy of the program (or a person) changed it: it is left as it
+        is, and this copy's version is saved whole beside it (``on_aside`` says where): that counts as saved.
+        DataError when nothing could be written."""
         raw = {
             "types": self.types,
             "minions": [m.to_dict() for m in self.minions.values() if m.name not in self.catalog],
@@ -66,11 +75,53 @@ class Library:
         }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.path.with_suffix(".tmp")
-            temp.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-            os.replace(temp, self.path)
+            data = json.dumps(raw, indent=2).encode("utf-8")
+            if self._aside is None and not self._changed_by_others(data):
+                self._write(self.path, data)
+                self._known = hashlib.sha256(data).digest()
+                return
+            self._write_aside(data)
         except OSError as err:
             raise DataError(f"Could not save the library to {self.path}: {err}") from err
+        self.on_aside(self._aside)
+
+    def _changed_by_others(self, data):
+        """Whether the file now holds something this copy has neither read nor written (nor is about to write)."""
+        try:
+            found = hashlib.sha256(self.path.read_bytes()).digest()
+        except FileNotFoundError:
+            return False   # gone: there is nothing to write over
+        return found not in (self._known, hashlib.sha256(data).digest())
+
+    def _write_aside(self, data):
+        if self._aside is not None:
+            return self._write(self._aside, data)
+        for number in itertools.count(1):
+            path = self.path.with_name(f"{self.path.stem} (other copy {number}).json")
+            try:
+                open(path, "xb").close()   # takes the name: two copies never choose the same one
+                break
+            except FileExistsError:
+                pass
+        try:
+            self._write(path, data)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        self._aside = path
+
+    @staticmethod
+    def _write(path, data):
+        temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")   # its own name: two copies never share one
+        try:
+            with open(temp, "wb") as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            compat.replace_file(temp, path)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
 
     # --- Minions ------------------------------------------------------------
     def put_minion(self, minion, old_name=None):

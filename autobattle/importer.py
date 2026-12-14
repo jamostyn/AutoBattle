@@ -5,7 +5,7 @@ import platform
 from pathlib import Path
 
 from . import vocabulary as V
-from .card_file import acts_in_combat, minion_from_card, player_card_from_card, variant_info
+from .card_file import VARIANT_SEP, acts_in_combat, minion_from_card, player_card_from_card, variant_info
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, Slot, Warband
 
@@ -116,6 +116,10 @@ def _resolve_variants(sides, cards):
                 entry.pop("variant")
                 entry["card"], entry["name"] = info.card_id, info.name
                 made[info.card_id] = info
+            elif VARIANT_SEP in entry["card"]:   # re-keyed by an earlier look at the same fight
+                card, _, made_card = entry["card"].partition(VARIANT_SEP)
+                if card in cards and made_card in cards:
+                    made[entry["card"]] = variant_info(card, made_card, cards)
     return made
 
 

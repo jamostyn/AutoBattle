@@ -1,11 +1,14 @@
 """The main window: Back and Forward, seven tabs (Minions, Player cards, Warbands, Battle, Tavern, Game versions,
 Game replay) and program start."""
 
+import hashlib
 import tkinter as tk
 import traceback
+from contextlib import contextmanager
+from pathlib import Path
 from tkinter import messagebox, ttk
 
-from .. import card_data_check, old_names, paths
+from .. import card_data_check, compat, old_names, paths
 from ..card_file import BUILDS_DIR
 from ..catalog_minions import add_from_card_data
 from ..custom import load_scripts
@@ -66,7 +69,43 @@ def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=N
     return notebook
 
 
+ALREADY_OPEN = ("Autobattler Helper is already open, so it wasn't opened a second time: two windows would save over "
+                "each other's minions and warbands. Look for its window (or close it first).")
+CLOSING_S = 5   # a copy that is just closing (a restart after an update) gets this long to finish
+
+
+@contextmanager
+def only_copy(path, wait_s=CLOSING_S):
+    """True inside while this is the only open copy working on this library, else False. When the system can't
+    say (no lock possible there), True: ``Library.save`` still never writes over what another copy saved."""
+    name = hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:16]
+    lock = compat.only_one(paths.state_path(f"open-{name}.lock"), wait_s)
+    try:
+        lock.__enter__()
+    except BlockingIOError:
+        yield False
+        return
+    except OSError:
+        yield True
+        return
+    try:
+        yield True
+    finally:
+        lock.__exit__(None, None, None)
+
+
 def main(path=DEFAULT_PATH):
+    with only_copy(path) as alone:
+        if alone:
+            return run(path)
+    root = tk.Tk()
+    root.withdraw()
+    messagebox.showinfo(app_identity.APP_NAME, ALREADY_OPEN, parent=root)
+    root.destroy()
+    return 0
+
+
+def run(path):
     app_identity.set_name()  # before Tk exists
     root = tk.Tk()
     app_identity.set_icon(root, app_identity.APP_NAME)
@@ -100,6 +139,7 @@ def main(path=DEFAULT_PATH):
     LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
     notebook = build_app(root, library, prompts)
     shell = AppShell(root, prompts, notebook, card_problems=problems)
+    library.on_aside = shell.saved_aside
     fit_window(root, START_SIZE)   # smallest size = what the tabs and bars ask for, re-measured while it runs
     root.after(500, shell.start)
     root.mainloop()
