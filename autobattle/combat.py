@@ -2,7 +2,7 @@
 when each effect fires. What effects do is in actions.py. Rules: docs/COMBAT_RULES.md."""
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import vocabulary as V
 from .actions import Moment, Stalled, in_group, run_action_steps
@@ -33,6 +33,12 @@ class Fighter:
     aura: int = 0             # attack it has from auras right now (V.AURA_ACTIONS; auras.py)
     aura_health: int = 0      # health it has from auras right now
     shield_hits: int = 0      # extra hits its divine shield takes before breaking (V.EXTRA_HITS)
+    card: object = None       # its card as in the library when the template was changed for this fight (V.ALL_TYPES)
+
+    @property
+    def own_card(self):
+        """The card a new minion made from this one starts from (reborn, summoned back): its attached cards stay behind."""
+        return self.card or self.template
 
     @property
     def bare_stats(self):
@@ -76,6 +82,14 @@ def make_fighter(template, attack=None, health=None, keywords=None, values=None)
         keywords=set(template.keywords if keywords is None else keywords),
         values=list(values or []),
     )
+
+
+def _types_named(minions, player_cards):
+    """Every minion type this battle can ask about: the minions' own and any an effect names."""
+    effects = [e for m in minions.values() for e in m.effects] + [e for c in player_cards.values() for e in c.effects]
+    named = [e.get(key) for e in effects for key in ("type", "event_type", "group")]
+    named = [t for t in named if isinstance(t, str) and t and t != V.EVERY_MINION and t not in minions]  # groups may name a minion
+    return list(dict.fromkeys([t for m in minions.values() for t in m.types] + named))
 
 
 def _type_matches(effect, event):
@@ -217,6 +231,7 @@ class Battle:
         self._chain_depth = 0       # how deep inside _run_effect we are
         self._chain_summons = 0     # summoning effects since the outermost effect began
         self.last_cut = False       # the last summon_into call was cut by the chain limit
+        self.every_type = _types_named(minions, self.player_cards)   # what an all_types minion counts as
         self.sides = [self._make_side("A", warband_a), self._make_side("B", warband_b)]
         for side in self.sides:  # a warband's stats are as shown in the game: auras included
             refresh_auras(side, already_counted=True)
@@ -423,6 +438,8 @@ class Battle:
                     # (so "improve this" reaches its other effects).
                     values = list(entry.get("values", []))
                     fighter.attached_effects += [(e, values) for e in card.effects]
+        if any(e["trigger"] == V.ALWAYS and e["action"] == V.ALL_TYPES for e, _ in fighter.effects):
+            fighter.card, fighter.template = fighter.template, replace(fighter.template, types=list(self.every_type))
         return fighter
 
     @staticmethod
@@ -430,6 +447,7 @@ class Battle:
         """A fresh fighter with the same stats, keywords, counters and attached effects."""
         attack, health = fighter.bare_stats
         copy = make_fighter(fighter.template, attack, health, fighter.keywords, fighter.values)
+        copy.card = fighter.card
         # Own counter lists for the copy (its growth must not change the
         # original), still shared between effects of the same attached card.
         fresh = {}
@@ -517,12 +535,24 @@ class Battle:
         order = list(self.sides)
         if self.choose([0, 1]):  # which side's start-of-combat effects go first
             order.reverse()
+        # Minions that were there from the start (log: one brought back meanwhile did not run its own).
+        there = {id(side): list(side.fighters) for side in order}
+        # Both sides' player cards (e.g. a hero power), and minions' effects marked "first" (a hero power acting
+        # through a card on a minion) with their deaths, before any minion's Start of Combat (logs: in 13 fights
+        # only hero powers and hidden rules acted before the other side's hero power).
         for side in order:
-            # Player cards first (e.g. a hero power), then minions left to right.
             for player in side.players:
                 yield self._fire_player_steps(V.START_OF_COMBAT, player, side, self.other(side))
-            for fighter in list(side.fighters):
-                yield self._fire_own_steps(V.START_OF_COMBAT, fighter, side, self.other(side))
+            if any(e.get(V.FIRST) for fighter in there[id(side)] for e, _ in fighter.effects):
+                for fighter in there[id(side)]:
+                    yield self._fire_own_steps(V.START_OF_COMBAT, fighter, side, self.other(side),
+                                               when=lambda effect: effect.get(V.FIRST))
+                yield self._resolve_deaths_steps(side, self.other(side))
+        for side in order:
+            # Then minions left to right.
+            for fighter in there[id(side)]:
+                yield self._fire_own_steps(V.START_OF_COMBAT, fighter, side, self.other(side),
+                                           when=lambda effect: not effect.get(V.FIRST))
             # Then minions in the hand, left to right (assumed after the board).
             # Something they summon goes on the right end.
             for fighter in list(side.hand):
@@ -661,7 +691,7 @@ class Battle:
                 for _ in range(self.deathrattle_runs(side)):
                     yield self._fire_friends_steps(V.FRIEND_DEATHRATTLE, side, enemy, event=dead)
             if V.REBORN in dead.keywords:
-                again = make_fighter(dead.template, health=1)
+                again = make_fighter(dead.own_card, health=1)
                 again.keywords.discard(V.REBORN)
                 again.fresh = True  # comes back as the card: this game's bonuses apply
                 yield self.summon_into_steps(side, enemy, moment.position, [again])

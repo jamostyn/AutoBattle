@@ -180,6 +180,7 @@ COPY_DEATHRATTLES = "copy_deathrattles"
 BECOME_COPY = "become_copy"
 EXTRA_DEATHRATTLES = "extra_deathrattles"
 EXTRA_BATTLECRIES = "extra_battlecries"
+ALL_TYPES = "all_types"
 AURA_ATTACK = "aura_attack"  # name kept for saved files; it now gives attack and/or health
 AURA_PER_DEAD = "aura_per_dead"
 AURA_PER_HERO_DAMAGE = "aura_per_hero_damage"
@@ -216,6 +217,7 @@ ACTIONS = {
     BECOME_COPY: "Become an exact copy of the minion to the left of this",
     EXTRA_DEATHRATTLES: "Your deathrattles trigger extra times",
     EXTRA_BATTLECRIES: "Your battlecries trigger extra times",
+    ALL_TYPES: "This minion has every minion type",
     AURA_ATTACK: "Your other minions have +attack/+health (while this is on the board)",
     AURA_PER_DEAD: "This has +attack/+health for each friendly minion that died this combat",
     AURA_PER_HERO_DAMAGE: "This has +attack/+health for each damage your hero has taken this game",
@@ -230,7 +232,8 @@ ACTIONS = {
 # Actions that are always-on rules: only with trigger ALWAYS, and ALWAYS only
 # with them. extra_deathrattles: "count" extra runs of each friendly
 # deathrattle; with several such minions the biggest count applies (not added).
-ALWAYS_ACTIONS = (EXTRA_DEATHRATTLES, EXTRA_BATTLECRIES, AURA_ATTACK, AURA_PER_DEAD, AURA_PER_HERO_DAMAGE, AURA_HERO_LOW)
+ALWAYS_ACTIONS = (EXTRA_DEATHRATTLES, EXTRA_BATTLECRIES, ALL_TYPES, AURA_ATTACK, AURA_PER_DEAD, AURA_PER_HERO_DAMAGE, AURA_HERO_LOW)
+# all_types: the minion counts as every type named in the battle (a card attached to it: "has all minion types").
 # Always-on rules that change stats (auras): auras.refresh_auras keeps them up
 # to date. A player card (trinket, quest reward) may own aura_attack and the
 # "extra times" rules (PLAYER_ALWAYS_ACTIONS); the other auras count for their own minion.
@@ -252,6 +255,10 @@ OVERFLOW = "overflow"  # summon: one whole effect, run once for each newcomer th
 # summoning effect that has any (the game's "would summon an excess minion" fires once per effect:
 # log, 39 two-minion summons with no room set such cards off 39-40 times, not 78).
 EACH_EXCESS = "each_excess"
+# start_of_combat only: runs with the player cards, before any minion's Start of Combat, and deaths are handled
+# right after (a hero power acting through a card on a minion; log: its kill's deathrattles ran before the next
+# minion's Start of Combat).
+FIRST = "first"
 KEEP_KEYWORDS = "keep_keywords"  # summon: newcomers get this minion's bonus keywords
 # summon / attack_now: each minion makes one extra attack right away (out of
 # turn: the attack order is unchanged). Log: a hero power's left minion first.
@@ -472,7 +479,7 @@ LOGGED_AMOUNT = "logged_amount"
 # (so an option is never accepted and then silently ignored), and any
 # required field that is missing. Fields any effect may have:
 COMMON_FIELDS = {"trigger", "action", "times", "limit", PER_TYPE, "avenge", AVENGE_COUNTER,
-                 "event_type", EVENT_TRIGGER, "at_least", EACH_EXCESS}
+                 "event_type", EVENT_TRIGGER, "at_least", EACH_EXCESS, FIRST}
 # action: (required fields, optional fields). "counters" and "plus_stat" are
 # allowed where COUNTER_FIELDS lists the action. "type" limits it to one minion type.
 ACTION_FIELDS = {
@@ -501,6 +508,7 @@ ACTION_FIELDS = {
     BECOME_COPY: (set(), set()),
     EXTRA_DEATHRATTLES: ({"count"}, set()),
     EXTRA_BATTLECRIES: ({"count"}, set()),
+    ALL_TYPES: (set(), set()),
     AURA_ATTACK: ({"attack"}, {"health", "type", MAX_TIER_FIELD}),  # attack may be 0 if health is not
     AURA_PER_DEAD: ({"attack", "health"}, {"group"}),  # one may be 0; group: counts only that type / minion name
     AURA_PER_HERO_DAMAGE: ({"attack", "health"}, set()),  # one may be 0
@@ -513,7 +521,7 @@ ACTION_FIELDS = {
     GROW_COUNTER: ({"counter", "amount"}, set()),
 }
 # On/off fields: true or left out.
-SWITCHES = {PER_TYPE, EACH_EXCESS, KEEP_KEYWORDS, EXCEPT_SUMMONED, RETURN_COPY, RETURN_AFTER_LAST, ONLY_ONE, POOL_ONLY,
+SWITCHES = {PER_TYPE, EACH_EXCESS, FIRST, KEEP_KEYWORDS, EXCEPT_SUMMONED, RETURN_COPY, RETURN_AFTER_LAST, ONLY_ONE, POOL_ONLY,
             WITH_DEATHRATTLE, OWN_TIER, ATTACKS_NOW, TAVERN_SPELL, PLAIN, ALSO_GET, LOGGED_AMOUNT}
 # Actions that may be limited to one minion type ("give your Beasts +1/+1").
 TYPE_FILTER_ACTIONS = {action for action, (_, optional) in ACTION_FIELDS.items() if "type" in optional}

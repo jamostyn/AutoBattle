@@ -370,11 +370,11 @@ def summon_dead_steps(battle, effect, moment):
     pool = [d for d in moment.side.dead
             if d.name not in woken and (not kind or kind in d.template.types)][:effect["count"]]
     if effect.get(V.PLAIN):
-        newcomers = [battle.new_fighter(d.template) for d in pool]
+        newcomers = [battle.new_fighter(d.own_card) for d in pool]
         for newcomer in newcomers:
             newcomer.fresh = True  # made from its card: gets this game's bonuses when placed
     else:
-        newcomers = [battle.new_fighter(d.template, d.peak_attack, d.peak_health) for d in pool]
+        newcomers = [battle.new_fighter(d.own_card, d.peak_attack, d.peak_health) for d in pool]
     return (yield battle.summon_into_steps(moment.side, moment.enemy, moment.position, newcomers))
 
 
@@ -699,6 +699,7 @@ trigger_battlecries = stepped(trigger_battlecries_steps)
 ACTION_RUNNERS = {
     V.EXTRA_DEATHRATTLES: always_on,
     V.EXTRA_BATTLECRIES: always_on,
+    V.ALL_TYPES: always_on,
     V.COPY_DEATHRATTLES: copy_deathrattles,
     V.BECOME_COPY: become_copy,
     V.AURA_ATTACK: always_on,

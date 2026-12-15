@@ -73,6 +73,7 @@ class EffectEditor(ttk.Frame):
         self.removed = {k: tk.BooleanVar(value=False) for k in V.KEYWORDS}  # remove_keywords: only these
         self.per_type = tk.BooleanVar(value=False)
         self.each_excess = tk.BooleanVar(value=False)  # excess_summon: once per extra minion
+        self.first = tk.BooleanVar(value=False)  # start_of_combat: before the minions' Start of Combat
         self.keep_keywords = tk.BooleanVar(value=False)
         self.except_summoned = tk.BooleanVar(value=False)
         self.return_copy = tk.BooleanVar(value=False)
@@ -203,6 +204,8 @@ class EffectEditor(ttk.Frame):
             return [("How many minions", number_box(d, self.count, 1, V.BOARD_SIZE))]
         if action in (V.EXTRA_DEATHRATTLES, V.EXTRA_BATTLECRIES):
             return [("Extra times", number_box(d, self.count, 1, V.MAX_TIMES))]
+        if action == V.ALL_TYPES:
+            return []
         if action == V.AURA_ATTACK:
             return [("+ Attack", number_box(d, self.aura_attack, 0, V.MAX_STAT)),
                     ("+ Health", number_box(d, self.aura_health, 0, V.MAX_STAT)),
@@ -342,6 +345,9 @@ class EffectEditor(ttk.Frame):
         if trigger == V.EXCESS_SUMMON:
             rows.append(("", ttk.Checkbutton(self.details, text="For each minion with no room (not once per summon)",
                                              variable=self.each_excess)))
+        if trigger == V.START_OF_COMBAT:
+            rows.append(("", ttk.Checkbutton(self.details, text="First: before the minions' Start of Combat "
+                                             "(a hero power acting through this)", variable=self.first)))
         if trigger in V.EVENT_TYPE_TRIGGERS:
             rows.append(("Only friendly", self._choice(self.event_kind, [ANY_TYPE] + self.group_choices())))
             rows.append(("Only if it has", self._choice(self.event_trigger,
@@ -371,6 +377,8 @@ class EffectEditor(ttk.Frame):
             effect["at_least"] = read_int(self.at_least, "At least")
         if trigger == V.EXCESS_SUMMON and self.each_excess.get():
             effect[V.EACH_EXCESS] = True
+        if trigger == V.START_OF_COMBAT and self.first.get():
+            effect[V.FIRST] = True
         if trigger in V.EVENT_TYPE_TRIGGERS and self.event_kind.get() != ANY_TYPE:
             effect["event_type"] = self.event_kind.get()
         if trigger in V.EVENT_TYPE_TRIGGERS and self.event_trigger.get() != ANY_TRIGGER:
@@ -437,6 +445,8 @@ class EffectEditor(ttk.Frame):
             effect["count"] = read_int(self.count, "How many minions")
         elif action in (V.EXTRA_DEATHRATTLES, V.EXTRA_BATTLECRIES):
             effect["count"] = read_int(self.count, "Extra times")
+        elif action == V.ALL_TYPES:
+            pass
         elif action in V.AURA_ACTIONS:
             effect["attack"] = read_int(self.aura_attack, "+ Attack")
             health = read_int(self.aura_health, "+ Health")

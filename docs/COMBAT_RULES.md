@@ -75,7 +75,7 @@ deathrattle.
 
 | Trigger | Fires | "The minion that set it off" |
 |---|---|---|
-| Start of combat | Once, before the first attack. Sides in random order, left to right | none |
+| Start of combat | Once, before the first attack. Sides in random order. First both sides' player cards, each side with its minions' effects marked `first` (a hero power acting through a card on a minion) and the deaths they cause; then both sides' minions left to right, then hands (logs: in 13 of 13 fights only hero powers, hidden rules and such deaths came before the other side's hero power; a `first` kill's deathrattles ran before any minion's Start of Combat, 2 fights). Only minions there from the start run theirs (log: one brought back meanwhile did not) | none |
 | Start of combat, if this is in your hand | Right after its side's start-of-combat effects (assumed after the board's), hand left to right. Only for minions in the hand; never on the board. What it summons goes on the right end (log: 4 of 5) | none |
 | Deathrattle | When this dies (see Deaths) | none |
 | Battlecry | Only when another effect sets it off ("trigger the battlecries of adjacent minions"). Write only what it does in a fight; targeted battlecries pick at random (assumed). Logged set-offs (5 of 5) were "get a card" battlecries, which do nothing in a fight | none |
@@ -186,6 +186,10 @@ count only one minion type; for avenge, other deaths do not count toward X.
 - Stats words added in R19 (all unchecked against logs): half each target's own attack (rounded down; buff only),
   what this minion just gained (`gained_attack` / `gained_health`, for "whenever this gains stats"), and the Deity's
   stats (`deity_attack` / `deity_health`: the hidden rule's counters 2 and 3; 0 if the side has no such rule).
+- "Has all minion types" (`all_types`, an always-on rule, usually on a card attached to the minion): it counts as every
+  type the fight's cards have or name. A reborn or summoned-back copy is made from its card and loses it; an exact
+  copy keeps it. (log: a gem effect for one type reached such a minion, 1 fight.) "Your spells that target friendly
+  minions cast twice" does not double gems played by a minion in combat (log: 6 per minion, as without it).
 - "Your battlecries trigger twice" (`extra_battlecries`, count = extra runs) works like the deathrattle one: the
   biggest count among living minions and player cards applies. Player cards (a spell's enchantment) may also own
   "your deathrattles trigger extra times". "The rightmost other friendly minion with a battlecry" only knows

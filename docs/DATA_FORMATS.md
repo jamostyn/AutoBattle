@@ -115,6 +115,8 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   `reaches_attack`, required there: the Attack that sets it off when crossed);
   optional `each_excess: true` (only with trigger `excess_summon`: fire once for each minion that
   did not fit instead of once per summoning effect);
+  optional `first: true` (only with trigger `start_of_combat`: runs before the minions' Start of Combat, its deaths
+  handled right after; app 0.1.11 on);
   optional `limit` (most runs each combat,
   left out when there is none); optional `event_trigger` (a trigger: only
   minions with an effect on it set the effect off, e.g. "a friendly Rally
@@ -186,8 +188,9 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   - `set_health`: `target` (an enemy or event target, as for `damage`), `amount` (the new health)
   - `buff` may have `tavern_spell: true` (adds the warband's `spell_bonus`)
     and `plus_stat` `target_attack`/`target_health` (each target's own stat)
+  - `all_types` (no fields; trigger `always`): the minion has every minion type (app 0.1.11 on)
   - `extra_deathrattles` / `extra_battlecries`: `count` (only with trigger `always`, which goes
-    with nothing else but these and the aura actions: `aura_attack`, `aura_per_dead`, `aura_per_hero_damage`, `aura_hero_low`).
+    with nothing else but these, `all_types` and the aura actions: `aura_attack`, `aura_per_dead`, `aura_per_hero_damage`, `aura_hero_low`).
     A player card may own either of these two and `aura_attack`
   - `copy_deathrattles`: `count`: the owner gains the deathrattles of the
     first `count` other friendly deathrattle minions, left to right, except
@@ -240,7 +243,9 @@ don't count). Any summon may set `only_one: true` (skipped while a minion
 of that name is already on its side; an avenge summon also stops counting
 deaths meanwhile). An
 entry may hold `"newer_effects"` beside `"effects"`: an app that can run the newer ones uses them, else the plain
-ones (apps up to 0.1.7 read only `"effects"`; 0.1.8 refuses `logged_amount` and so uses them too), so a card doesn't lose its effect in an older app. An
+ones (apps up to 0.1.7 read only `"effects"`; 0.1.8 refuses `logged_amount` and so uses them too; up to 0.1.10
+refuse `all_types` and `first`). These also reach `library.json` through card data import; an older app refuses a
+library that holds them, as with `logged_amount`, so a card doesn't lose its effect in an older app. An
 attached card's entry may add `"copies_deathrattle_of": N` (1-3): the card
 carries a copy of another minion's deathrattles, that minion named by card
 number in its value N. Import makes the copied minion from the card file

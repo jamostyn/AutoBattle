@@ -39,6 +39,8 @@
    `get_effect`.
 4. Tests (engine, the form); `docs/DATA_FORMATS.md`. A test that reads the private card catalog (real card ids)
    goes in `data/tests/`, not `tests/`; `tests/__init__.py` loads it.
+5. A switch tied to one trigger (`each_excess`, `first`) is checked in `models.validate_effect`. Added to an existing
+   catalog entry, it goes in `newer_effects`; check the card data with the released apps' code.
 
 ## New trigger (e.g. "when this attacks")
 1. `vocabulary.py`: constant + `TRIGGERS`.
