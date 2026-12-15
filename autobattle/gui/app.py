@@ -1,0 +1,146 @@
+"""The main window: Back and Forward, seven tabs (Minions, Player cards, Warbands, Battle, Tavern, Game versions,
+Game replay) and program start."""
+
+import hashlib
+import tkinter as tk
+import traceback
+from contextlib import contextmanager
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+from .. import card_data_check, compat, old_names, paths
+from ..card_file import BUILDS_DIR
+from ..catalog_minions import add_from_card_data
+from ..custom import load_scripts
+from ..library import DEFAULT_PATH, Library
+from ..models import DataError
+from . import app_identity
+from .app_shell import AppShell
+from .battle_tab import BattleTab
+from .log_saver import LogSaver
+from .minions_tab import MinionsTab
+from .navigation import Navigator, main_spots
+from .player_cards_tab import PlayerCardsTab
+from .replay_tab import ReplayTab
+from .tavern_tab import TavernTab
+from .versions_tab import VersionsTab
+from .warbands_tab import WarbandsTab
+from .widgets import PAD, Prompts
+from .window_fit import fit_window
+
+START_SIZE = (1100, 680)  # the size the window opens at, cut to the screen; its smallest size comes from its content
+
+
+def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=None, tavern_options=None):
+    """Fill root with the tabs and a Back / Forward bar above them. Returns the notebook (tests look inside it;
+    its `navigator` is the Back / Forward part).
+    builds_folder: where per-build card files live (tests pass an empty one).
+    replay_options: keyword arguments for the Game replay tab (tests pass fake logs).
+    tavern_options: keyword arguments for the Tavern tab (tests pass fake cards)."""
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both", expand=True, padx=PAD, pady=PAD)
+    warbands = WarbandsTab(notebook, library, prompts)
+    battle = BattleTab(notebook, library, prompts)
+
+    def library_changed():
+        players.refresh()
+        warbands.refresh()
+        battle.refresh()
+        versions.refresh()
+
+    versions = VersionsTab(notebook, library, prompts, folder=builds_folder)
+    minions = MinionsTab(notebook, library, prompts, on_change=library_changed)
+    players = PlayerCardsTab(notebook, library, prompts, on_change=library_changed)
+    replay = ReplayTab(notebook, prompts, **(replay_options or {}))
+    tavern = TavernTab(notebook, prompts, **(tavern_options or {}))
+    # Tabs in three groups: what you build (Minions, Player cards, Warbands), what simulates
+    # (Battle, Tavern), what comes from real games (Game versions, Game replay).
+    for tab, label in [(minions, "Minions"), (players, "Player cards"), (warbands, "Warbands"),
+                       (battle, "Battle"), (tavern, "Tavern"), (versions, "Game versions"),
+                       (replay, "Game replay")]:
+        notebook.add(tab, text=label)
+
+    def tab_changed(_):
+        library_changed()
+        if notebook.select() == str(replay):
+            replay.refresh()   # a game played since the app started shows up without "Look again"
+    notebook.bind("<<NotebookTabChanged>>", tab_changed)
+    notebook.navigator = Navigator(root, notebook, main_spots(minions, players, warbands, tavern, replay))
+    return notebook
+
+
+ALREADY_OPEN = ("Autobattler Helper is already open, so it wasn't opened a second time: two windows would save over "
+                "each other's minions and warbands. Look for its window (or close it first).")
+CLOSING_S = 5   # a copy that is just closing (a restart after an update) gets this long to finish
+
+
+@contextmanager
+def only_copy(path, wait_s=CLOSING_S):
+    """True inside while this is the only open copy working on this library, else False. When the system can't
+    say (no lock possible there), True: ``Library.save`` still never writes over what another copy saved."""
+    name = hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:16]
+    lock = compat.only_one(paths.state_path(f"open-{name}.lock"), wait_s)
+    try:
+        lock.__enter__()
+    except BlockingIOError:
+        yield False
+        return
+    except OSError:
+        yield True
+        return
+    try:
+        yield True
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def main(path=DEFAULT_PATH):
+    with only_copy(path) as alone:
+        if alone:
+            return run(path)
+    root = tk.Tk()
+    root.withdraw()
+    messagebox.showinfo(app_identity.APP_NAME, ALREADY_OPEN, parent=root)
+    root.destroy()
+    return 0
+
+
+def run(path):
+    app_identity.set_name()  # before Tk exists
+    root = tk.Tk()
+    app_identity.set_icon(root, app_identity.APP_NAME)
+    prompts = Prompts(root)
+
+    def unexpected(kind, value, trace):
+        # Any error that is not a DataError is a bug: show it instead of dying silently.
+        messagebox.showerror("Unexpected error", "".join(traceback.format_exception(kind, value, trace)),
+                             parent=root)
+    root.report_callback_exception = unexpected
+    try:
+        library = Library.load(path)
+    except DataError as problem:
+        messagebox.showerror("Problem", str(problem), parent=root)
+        root.destroy()
+        return 1
+    try:
+        library.scripts = load_scripts()
+    except DataError as problem:  # a broken effect file should not stop the app
+        messagebox.showerror("Problem with an effect file", str(problem), parent=root)
+    try:
+        # the card catalog's minions, in memory (never saved)
+        problems = add_from_card_data(library, paths.state_path(old_names.FILE_NAME))
+    except Exception as problem:  # whatever it is, the app starts: the Minions list then may show only the user's own
+        problems = [str(problem) if isinstance(problem, DataError)
+                    else f"The card data couldn't be loaded ({type(problem).__name__}: {problem})."]
+        loaded = False
+    else:
+        loaded = bool(library.catalog)
+    card_data_check.told_at_start(loaded)
+    LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
+    notebook = build_app(root, library, prompts)
+    shell = AppShell(root, prompts, notebook, card_problems=problems)
+    library.on_aside = shell.saved_aside
+    fit_window(root, START_SIZE)   # smallest size = what the tabs and bars ask for, re-measured while it runs
+    root.after(500, shell.start)
+    root.mainloop()
+    return 0

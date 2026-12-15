@@ -1,0 +1,127 @@
+name: Release
+
+# Runs only in the public repository, when a version tag (v0.2.0, ...) is pushed. On a Mac with an
+# Apple chip and on Windows: install the pinned tools, run the whole test suite, build the app, run
+# the built app's own --self-test, work out its SHA-256, and attach both to a DRAFT GitHub Release.
+# ONE small job ("draft") makes that draft first (or reuses the tag's existing draft or release);
+# the build jobs only upload to it. Drafts do not lock a tag, so two jobs each creating one made two.
+# Any failing step stops that platform. A last job ("publish") runs only when the draft job and BOTH
+# builds succeeded: it checks that the release holds each app and its .sha256, then publishes it
+# (users' apps only see a published release). If anything failed, the release stays a draft. A
+# re-run on an already published release changes nothing. Nothing is signed (that costs money).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the draft release and attach files; nothing else
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false   # a re-run waits its turn; it never races another
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Make the draft release, or reuse the one for this tag
+        run: |
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fxq "$TAG"; then
+            echo "A release (draft or published) for $TAG exists; reusing it."
+          else
+            awk -v v="${TAG#v}" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+            gh release create "$TAG" --draft --title "Autobattler Helper ${TAG#v}" --notes-file notes.md
+          fi
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: false   # one system failing should not hide the other's result
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The tag must match the version inside the program
+        shell: bash
+        run: |
+          version="$(python -c "import autobattle; print(autobattle.__version__)")"
+          test "v$version" = "$TAG" || { echo "Tag $TAG but the program says version $version"; exit 1; }
+      - name: Check Tk works
+        run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
+      - name: Tests (the whole suite)
+        shell: bash
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+      # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
+      - name: Name the failing tests
+        if: failure()
+        shell: bash
+        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
+      - name: Build the Mac app
+        if: runner.os == 'macOS'
+        run: bash build_mac.sh
+      - name: Test the built Mac app
+        if: runner.os == 'macOS'
+        run: |
+          "dist/Autobattler Helper.app/Contents/MacOS/Autobattler Helper" --self-test
+          "dist/Autobattler Helper.app/Contents/MacOS/Autobattler Helper" --check-helpers
+          python -c "import platform; assert platform.machine() == 'arm64', platform.machine()"
+      - name: Build the Windows app
+        if: runner.os == 'Windows'
+        run: powershell -ExecutionPolicy Bypass -File build_exe.ps1 -NoShortcuts
+      - name: Test the built Windows app
+        if: runner.os == 'Windows'
+        run: |
+          $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--self-test", "$PWD\dist\check.txt" -Wait -PassThru
+          Get-Content dist\check.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $p = Start-Process -FilePath "dist\AutobattlerHelper-windows-x64.exe" -ArgumentList "--check-helpers", "$PWD\dist\check.txt" -Wait -PassThru
+          Get-Content dist\check.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Attach to the draft release (made by the draft job)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then asset="AutobattlerHelper-mac-arm64.zip"; else asset="AutobattlerHelper-windows-x64.exe"; fi
+          cat "dist/$asset.sha256"
+          gh release upload "$TAG" "dist/$asset" "dist/$asset.sha256" --clobber
+
+  publish:
+    needs: [draft, build]   # no "if:" line: it runs only when the draft job and both builds succeeded
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Publish the release when it holds every file
+        run: |
+          release="$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -c --arg tag "$TAG" '[.[] | select(.tag_name == $tag)][0]')"
+          test "$release" != "null" || { echo "No release for $TAG"; exit 1; }
+          names="$(echo "$release" | jq -r '.assets[].name')"
+          for file in AutobattlerHelper-mac-arm64.zip AutobattlerHelper-mac-arm64.zip.sha256 \
+                      AutobattlerHelper-windows-x64.exe AutobattlerHelper-windows-x64.exe.sha256; do
+            echo "$names" | grep -Fxq "$file" || { echo "The release lacks $file; it stays a draft."; exit 1; }
+          done
+          if [ "$(echo "$release" | jq -r '.draft')" = "false" ]; then
+            echo "$TAG is already published; nothing to do."
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest
+          echo "Published $TAG."

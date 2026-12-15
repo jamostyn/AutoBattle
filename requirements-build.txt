@@ -1,0 +1,9 @@
+# Build-time tools only; the app itself needs nothing but Python (standard library).
+# Pinned so a build today and a build next year are the same (versions tried 2026-12-11).
+# On Windows pip also adds pefile and pywin32-ctypes, which PyInstaller asks for there.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+macholib==1.16.4
+packaging==26.4
+setuptools==84.2.1
