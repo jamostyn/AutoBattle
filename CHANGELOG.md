@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-14
+- Overlay: "Best order, last fight" under the odds opens the Best order window for the newest fight: the ten best
+  orders of your minions against that opponent, with pictures and numbers. Only one Best order window is open at a
+  time, from the overlay or the Game replay tab.
+- Card data: a minion whose attack also hits the target and a minion beside it with its full Attack was missing, so
+  the odds showed almost no chance in fights that were won. Another minion that grows when a friend dies was missing
+  too. Both come with the card data: import it again after updating.
+
 ## [0.1.9] - 2026-12-14
 - Mac: card pictures (fight replays, overlay) and card files for other game versions download again. They
   failed without a word, so most minions showed only their name.

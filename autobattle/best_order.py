@@ -46,11 +46,15 @@ def load_data():
 
 
 def find_fight(path, key, read=read_replay, load=load_data):
-    """The fight `key` (game, fight number) of a replay file. Raises DataError when it can't be searched."""
+    """The fight `key` (game, fight number) of a replay file; a third part, the time the fight began, must match
+    too (the overlay's live log can start over, and then game 1 fight 3 is another fight). Raises DataError when
+    it can't be searched."""
     replay = read(path)
-    fight = next((f for f in replay.fights if (f.combat.game, f.combat.number) == key), None)
+    fight = next((f for f in replay.fights if (f.combat.game, f.combat.number) == tuple(key[:2])), None)
     if fight is None:
         raise DataError("The log doesn't show both boards of that fight.")
+    if len(key) > 2 and key[2] and fight.combat.time != key[2]:
+        raise DataError("That fight is no longer in the game's log (the log started over).")
     if fight.duos is None and getattr(fight.combat, "teams_unread", False):
         raise DataError("The four boards of this Duos fight could not be read from the log, so its orders can't be compared.")
     cards, catalog, status = load()

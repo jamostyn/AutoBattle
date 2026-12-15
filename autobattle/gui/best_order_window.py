@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import font as tkfont, ttk
 
 from .. import order_text
+from ..order_text import TITLE
 from ..best_order import Search, your_cards
 from ..card_art import CARD
 from ..order_search import Row, Tally
@@ -27,8 +28,23 @@ MOVED, PLAIN, FAINT = "#b04a00", "#202020", "#606060"
 MOVED_FILL = "#fff0dc"
 
 
+_open = []   # the one "Best order" window open now, wherever it was opened from: one helper crew at a time
+
+
+def open_order_window(parent, beside, orderer, prompts, path, key):
+    """Open the "Best order" window for fight `key` of `path` beside `parent` (beside: widgets.open_beside;
+    orderer: BestOrderWindow; tests swap both). The Game replay tab and the overlay both open it only through here.
+    Returns False, and brings the open one to the front, when one is already open."""
+    shown = [window for window in _open if window.winfo_exists()]
+    if shown:
+        shown[0].lift()
+        return False
+    _open[:] = [beside(parent, TITLE, lambda window, close: orderer(window, prompts, path, key, close))]
+    return True
+
+
 class BestOrderWindow(ttk.Frame):
-    """path, key: the replay file and the fight in it ((game, fight number))."""
+    """path, key: the replay file and the fight in it ((game, fight number), optionally with the time it began)."""
 
     preferred_size = (1000, 720)
 

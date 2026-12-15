@@ -14,9 +14,8 @@ from ..game_story import describe_game, describe_turn, read_stories, turn_summar
 from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, delete_dropped,
                            load_decisions, session_of, set_decision, still_there)
 from ..models import DataError
-from ..order_text import TITLE as ORDER_TITLE
 from .battle_view import BattleViewer
-from .best_order_window import BestOrderWindow
+from .best_order_window import BestOrderWindow, open_order_window
 from .widgets import PAD, in_background, button_row, guarded, open_beside, open_dialog
 from .window_fit import limit_panes
 
@@ -69,7 +68,6 @@ class ReplayTab(ttk.Frame):
         self.dialog = dialog
         self.viewer = viewer
         self.beside, self.orderer = beside, orderer   # the "Best order" window, which leaves this one usable
-        self.order_window = None                      # the one open now: one search at a time
         self.folders = folders   # the test-copy folder setting (export_folder)
         self.pick_folder = pick_folder or (lambda: filedialog.askdirectory(parent=self, title=EXPORT_TITLE))
         self.games, self.convert = games, convert   # the saved game records' folder; log -> records
@@ -293,11 +291,9 @@ class ReplayTab(ttk.Frame):
         key = self._chosen_fight()
         if key is None:
             raise DataError("Pick a turn first.")
-        if self.order_window is not None and self.order_window.winfo_exists():
-            self.order_window.lift()
+        path = still_there(self.read_path, self.archive)
+        if not open_order_window(self, self.beside, self.orderer, self.prompts, path, key):
             raise DataError("A \"Best order\" window is already open. Close it first.")
-        path, prompts, orderer = still_there(self.read_path, self.archive), self.prompts, self.orderer
-        self.order_window = self.beside(self, ORDER_TITLE, lambda window, close: orderer(window, prompts, path, key, close))
 
     def read_other(self):
         path = self.prompts.open_file("Choose a Power.log")

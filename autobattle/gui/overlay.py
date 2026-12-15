@@ -35,9 +35,10 @@ from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
 from . import app_identity
 from .art_loader import ArtLoader
+from .best_order_window import BestOrderWindow, open_order_window
 from .log_saver import LogSaver
 from .odds_worker import OddsWorker
-from .widgets import Prompts
+from .widgets import Prompts, open_beside
 from .window_fit import nudge_onto_screen, screen_size
 
 TICK_MS = 1000            # one look at the log a second, as asked
@@ -48,6 +49,11 @@ SAVE_TICKS = 300          # save copies of the logs every ~5 minutes (and at sta
 ALPHAS = (1.0, 0.85, 0.7, 0.55)
 DEFAULT_ALPHA = 0.85
 EMPTY = "-"               # shown for an empty list
+# The "Best order" click target under the odds (owner's request): same text in every state; a click it can't
+# act on says why in its place for a moment. Its texts are counted in the width the one-line view keeps.
+ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT = "Best order, last fight", "No fight yet", "Already open"
+ORDER_TEXTS = (ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT)
+MESSAGE_MS = 3000
 COLORS = {"bg": "#1e1e1e", "text": "#f0f0f0", "dim": "#9a9a9a", "tavern": "#f2d27a",
           "spell": "#9fd3ff", "opponent": "#ff9f8f"}
 # Portable named fonts: Tk maps them to each system's own UI font.
@@ -77,7 +83,7 @@ class Overlay:
 
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
                  saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None,
-                 on_problems=None):
+                 on_problems=None, beside=open_beside, orderer=BestOrderWindow):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
@@ -87,7 +93,10 @@ class Overlay:
         on_close: called once when the overlay has closed (the app uses it to update its menu).
         on_problems: called on the window thread with new card-data lines (cards whose base stats in the
             log differ from the card file), for the app's Help > Card data problems list.
-        games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are."""
+        games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are.
+        beside, orderer: open the "Best order" window for the last fight (tests swap both)."""
+        self.beside, self.orderer = beside, orderer
+        self._message_job = None
         self.games_dir, self.recorder = games_dir, None
         self.detailed = detailed
         self.odds, self.odds_worker = odds, odds_worker
@@ -126,6 +135,8 @@ class Overlay:
         self.compact.grid(row=0, column=0, sticky="nw")
         self._ruler = self._label(self.compact_box, "", COLORS["text"], TEXT_FONT)   # never shown: measures texts
         self._ruler.config(wraplength=ODDS_WIDTH)
+        self.order_links = [self._order_link(self.compact_box)]
+        self.order_links[0].grid(row=1, column=0, sticky="w", pady=(2, 0))
         self.compact_box.pack(anchor="w")
         self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
         frame = tk.Frame(self.full, bg=COLORS["bg"])  # its lists; the hovered card sits beside them
@@ -145,6 +156,8 @@ class Overlay:
         self.odds_labels = [self._label(frame, "", COLORS["dim"], TEXT_FONT) for _ in range(KEEP)]
         for label in self.odds_labels:
             label.config(wraplength=ODDS_WIDTH)
+        self.order_links.append(self._order_link(frame))
+        self.order_links[1].pack(anchor="w", pady=(2, 0))
         self.headings, self.lists = {}, {}
         for which, text, color in (("warband", "Your warband", "text"), ("tavern", "Tavern", "tavern"),
                                    ("spells", "Tavern spell", "spell"), ("opponent", "Last opponent", "opponent")):
@@ -166,11 +179,52 @@ class Overlay:
         self._set_view()
         for widget in (outer, self.compact_box, self.compact, self.full, frame, top, self.status, *frame.winfo_children(),
                        self.details):
-            if widget not in (self.close_button, self.menu_button):
+            if widget not in (self.close_button, self.menu_button, *self.order_links):
                 self._draggable(widget)
 
     def _label(self, parent, text, color, font):
         return tk.Label(parent, text=text, fg=color, bg=COLORS["bg"], font=font, justify="left")
+
+    def _order_link(self, parent):
+        """The "Best order, last fight" click target: dim until there is a fight; right-click still gives the menu."""
+        link = self._label(parent, ORDER_TEXT, COLORS["dim"], TEXT_FONT)
+        link.config(cursor="hand2")
+        link.bind("<Button-1>", lambda _: self.order_last())
+        for button in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
+            link.bind(button, self._show_menu)
+        return link
+
+    def order_last(self):
+        """Open the "Best order" window for the newest fight in the log followed, beside the overlay. With no fight
+        yet, or with such a window already open (one search at a time), the link says so for a moment instead."""
+        key = self.odds.last_fight() if self.odds is not None else None
+        if key is None or self.follower is None:
+            return self._say(NO_FIGHT_TEXT)
+        if not open_order_window(self.window, self.beside, self.orderer, self.prompts, self.follower.path, key):
+            self._say(ALREADY_OPEN_TEXT)
+
+    def _say(self, text):
+        for link in self.order_links:
+            self._set(link, text)
+        if self._message_job is not None:
+            self.window.after_cancel(self._message_job)
+        self._message_job = self.window.after(MESSAGE_MS, self._unsay)
+
+    def _unsay(self):
+        self._message_job = None
+        if self.window.winfo_exists():
+            for link in self.order_links:
+                self._set(link, ORDER_TEXT)
+
+    def order_link_text(self):
+        """What the "Best order" link says now (tests read the window through this)."""
+        return self.order_links[0].cget("text")
+
+    def _render_order_links(self):
+        ready = self.odds is not None and self.odds.last_fight() is not None
+        for link in self.order_links:
+            if link.cget("fg") != COLORS["text" if ready else "dim"]:
+                link.config(fg=COLORS["text" if ready else "dim"])
 
     def _make_menu(self):
         menu = tk.Menu(self.window, tearoff=False)
@@ -235,6 +289,7 @@ class Overlay:
         return self.compact.cget("text")
 
     def render(self):
+        self._render_order_links()
         if not self.detailed:  # only the odds line: nothing else is drawn, no picture is fetched
             self._render_compact(self.odds.entries if self.odds else [])
             return
@@ -258,7 +313,7 @@ class Overlay:
             self._ruler.config(text=text)
             return self._ruler.winfo_reqwidth()
         digit = max("0123456789", key=lambda d: width(d * 10))
-        return max(map(width, widest_compacts(entries, digit)))
+        return max(map(width, [*widest_compacts(entries, digit), *ORDER_TEXTS]))
 
     def _render_compact(self, entries):
         room = self._compact_room(entries)
@@ -443,6 +498,9 @@ class Overlay:
         if self.closed:
             return
         self.closed = True
+        if self._message_job is not None:
+            self.window.after_cancel(self._message_job)
+            self._message_job = None
         if self._job is not None:
             self.window.after_cancel(self._job)
             self._job = None

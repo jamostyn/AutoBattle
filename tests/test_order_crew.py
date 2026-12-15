@@ -178,6 +178,11 @@ class BestOrderTests(unittest.TestCase):
             self.assertIn("(missing)", " ".join(fight.rough))
             with self.assertRaisesRegex(DataError, "both boards"):
                 best_order.find_fight(path, (9, 9), load=lambda: data)
+            # The overlay's key carries the fight's start time: a log that started over is another fight.
+            time = best_order.read_replay(path).fights[1].combat.time
+            self.assertTrue(best_order.find_fight(path, (1, 2, time), load=lambda: data).label)
+            with self.assertRaisesRegex(DataError, "no longer in the game's log"):
+                best_order.find_fight(path, (1, 2, "00:00:00.0"), load=lambda: data)
 
     def test_the_question_keeps_the_last_view(self):
         """Catches: a stopped search that shows nothing, or is called finished."""

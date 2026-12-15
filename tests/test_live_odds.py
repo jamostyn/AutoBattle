@@ -134,6 +134,17 @@ class PiecesTests(Case):
             board.update([combat], self.follower.reader)
         self.assertEqual([e.number for e in board.entries], [2, 3])
 
+    def test_the_last_fight_is_the_newest_one_shown(self):
+        # Catches: the overlay's "Best order" opening an older fight, or failing before any fight.
+        board = OddsBoard(self.cards, {}, lambda *a: None)
+        self.assertIsNone(board.last_fight())
+        combat = self.combat()
+        for number in (1, 2):
+            combat.number = number
+            board.update([combat], self.follower.reader)
+        self.assertEqual(board.last_fight(), (combat.game, 2, combat.time))
+        self.assertTrue(combat.time)
+
     def test_unknown_cards_say_so_instead_of_odds(self):
         # Catches: a crash, or numbers made up, for a board that cannot be built.
         board = OddsBoard({}, {}, lambda e, c, n: simulate_entry(e, c, {}, {}, n, STAGES))
