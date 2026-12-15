@@ -516,6 +516,9 @@ LONGEST = OddsEntry(1, 1, "A Hero With Quite A Long Name", rough=["A long card n
 class FakeOdds:
     entries = []
 
+    def last_fight(self):
+        return None
+
     def lines(self):
         return [format_line(LONGEST)] * 3
 
@@ -566,6 +569,12 @@ class OverlayWindowTests(SizeCase):
                 top.update()
                 sizes.setdefault((top.winfo_reqwidth(), top.winfo_reqheight()), overlay.compact_line())
             self.assertEqual(len(sizes), 1, sizes)
+        from autobattle.gui.overlay import ORDER_TEXTS   # the "Best order" link's messages keep the width too
+        for text in ORDER_TEXTS:
+            overlay._say(text)
+            top.update()
+            sizes.setdefault((top.winfo_reqwidth(), top.winfo_reqheight()), text)
+        self.assertEqual(len(sizes), 1, sizes)
         overlay.problem = "The log file is locked by another program, " * 4   # a long text still shows whole
         overlay.render()
         top.update()

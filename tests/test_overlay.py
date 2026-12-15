@@ -223,6 +223,43 @@ class OverlayWindowTests(unittest.TestCase):
         self.assertEqual(overlay.shown_odds(), [])
         self.assertEqual(self.overlay().shown_odds(), [])
 
+    def test_best_order_link_opens_one_window_for_the_last_fight(self):
+        # Catches: the wrong fight or file handed over, a second search on top of the first, a click with no fight
+        # that fails silently, or a link that drags the overlay instead of opening the window.
+        from autobattle.gui import best_order_window
+        from autobattle.gui.overlay import ALREADY_OPEN_TEXT, NO_FIGHT_TEXT, ORDER_TEXT
+        self.addCleanup(best_order_window._open.clear)
+        made = []
+
+        class Opened:
+            def winfo_exists(self):
+                return True
+
+            def lift(self):
+                made.append("lifted")
+
+        def beside(parent, title, make_content):
+            made.append(make_content(None, None))
+            return Opened()
+        board = OddsBoard({}, {}, lambda *args: None)
+        overlay = self.overlay(odds=board, detailed=False, log_path=self.log, beside=beside,
+                               orderer=lambda window, prompts, path, key, close: (path, key))
+        overlay.order_last()
+        self.assertEqual((made, overlay.order_link_text()), ([], NO_FIGHT_TEXT))
+        overlay._unsay()
+        board.entries = [OddsEntry(1, 1, "Old"), OddsEntry(2, 5, "New", time="21:30:05.1")]
+        overlay.tick()
+        self.assertEqual(overlay.order_link_text(), ORDER_TEXT)
+        overlay.order_last()
+        self.assertEqual(made, [(self.log, (2, 5, "21:30:05.1"))])
+        overlay.order_last()
+        self.assertEqual(made[1:], ["lifted"])
+        self.assertEqual(overlay.order_link_text(), ALREADY_OPEN_TEXT)
+        for link in overlay.order_links:
+            self.assertFalse(link.bind("<B1-Motion>"))
+        overlay.toggle_details()
+        self.assertTrue(overlay.order_links[1].winfo_manager())
+
     def test_default_view_is_one_odds_line_and_details_toggle(self):
         # Catches: anything but the odds line shown by default, pictures fetched while compact,
         # a toggle that leaves the lists empty or the menu label stale.

@@ -131,6 +131,8 @@ class ButtonTests(unittest.TestCase):
         log.parent.mkdir(parents=True)
         log.write_text("")
         stories, prompts, made = read_stories(story_log()), FakePrompts(), []
+        from autobattle.gui import best_order_window
+        self.addCleanup(best_order_window._open.clear)
 
         class Opened:
             def winfo_exists(self):

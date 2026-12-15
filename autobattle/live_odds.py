@@ -47,6 +47,7 @@ class OddsEntry:
     refined: str = ""                              # when the stats come from the real fight entities rather than the
                                                    # start copies: "fight start" / "board in" (DuosCombat.stage), shown
     notes: list = field(default_factory=list)      # cards whose base stats came from the log (FightSetup.notes)
+    time: str = ""                                 # when the fight began, as the log says (Combat.time)
 
 
 def side_cards(side):
@@ -249,7 +250,7 @@ class OddsBoard:
         side = combat.opponent
         hero = names.get(side.hero_card) or getattr(self.cards.get(side.hero_card), "name", "")
         entry = OddsEntry(combat.game, combat.number, hero,
-                          rough_cards(combat, self.cards, self.catalog, self.status, names))
+                          rough_cards(combat, self.cards, self.catalog, self.status, names), time=combat.time)
         entry.duos = duos is not None
         entry.unread = getattr(combat, "teams_unread", False) and duos is None
         self.entries = (self.entries + [entry])[-self.keep:]
@@ -272,6 +273,13 @@ class OddsBoard:
         fresh = list(dict.fromkeys(fresh))
         self._noted.update(fresh)
         return fresh
+
+    def last_fight(self):
+        """(game, fight number, time it began) of the newest fight shown, or None before the first: the fight
+        "Best order" looks at from the overlay (read_replay numbers fights the same way; the time tells a log
+        that started over)."""
+        newest = self.entries[-1] if self.entries else None
+        return (newest.game, newest.number, newest.time) if newest else None
 
     def lines(self):
         """Lines to show, newest first."""
