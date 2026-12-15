@@ -182,6 +182,8 @@ def _check_trigger_rules(effect, trigger, action):
         _check_int("At least (attack)", effect.get("at_least"), 1, V.MAX_STAT)
     elif "at_least" in effect:
         raise DataError("Only a 'once this reaches an Attack' effect has an 'at least' number.")
+    if effect.get(V.FIRST) and trigger != V.START_OF_COMBAT:
+        raise DataError("Only a Start of Combat effect can go first (before the minions' Start of Combat).")
     if effect.get(V.EACH_EXCESS) and trigger != V.EXCESS_SUMMON:
         raise DataError("Only a 'would summon a minion with no room' effect can fire for each extra minion.")
     if effect.get(V.EXCEPT_SUMMONED) and trigger != V.AVENGE:
@@ -464,6 +466,8 @@ def describe_effect(effect):
         when += f" [only minions with '{V.TRIGGERS[effect[V.EVENT_TRIGGER]]}']"
     if effect.get(V.EACH_EXCESS):
         when += " [for each minion with no room]"
+    if effect.get(V.FIRST):
+        when += " [first: before the minions' Start of Combat]"
     who = V.TARGETS[action][effect["target"]] if action in V.TARGETS else ""
     only = f" of type {effect['type']}" if effect.get("type") else ""
     def number(field_name):
@@ -582,6 +586,8 @@ def describe_effect(effect):
         what = f"your deathrattles trigger {effect['count']} extra time{'s' if effect['count'] > 1 else ''}"
     elif action == V.EXTRA_BATTLECRIES:
         what = f"your battlecries trigger {effect['count']} extra time{'s' if effect['count'] > 1 else ''}"
+    elif action == V.ALL_TYPES:
+        what = "this minion has every minion type"
     elif action == V.GAME_BUFF:
         whose = "all your minions" if effect["group"] == V.EVERY_MINION else f"your {effect['group']}"
         what = f"give {whose} +{number('attack')}/+{number('health')} this game, wherever they are"

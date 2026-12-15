@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.11] - 2026-12-15
+- Odds: a minion with "has all minion types" now counts as every type, so effects for one type reach it.
+- Odds: a hero power that acts at the start of a fight through a mark on a minion now acts before the minions'
+  own start-of-fight effects, as in the game.
+- Odds: both players' hero powers now act at the start of a fight before any minion does, as in the game (one
+  side's minions could act before the other side's hero power, which gave ties that can't happen).
+- Card data: a minion that buffs another Pirate whenever a card is added to your hand was missing (fights that were
+  won showed no chance).
+- Import the card data again after updating: the first, second and last fixes need the new card data.
 
 ## [0.1.10] - 2026-12-14
 - Overlay: "Best order, last fight" under the odds opens the Best order window for the newest fight: the ten best

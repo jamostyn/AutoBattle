@@ -466,6 +466,62 @@ class AttachedTests(unittest.TestCase):
         fight._resolve_deaths(fight.sides[0], fight.sides[1])
         self.assertEqual([f.name for f in fight.sides[0].fighters], ["Tok", "Tok"])
 
+    def test_all_types_gift_makes_its_host_every_type_named_in_the_fight(self):
+        """Catches: the all-types rule ignored (host not buffed as a Quilboar), a minion name or 'every minion'
+        taken for a type, the reborn copy keeping the types the gift gave (the gift stays behind)."""
+        pal = mk("Pal", 1, 5, effects=[fx(V.START_OF_COMBAT, V.BUFF, target=V.ALL_FRIENDS, type="Quilboar",
+                                          attack=1, health=1),
+                                       fx(V.DEATHRATTLE, V.GAME_BUFF, group="Pal", attack=1, health=1),
+                                       fx(V.DEATHRATTLE, V.GAME_BUFF, group=V.EVERY_MINION, attack=1, health=1)])
+        card = PlayerCard("Amalgam", V.ATTACHED, [fx(V.ALWAYS, V.ALL_TYPES)])
+        validate_player_card(card)
+        entry = {"card": "A", "count": 1, "values": [], "player_card": "Amalgam"}
+        minions = {"Host": mk("Host", 2, 2, keywords=[V.REBORN]), "Pal": pal, "Plain": mk("Plain", 2, 2),
+                   "Boar": mk("Boar", 0, 1, types=["Beast"]), "Wall": mk("Wall", 0, 50)}
+        fight = Battle(minions, Warband("A", 1, [Slot("Host", attached=[entry]), Slot("Pal"), Slot("Plain")]),
+                       Warband("B", 1, [Slot("Wall")]), rng=random.Random(0), player_cards={"Amalgam": card})
+        self.assertEqual(sorted(fight.every_type), ["Beast", "Quilboar"])
+        side, enemy = fight.sides
+        fight._start_of_combat()
+        self.assertEqual([(f.name, f.attack) for f in side.fighters], [("Host", 3), ("Pal", 1), ("Plain", 2)])
+        side.fighters[0].health = 0
+        fight._resolve_deaths(side, enemy)
+        back = side.fighters[0]
+        self.assertEqual((back.name, back.health), ("Host", 1))
+        self.assertEqual(back.template.types, [])
+
+    def test_every_hero_power_starts_before_any_minions_start_of_combat(self):
+        """Catches: one side's minions starting before the other side's hero power (the sides' order is random)."""
+        power = PlayerCard("Power", V.HERO_POWER, [fx(V.START_OF_COMBAT, V.BUFF, target=V.ALL_FRIENDS, attack=1, health=0)])
+        foe = mk("Foe", 1, 9, effects=[fx(V.START_OF_COMBAT, V.BUFF, target=V.SELF, attack=1, health=0)])
+        for seed in SEEDS:
+            fight = player_battle([mk("Mine", 1, 9)], [foe], [power], seed=seed)
+            fight._start_of_combat()
+            self.assertEqual([line.split(" - ")[0].strip() for line in fight.log], ["A: Power", "B: Foe"], seed)
+
+    def test_a_first_start_of_combat_runs_before_the_minions_and_its_deaths_right_after(self):
+        """Catches: a 'first' effect run in board order (after the minion on its left), its deaths handled only
+        after every Start of Combat, the copy brought back running Start of Combat (destroyed again)."""
+        mark = PlayerCard("Mark", V.ATTACHED, [fx(V.START_OF_COMBAT, V.DESTROY, target=V.SELF, return_copy=True,
+                                                 first=True)])
+        validate_player_card(mark)
+        left = mk("Left", 1, 9, effects=[fx(V.START_OF_COMBAT, V.BUFF, target=V.SELF, attack=0, health=0,
+                                            plus_stat={"attack": "attack"})])   # doubles its attack
+        right = mk("Right", 1, 1, effects=[fx(V.DEATHRATTLE, V.BUFF, target=V.ALL_FRIENDS, attack=4, health=0),
+                                           fx(V.START_OF_COMBAT, V.BUFF, target=V.SELF, attack=100, health=0)])
+        entry = {"card": "M", "count": 1, "values": [], "player_card": "Mark"}
+        minions = {"Left": left, "Right": right, "Wall": mk("Wall", 0, 50)}
+        fight = Battle(minions, Warband("A", 1, [Slot("Left"), Slot("Right", attached=[entry])]),
+                       Warband("B", 1, [Slot("Wall")]), rng=random.Random(0), keep_log=True,
+                       player_cards={"Mark": mark})
+        fight._start_of_combat()
+        side = fight.sides[0]
+        self.assertEqual(side.fighters[0].attack, 10)        # (1 + 4) doubled: the deathrattle came first
+        self.assertEqual(sum("Right dies" in line for line in fight.log), 1)
+        self.assertEqual([(f.name, f.attack) for f in side.fighters], [("Left", 10), ("Right", 1)])  # no second SoC
+        with self.assertRaisesRegex(DataError, "Start of Combat"):
+            validate_effect(fx(V.DEATHRATTLE, V.DESTROY, target=V.SELF, first=True))
+
     def test_gift_gives_its_hosts_attack_to_a_friend_on_death(self):
         """Catches: a deathrattle carried by an enchantment (a made-up gift) not firing, or giving the wrong stat."""
         gift = [fx(V.DEATHRATTLE, V.BUFF, target=V.RANDOM_OTHER_FRIEND, attack=0, health=0, plus_stat={"attack": "attack"})]

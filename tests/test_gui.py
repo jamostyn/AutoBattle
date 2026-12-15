@@ -1176,6 +1176,24 @@ class DestroyWindowTests(WindowCase):
         self.assertTrue(editor.get_effect()[V.OWN_TIER])
         validate_effect(saved)
 
+    def test_form_saves_first_and_all_types(self):
+        """Catches: the 'first' box or the all-types rule not reaching the stored effect, 'first' kept off Start of Combat."""
+        editor = EffectEditor(self.holder, self.library, FakePrompts(), own_name="Me")
+        editor.trigger.set(V.TRIGGERS[V.START_OF_COMBAT])
+        editor.action.set(V.ACTIONS[V.DESTROY])
+        editor.show_details()
+        editor.first.set(True)
+        saved = editor.get_effect()
+        self.assertTrue(saved[V.FIRST])
+        validate_effect(saved)
+        editor.trigger.set(V.TRIGGERS[V.DEATHRATTLE])
+        editor.show_details()
+        self.assertNotIn(V.FIRST, editor.get_effect())
+        editor.trigger.set(V.TRIGGERS[V.ALWAYS])
+        editor.action.set(V.ACTIONS[V.ALL_TYPES])
+        editor.show_details()
+        self.assertEqual(editor.get_effect(), {"trigger": V.ALWAYS, "action": V.ALL_TYPES})
+
     def test_form_saves_attack_now_and_counter_growth(self):
         """Catches: 'they attack immediately' or the counter growth not reaching the stored effect."""
         editor = EffectEditor(self.holder, self.library, FakePrompts(), own_name="Me")
