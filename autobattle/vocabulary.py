@@ -462,6 +462,10 @@ DEITY_STATS = {"deity_attack": "attack", "deity_health": "health"}
 # A buff or "this game" bonus marked as a tavern spell also gives the player's tavern spell bonus
 # this game (read from the log, like the gem bonus): effect "tavern_spell": true.
 TAVERN_SPELL = "tavern_spell"
+# A number with a counter: when the owner carries counters read from the game log, the counter REPLACES the
+# number (the game's own current amount; card data may be from before a patch). Without logged counters (a
+# minion summoned in combat, one built by hand) the number stands.
+LOGGED_AMOUNT = "logged_amount"
 
 # --- The fields each action takes -------------------------------------------
 # models.validate_effect refuses any field not listed for the effect's action
@@ -473,20 +477,20 @@ COMMON_FIELDS = {"trigger", "action", "times", "limit", PER_TYPE, "avenge", AVEN
 # allowed where COUNTER_FIELDS lists the action. "type" limits it to one minion type.
 ACTION_FIELDS = {
     SUMMON: ({"minion", "count"}, {"attack", "health", KEEP_KEYWORDS, EXCEPT_SUMMONED, ONLY_ONE, ATTACKS_NOW,
-                                   OVERFLOW, DISCARD_HAND}),
-    BUFF: ({"target", "attack", "health"}, {"type", TAVERN_SPELL, WITH_KEYWORD, TIER_PARITY}),
+                                   OVERFLOW, DISCARD_HAND, LOGGED_AMOUNT}),
+    BUFF: ({"target", "attack", "health"}, {"type", TAVERN_SPELL, WITH_KEYWORD, TIER_PARITY, LOGGED_AMOUNT}),
     GIVE_KEYWORD: ({"target", "keyword"}, {"type", EXTRA_HITS}),
-    DAMAGE: ({"target", "amount"}, set()),
+    DAMAGE: ({"target", "amount"}, {LOGGED_AMOUNT}),
     CUSTOM: ({"script"}, set()),
     PLAY_GEM: ({"target"}, {"type"}),
-    GEM_BONUS: ({"attack", "health"}, set()),
-    SPELL_BONUS: ({"attack", "health"}, set()),
+    GEM_BONUS: ({"attack", "health"}, {LOGGED_AMOUNT}),
+    SPELL_BONUS: ({"attack", "health"}, {LOGGED_AMOUNT}),
     REMOVE_KEYWORDS: ({"target"}, {KEYWORD_LIST}),
     DESTROY: ({"target"}, {RETURN_COPY, RETURN_AFTER_LAST}),
     SUMMON_DEAD: ({"count"}, {"type", PLAIN}),
     SUMMON_RANDOM: ({"count"}, {"type", WITH_DEATHRATTLE, OWN_TIER}),
     SUMMON_FROM_HAND: ({"count", "pick"}, {"type", "attack", "health"}),
-    GAME_BUFF: ({"group", "attack", "health"}, {POOL_ONLY, TAVERN_SPELL}),
+    GAME_BUFF: ({"group", "attack", "health"}, {POOL_ONLY, TAVERN_SPELL, LOGGED_AMOUNT}),
     TRIGGER_DEATHRATTLES: ({"target"}, set()),
     TRIGGER_BATTLECRIES: ({"target"}, set()),
     SPLIT_STATS: ({"target"}, {"type"}),
@@ -510,7 +514,7 @@ ACTION_FIELDS = {
 }
 # On/off fields: true or left out.
 SWITCHES = {PER_TYPE, EACH_EXCESS, KEEP_KEYWORDS, EXCEPT_SUMMONED, RETURN_COPY, RETURN_AFTER_LAST, ONLY_ONE, POOL_ONLY,
-            WITH_DEATHRATTLE, OWN_TIER, ATTACKS_NOW, TAVERN_SPELL, PLAIN, ALSO_GET}
+            WITH_DEATHRATTLE, OWN_TIER, ATTACKS_NOW, TAVERN_SPELL, PLAIN, ALSO_GET, LOGGED_AMOUNT}
 # Actions that may be limited to one minion type ("give your Beasts +1/+1").
 TYPE_FILTER_ACTIONS = {action for action, (_, optional) in ACTION_FIELDS.items() if "type" in optional}
 

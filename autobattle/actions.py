@@ -33,8 +33,10 @@ def number(effect, field, moment):
     """An effect's number, plus the owner's counter if the effect adds one.
     A counter the owner does not have counts as 0."""
     counter = effect.get("counters", {}).get(field)
-    values = moment.owner.values if moment.values is None else moment.values
+    values = (moment.owner.values if moment.values is None else moment.values) or []
     extra = values[counter - 1] if counter and counter <= len(values) else 0
+    # logged_amount: counters read from the log are the game's own amount and replace the number.
+    base = 0 if counter and effect.get(V.LOGGED_AMOUNT) and any(values) else effect.get(field, 0)
     stat = effect.get("plus_stat", {}).get(field)
     if stat in V.HAND_TOTALS:
         extra += sum(max(getattr(f, V.HAND_TOTALS[stat]), 0) for f in moment.side.hand)
@@ -58,7 +60,7 @@ def number(effect, field, moment):
         extra += max(left.attack, 0) if left is not None else 0
     elif stat:  # a player card has no stats: 0. A dead owner keeps its last stats.
         extra += max(getattr(moment.owner, V.OWN_STAT_FIELDS[stat], 0), 0)
-    return effect.get(field, 0) + extra
+    return base + extra
 
 
 def in_group(template, group):

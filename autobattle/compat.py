@@ -8,6 +8,7 @@ free of ``sys.platform`` checks. (Window look and the app name/icon are ``gui/ap
 from __future__ import annotations
 
 import os
+import ssl
 import subprocess
 import sys
 import time
@@ -24,6 +25,16 @@ NO_CONSOLE = {"creationflags": 0x08000000} if IS_WIN else {}  # CREATE_NO_WINDOW
 # For subprocess: a program that keeps running after the app that started it has quit.
 DETACHED = ({"creationflags": 0x00000008 | 0x00000200}  # DETACHED_PROCESS | NEW_PROCESS_GROUP
             if IS_WIN else {"start_new_session": True})
+
+
+# Python on a Mac has no certificates of its own (the packaged app's bundled Python finds none); the system has.
+MAC_CA_FILE = "/etc/ssl/cert.pem"
+
+
+def tls_context() -> ssl.SSLContext:
+    """The certificates for every https download (updates, card pictures, card files): the system's
+    file on a Mac, Python's own elsewhere. A bare urlopen would fail in the packaged Mac app."""
+    return ssl.create_default_context(cafile=MAC_CA_FILE if IS_MAC and Path(MAC_CA_FILE).is_file() else None)
 
 
 def resource_path(name: str) -> Path:

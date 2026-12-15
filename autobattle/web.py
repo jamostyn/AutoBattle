@@ -5,13 +5,11 @@ and every redirect is checked the same way before it is followed. No window, no 
 to ask and what to do with the answer is the caller's business (``release_update.py``).
 """
 
-import ssl
 import urllib.request
-from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from . import __version__
-from .compat import IS_MAC
+from .compat import tls_context
 
 HOSTS = frozenset({"github.com", "api.github.com"})   # what the app asks: exact names, nothing that only ends alike
 # GitHub answers a download with a redirect to a file server of its own. Their names change
@@ -19,7 +17,6 @@ HOSTS = frozenset({"github.com", "api.github.com"})   # what the app asks: exact
 DOWNLOAD_DOMAIN = ".githubusercontent.com"
 HTTPS_PORT = 443
 TOKEN_HOST = "api.github.com"   # the only place a signed-in person's token is ever sent
-MAC_CA_FILE = "/etc/ssl/cert.pem"  # Python on a Mac has no certificates of its own; the system has
 
 
 class UnsafeAddress(Exception):
@@ -51,10 +48,6 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _context():
-    return ssl.create_default_context(cafile=MAC_CA_FILE if IS_MAC and Path(MAC_CA_FILE).is_file() else None)
-
-
 def prepare(url, headers, form=None):
     """(the request, the redirect rule) for an address. UnsafeAddress for a wrong place, or for a token
     (``Authorization``) that would go anywhere but to TOKEN_HOST. A request with a token or a form (which may
@@ -72,5 +65,5 @@ def open_url(url, headers, timeout, form=None):
     """The open reply; ``form``: fields to send (a POST). UnsafeAddress before anything is sent to a wrong place;
     network errors as urllib raises them."""
     request, redirects = prepare(url, headers, form)
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_context()), redirects)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()), redirects)
     return opener.open(request, timeout=timeout)

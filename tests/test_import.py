@@ -998,7 +998,7 @@ class EmptyBoardTests(LogCase):
 
 
 class LogBaseStatsTests(unittest.TestCase):
-    """A card the game changed (R57, Jack: "take from the log"): the log's base stats and tier for new copies."""
+    """A card the game changed (R57, owner's request: "take from the log"): the log's base stats and tier for new copies."""
 
     def reader_with(self, *creations):
         reader = LogReader()

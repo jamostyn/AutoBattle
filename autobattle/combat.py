@@ -124,7 +124,7 @@ class Side:
     fighters: list = field(default_factory=list)
     next_idx: int = 0  # position of the minion whose turn to attack comes next
     # Whether newcomers placed exactly at next_idx go before the next attacker
-    # (True) or take its turn (False). Checked against Jack's logs:
+    # (True) or take its turn (False). Checked against the owner's logs:
     # - after a minion attacks and lives, the turn belongs to the spot right
     #   of it: if it later dies, its summons attack next (log: 1 of 1);
     # - if the next attacker dies, its summons attack next; once that death is
@@ -375,7 +375,7 @@ class Battle:
         if amount <= 0 or not victim.alive:
             return
         # Resilient halves (rounded up) every hit except the one a minion takes
-        # back while it attacks (Jack's logs, 2026-12-09: halved 14/14 when
+        # back while it attacks (the owner's logs, 2026-12-09: halved 14/14 when
         # attacked, 2/2 for effect damage during an attack, 0/5 when attacking).
         # A golden resilient minion was seen halving twice (45 -> 23 -> 12, 2 of 2 hits).
         if victim is not self._striker:
@@ -587,7 +587,7 @@ class Battle:
         attacker.keywords.discard(V.STEALTH)
         self.note(f"{side.label}: {attacker} attacks {target}")
         yield self._fire_own_steps(V.ON_ATTACK, attacker, side, enemy, event=target)
-        # Rally: before the hit, like "whenever this attacks" (checked in Jack's
+        # Rally: before the hit, like "whenever this attacks" (checked in the owner's
         # logs 2026-12-09: 164 of 167 Rally attacks triggered before any damage).
         yield self._fire_own_steps(V.RALLY, attacker, side, enemy, event=target)
         yield self._fire_friends_steps(V.FRIEND_ATTACKS, side, enemy, event=attacker, skip=attacker)

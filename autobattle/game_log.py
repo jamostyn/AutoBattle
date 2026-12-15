@@ -21,7 +21,7 @@ PLAYER_NAME = re.compile(r"GameState\.DebugPrintGame\(\) - PlayerID=(\d+), Playe
 BUILD = re.compile(r"GameState\.DebugPrintGame\(\) - BuildNumber=(\d+)")
 CREATE_GAME = re.compile(r"^\s*CREATE_GAME")
 PLAYER = re.compile(r"^\s*Player EntityID=\d+ PlayerID=(\d+) GameAccountId=\[hi=(\d+)")
-# Base stats from the log (R57, Jack: "take from the log"): zones a NEW copy of a card is born in, and how
+# Base stats from the log (R57, owner's request: "take from the log"): zones a NEW copy of a card is born in, and how
 # often its creation values must be seen, all alike, before they count (checked on the three inbox games:
 # shop copies agree per game; copies born on the board or copied from another minion carry buffs).
 BASE_STAT_ZONES = ("SETASIDE", "HAND")
@@ -57,7 +57,7 @@ DAMAGE_CAP = re.compile(rf"tag=({DAMAGE_CAP_ON_TAG}|{DAMAGE_CAP_TAG}) value=(\d+
 GAME_STATE_TAG, GAME_OVER = "STATE", "COMPLETE"   # the line TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE
 COMBAT_VIEW = "2"  # BOARD_VISUAL_STATE value while a combat is on screen (1 = shop)
 
-# Log tag -> our keyword. Checked in Jack's logs 2026-12-09, except POISONOUS,
+# Log tag -> our keyword. Checked in the owner's logs 2026-12-09, except POISONOUS,
 # which never appeared there (name confirmed 2026-12-10 in HearthSim's python-hearthstone tag list).
 LOG_KEYWORDS = {
     "TAUNT": V.TAUNT,
@@ -261,7 +261,7 @@ class LogReader:
             return
         # Names come from every line, not only GameState ones: a new shop
         # minion is usually named first in a PowerTaskList or Options line
-        # (median 0.03 s later, vs 6 s, in Jack's logs, 2026-12-10).
+        # (median 0.03 s later, vs 6 s, in the owner's logs, 2026-12-10).
         if "entityName=" in line:
             for name, card in REF_NAME.findall(line):
                 self.card_names.setdefault(card, name)

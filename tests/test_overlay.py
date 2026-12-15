@@ -20,6 +20,7 @@ from autobattle.board_now import BoardNow, Seen, board_now
 from autobattle.card_art import CARD, SOURCES, art_path, cached, fetch_art
 from autobattle.card_file import CardInfo
 from autobattle.game_log import LogReader
+from autobattle.gui import art_loader
 from autobattle.gui.art_loader import MAX_HEIGHT, ArtLoader
 from autobattle.gui.log_saver import LogSaver
 from autobattle.gui import window_fit
@@ -362,7 +363,7 @@ class CardArtTests(FolderCase):
         self.assertEqual(list(self.folder.rglob("*")), [])
 
     def test_golden_card_uses_its_normal_cards_file(self):
-        # Catches: Jack's missing pictures — the art site has none for golden
+        # Catches: the owner's missing pictures — the art site has none for golden
         # ids ("_G": 404). A golden id must use the normal file: no download
         # of "_G", no second copy.
         png = b"\x89PNG\r\n\x1a\nnormal"
@@ -398,7 +399,7 @@ class CardArtTests(FolderCase):
         self.assertEqual(len(asked), 2)
 
     def test_older_golden_ids_use_the_normal_picture(self):
-        # Catches: Jack's missing overlay pictures — golden ids without "_G"
+        # Catches: the owner's missing overlay pictures — golden ids without "_G"
         # (e.g. TB_BaconUps_093) have no picture on the site, nor a mapping.
         def card(cid, name, golden):
             return CardInfo(cid, name, "MINION", 1, 1, 1, [], [], "", golden, battlegrounds=True)
@@ -453,13 +454,39 @@ class ArtLoaderTests(FolderCase):
         image = loader.image("FAKE_A", CARD, hidden_root())
         self.assertLessEqual(image.height(), MAX_HEIGHT[CARD])
 
-    def test_failed_picture_is_not_asked_for_again(self):
-        # Catches: hitting the network every second for a picture that does not exist.
-        fetch = FakeFetch(offline=True)
-        loader = ArtLoader(self.folder, fetch, threaded=False)
+    def test_failed_picture_is_said_and_asked_for_again_later(self):
+        # Catches: hitting the network every second for a picture that does not exist; and (owner's request: "still
+        # not seeing hardly any of the actual minion images") a failure that is silent and never retried until
+        # the app restarts. No window: a failed picture never reaches Tk.
+        fetch, now, said = FakeFetch(offline=True), [100.0], []
+        loader = ArtLoader(self.folder, fetch, threaded=False, clock=lambda: now[0],
+                           say=lambda key, reason, detail: said.append((key, reason)))
         for _ in range(3):
-            self.assertIsNone(loader.image("FAKE_A", CARD, hidden_root()))
+            self.assertIsNone(loader.image("FAKE_A", CARD, None))
         self.assertEqual(len(fetch.urls), 1)
+        self.assertEqual(said, [(("FAKE_A", CARD), art_loader.OFFLINE)])
+        self.assertEqual(art_loader.unavailable_note(loader.failed),
+                         "1 minion has no picture (couldn't reach the picture site). Trying again every minute.")
+        now[0] += art_loader.RETRY_S
+        self.assertTrue(loader.collect(None))   # due again: the window redraws, which asks for it
+        loader.image("FAKE_A", CARD, None)
+        self.assertEqual(len(fetch.urls), 2)
+        self.assertEqual(loader.retry_now(), 1)
+        loader.image("FAKE_A", CARD, None)
+        self.assertEqual(len(fetch.urls), 3)
+        self.assertIsNone(loader.image("?", CARD, None))   # no card id: nothing to fetch, not counted
+        self.assertEqual(len(loader.failed), 1)
+
+    def test_missing_pictures_note(self):
+        # Catches: a note when nothing is missing, a wrong count, or blaming the network for a picture the site lacks.
+        note = art_loader.unavailable_note
+        self.assertEqual(note({}), "")
+        failed = {("A", CARD): (0, art_loader.OFFLINE), ("B", CARD): (0, art_loader.NOT_THERE)}
+        self.assertEqual(note(failed), "2 minions have no picture (couldn't load them). Trying again every minute.")
+        http = DataError("x")
+        http.__cause__ = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        self.addCleanup(http.__cause__.close)
+        self.assertEqual(art_loader.failure_reason(http), art_loader.NOT_THERE)
 
     def test_download_runs_off_the_window_thread(self):
         # Catches: fetching on the window's thread, which freezes it while it waits.

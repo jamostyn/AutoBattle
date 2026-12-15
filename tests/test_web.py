@@ -2,8 +2,9 @@
 
 import unittest
 import urllib.request
+from unittest import mock
 
-from autobattle import web
+from autobattle import card_art, card_file, compat, web
 
 AT = "@"   # written apart, or the publish check takes these for email addresses
 LOOKALIKES = (
@@ -41,6 +42,40 @@ class Addresses(unittest.TestCase):
             handler.redirect_request(request, None, 302, "Found", {}, "https://evil.example/a")
         good = "https://release-assets.githubusercontent.com/a"
         self.assertEqual(handler.redirect_request(request, None, 302, "Found", {}, good).full_url, good)
+
+
+class Certificates(unittest.TestCase):
+    def test_every_download_uses_the_apps_certificates(self):
+        """Catches: pictures missing in the installed Mac app: picture and card-file downloads used Python's
+        own certificates (none in the packaged Mac app) while only the updater used the system's file."""
+        context = compat.tls_context()
+        seen = []
+
+        def opened(request, timeout=None, context=None):
+            seen.append(context)
+            raise OSError("no network in tests")
+
+        def handler_opened(self, request, timeout=None):   # the updater's opener: read its https handler's context
+            seen.append(next(h._context for h in self.handlers if isinstance(h, urllib.request.HTTPSHandler)))
+            raise OSError("no network in tests")
+        with mock.patch("urllib.request.urlopen", opened), \
+                mock.patch.object(urllib.request.OpenerDirector, "open", handler_opened), \
+                mock.patch("autobattle.compat.ssl.create_default_context", return_value=context):
+            for download in (lambda: card_art._fetch("https://example.invalid/a.png"),
+                             lambda: card_file._fetch("https://example.invalid/cards.json"),
+                             lambda: web.open_url("https://github.com/a", {}, 5)):
+                with self.assertRaises(OSError):
+                    download()
+        self.assertEqual(seen, [context] * 3)
+
+    def test_a_mac_uses_the_systems_certificate_file(self):
+        """Catches: the Mac file being dropped, or asked for where it doesn't exist."""
+        for mac, there, expected in ((True, True, compat.MAC_CA_FILE), (True, False, None), (False, True, None)):
+            with self.subTest(mac=mac, there=there), mock.patch.object(compat, "IS_MAC", mac), \
+                    mock.patch.object(compat.Path, "is_file", return_value=there), \
+                    mock.patch.object(compat.ssl, "create_default_context") as made:
+                compat.tls_context()
+            made.assert_called_once_with(cafile=expected)
 
 
 if __name__ == "__main__":

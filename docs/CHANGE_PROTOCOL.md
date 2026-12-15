@@ -33,11 +33,12 @@
 ## New on/off switch on an effect (e.g. `attacks_now`)
 1. `vocabulary.py`: the constant (with a comment), `SWITCHES`, and the
    optional fields of each action that uses it in `ACTION_FIELDS`. Any
-   other action then refuses it by itself.
+   other action then refuses it by itself. Allowed only where `ACTION_FIELDS` lists it; no allow-check in `models`.
 2. Its rule in the action's runner (`actions.py`); `models.describe_effect`.
 3. `gui/effect_editor.py`: a `BooleanVar`, a row in `_rows_for_action`, and
    `get_effect`.
-4. Tests (engine, the form); `docs/DATA_FORMATS.md`.
+4. Tests (engine, the form); `docs/DATA_FORMATS.md`. A test that reads the private card catalog (real card ids)
+   goes in `data/tests/`, not `tests/`; `tests/__init__.py` loads it.
 
 ## New trigger (e.g. "when this attacks")
 1. `vocabulary.py`: constant + `TRIGGERS`.

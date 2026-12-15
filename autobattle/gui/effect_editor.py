@@ -85,6 +85,7 @@ class EffectEditor(ttk.Frame):
         self.plain = tk.BooleanVar(value=False)  # summon_dead: the card's own stats
         self.own_tier = tk.BooleanVar(value=False)
         self.attacks_now = tk.BooleanVar(value=False)  # summon: they attack immediately
+        self.logged_amount = tk.BooleanVar(value=False)  # a counter from the log replaces the number
         self.grown = tk.StringVar(value=V.COUNTERS[1])  # grow_counter: which counter  # buff: plus the player's tavern spell bonus
         self.pick = tk.StringVar(value=next(iter(V.HAND_PICKS.values())))
         self.hand_attack = tk.StringVar(value="0")  # summon from hand: bonus first
@@ -311,6 +312,9 @@ class EffectEditor(ttk.Frame):
         for field in V.COUNTER_FIELDS.get(action, ()):
             rows += [(f"{field.capitalize()} also +", self._choice(self.counter_vars[field], counter_choices)),
                      (f"{field.capitalize()} also +", self._choice(self.stat_vars[field], stat_choices))]
+        if rows:
+            rows.append(("", ttk.Checkbutton(self.details, text="A counter read from the game log replaces the number",
+                                             variable=self.logged_amount)))
         return rows
 
     def targets(self, action):
@@ -516,6 +520,8 @@ class EffectEditor(ttk.Frame):
                     if self.counter_vars[field].get() != NO_COUNTER}
         if counters:
             effect["counters"] = counters
+            if self.logged_amount.get():
+                effect[V.LOGGED_AMOUNT] = True
         stats = {field: key_for(V.OWN_STATS, self.stat_vars[field].get())
                  for field in V.COUNTER_FIELDS.get(action, ())
                  if self.stat_vars[field].get() != NO_COUNTER}

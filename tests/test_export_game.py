@@ -48,7 +48,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(len(list(self.out.iterdir())), 1)
 
     def test_game_type_written_after_the_game_starts(self):
-        """Catches: Jack's "No Battlegrounds game ... nothing to save" — the real
+        """Catches: the owner's "No Battlegrounds game ... nothing to save" — the real
         game writes CREATE_GAME and its setup BEFORE the GameType line, and the
         first game of a log was dropped with all its setup lines."""
         lines = fake_log().splitlines()

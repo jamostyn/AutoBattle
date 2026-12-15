@@ -9,7 +9,7 @@ fix the rule here and in `autobattle/combat.py` (flow, timing) or
 `autobattle/actions.py` (what effects do) together.
 
 ## Turn order
-- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 1,000 summoning effects (100 until R57; Jack raised it; since R57 chains this deep really run, they no longer stop at Python's own depth limit) (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
+- Each side holds up to 7 minions, left to right. A summon of more than the room places what fits. The summoning effect's own "each that doesn't fit" part (`overflow`) runs once per extra minion; "would summon an excess minion" effects of other minions fire ONCE per summoning effect that had any extra (log, R56/R57: 39 two-minion summons with no room set such minions off 39-40 times, and their health grew by 39 gains, not 78), or once per extra minion when the effect says so (`each_excess`). Safety cap: one effect and everything it sets off may run at most 1,000 summoning effects (100 until R57; the owner raised it; since R57 chains this deep really run, they no longer stop at Python's own depth limit) (each counts once, however many minions it asks for); the rest are cut whole (no minions, no "doesn't fit" parts), the battle result is flagged `capped` and the Battle tab / replay results print a WARNING line (the overlay's odds line does not show it). A real chain can be longer: one logged first attack had about 130 summoning effects with no room.
 - "Start of combat" effects run first (sides in random order; on each side the
   player cards first, then minions left to right).
 - The side with more minions attacks first. Equal sizes: coin flip.
@@ -36,7 +36,7 @@ See `autobattle/vocabulary.py` for the list and wording. Details:
 - Divine shield blocks one hit of any size, including poison.
 - Poisonous kills anything it damages, when attacking or when hit.
 - Venomous does the same once, then is gone.
-- Base stats of a card (R57, Jack: "take from the log"): when the game log creates new copies of a card
+- Base stats of a card (R57, owner's request: "take from the log"): when the game log creates new copies of a card
   (in the shop or hand, not copies of another minion) at least twice in one game, all with the same attack,
   health and tier, and these differ from the card file, a fight of that game uses the log's values for every
   minion made from the card during the fight (reborn, summons, copies made from the card) and for its tier.
@@ -49,7 +49,7 @@ See `autobattle/vocabulary.py` for the list and wording. Details:
   attacked it takes half the attacker's damage, rounded up (9 -> 5).
   Sources: Blizzard's patch notes say "takes half damage when attacked
   (rounded up)"; a guide (theclick.gg) says it does not apply when the
-  resilient minion is the attacker. Checked in Jack's logs (2026-12-09):
+  resilient minion is the attacker. Checked in the owner's logs (2026-12-09):
   halved 14 of 14 times when attacked, 2 of 2 for effect damage during
   another minion's attack, 0 of 5 for the hit it takes back while attacking.
   So it halves every hit except that one. "Resilient twice" halves each
@@ -249,6 +249,11 @@ count only one minion type; for avenge, other deaths do not count toward X.
   minion's attack"); a dead owner counts its last stats, a player card 0.
 - A summon can set the newcomers' attack/health (counters and own stats may
   add to them); health is at least 1.
+- `logged_amount`: the game log shows many cards' current per-trigger amount in their counters
+  (seen equal to the card's numbers in real games, 25 cards). With the switch, a minion carrying logged
+  counters uses them instead of the card data's number, so card data from before a patch can't under-count
+  (one real fight: 31/34/35 with a card's old +5/+5, 45/32/23 with its +6/+6); a minion
+  without logged counters (summoned in the fight, built by hand) uses the number.
 - Bonus keywords (`vocabulary.BONUS_KEYWORDS`, a guess at the game's list;
   resilient added after a log showed it as a random bonus keyword, 1 of 1):
   "a random bonus keyword" picks one the target lacks (none if it has all);
@@ -385,7 +390,7 @@ count only one minion type; for avenge, other deaths do not count toward X.
 
 ## Duos (team fights) - checked on one real game, 2026-12-10
 `autobattle/duos.py` chains ordinary battles (the Battle itself is unchanged); each rule is ONE switch there.
-CHECKED = seen in Jack's first real Duos log (13 fights; evidence = tag names, no personal content):
+CHECKED = seen in the owner's first real Duos log (13 fights; evidence = tag names, no personal content):
 - CHECKED: each team's first board fights the other team's first board. Evidence: `BACON_CURRENT_COMBAT_PLAYER_ID`
   on your player and on the opposing player(s) names the board of each side; a pair is set at the start, a
   side's value changes when its board is wiped and the teammate's board enters (13 of 13 fights).

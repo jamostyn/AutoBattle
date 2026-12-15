@@ -177,6 +177,9 @@ class SelfTest(TempFolderCase):
         with mock.patch.object(selftest, "resource_path", return_value=self.tmp):
             problems = selftest.checks()
         self.assertTrue(any(p.startswith("bundled files") for p in problems))
+        empty = mock.Mock(**{"cert_store_stats.return_value": {"x509_ca": 0}})   # a Mac app with no certificates
+        with mock.patch.object(selftest, "IS_MAC", True), mock.patch.object(selftest, "tls_context", return_value=empty):
+            self.assertTrue(any(p.startswith("secure connections") for p in selftest.checks()))
         with mock.patch.object(selftest, "checks", return_value=["x: broke"]):
             self.assertEqual(selftest.run([str(report)]), 1)
             self.assertIn("FAILED", report.read_text(encoding="utf-8"))

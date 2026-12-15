@@ -2,7 +2,7 @@
 state (its objects, zones and owners). No window: the overlay draws this, and
 tests check it on a made-up log.
 
-How the log shows the tavern (checked on all 6 of Jack's logs, 2026-12-10):
+How the log shows the tavern (checked on all 6 of the owner's logs, 2026-12-10):
 during the recruit phase the shop's minions are ZONE=PLAY minions controlled
 by the other player (the innkeeper, the one with GameAccountId hi=0). There
 were 3, 4, 5 or 6 of them by tavern tier, never more than 6; a refresh

@@ -22,7 +22,7 @@ from math import erf, sqrt
 
 from .order_model import fit, piece_count
 
-SHOWN = 10             # orders in the answer (Jack asked for the top 10)
+SHOWN = 10             # orders in the answer (the owner asked for the top 10)
 CHOOSING = 50_000      # battles spent on choosing the ten. Measured on 120 made-up truths shaped like a logged
                        # fight (5,040 orders): the very best order is listed 109 times, 74 without the forecast
 LEAST_CHOOSING = 25_000   # never fewer, however slow the battles are (20,000: listed 72 of 120 times)

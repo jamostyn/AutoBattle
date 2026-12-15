@@ -3,14 +3,19 @@
 One worker thread downloads pictures (`card_art.fetch_art`) one after another.
 It never touches tkinter (not thread-safe) and never holds the loader or its
 pictures; the window's own timer calls `collect()` and makes the images on the
-main thread.
+main thread. A picture that could not be had is said once on stderr with its
+reason, asked for again after RETRY_S (before: never until a restart, and
+silently), and counted for a window's note (`unavailable_note`).
 """
 
 import math
 import queue
+import sys
 import threading
+import time
 import tkinter as tk
 import traceback
+import urllib.error
 
 from ..card_art import ART_DIR, CARD, cached, fetch_art
 from ..models import DataError
@@ -18,20 +23,53 @@ from ..models import DataError
 # Tallest a picture is drawn, by kind, in pixels; bigger ones are shrunk by a
 # whole factor (tkinter's own subsample: no extra packages).
 MAX_HEIGHT = {CARD: 300}
+RETRY_S = 60   # a picture that failed is asked for again after this long
+# Why a picture is missing, in plain words (the replay window's note).
+OFFLINE = "couldn't reach the picture site"
+NOT_THERE = "the picture site doesn't have it"
+UNREADABLE = "the picture couldn't be read"
+
+
+def failure_reason(problem):
+    """Plain reason for a DataError from card_art.fetch_art (the network error is its cause)."""
+    cause = problem.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return NOT_THERE
+    if isinstance(cause, OSError):   # offline, a timeout, a certificate problem
+        return OFFLINE
+    return UNREADABLE
+
+
+def unavailable_note(failures):
+    """The replay window's line: "" when every picture asked for arrived.
+    failures: {(card id, kind): (time, reason)} (ArtLoader.failed)."""
+    count = len({card_id for card_id, _ in failures})
+    if not count:
+        return ""
+    head = "1 minion has no picture" if count == 1 else f"{count} minions have no picture"
+    why = OFFLINE if {reason for _, reason in failures.values()} == {OFFLINE} else "couldn't load them"
+    return f"{head} ({why}). Trying again every minute."
+
+
+def _say(key, reason, detail):
+    print(f"Card picture {key[0]}: {reason} ({detail})", file=sys.stderr)
 
 
 class ArtLoader:
     """image() gives a picture if it is ready and otherwise asks for it; a
-    picture that failed (offline, missing, broken) is not asked for again
-    this run, so the window shows the name and text instead.
-    threaded=False fetches at once on the caller's thread (tests)."""
+    picture that failed (offline, missing, broken) is asked for again only after
+    RETRY_S (or `retry_now`), so meanwhile the window shows the name and text.
+    threaded=False fetches at once on the caller's thread (tests). clock and say
+    (key, reason, detail) are swappable for tests."""
 
-    def __init__(self, folder=ART_DIR, fetch=None, threaded=True):
+    def __init__(self, folder=ART_DIR, fetch=None, threaded=True, clock=time.monotonic, say=_say):
         self.folder = folder
         self.fetch = fetch
         self.threaded = threaded
+        self.clock, self.say = clock, say
         self.images = {}     # (card id, kind) -> PhotoImage (kept, or Tk forgets it)
-        self.failed = set()  # (card id, kind)
+        self.failed = {}     # (card id, kind) -> (time, plain reason): asked for again after RETRY_S
+        self.not_cards = set()   # keys that are no card id ("?"): there is nothing to fetch, ever
         self.pending = set()
         self._asks = queue.Queue()
         self._done = queue.Queue()
@@ -50,12 +88,14 @@ class ArtLoader:
                 self.images[small] = full.subsample(factor) if factor > 1 else full
             return self.images[small]
         key = (card_id, kind)
-        if key in self.images or key in self.failed or key in self.pending:
+        if key in self.failed and self.clock() - self.failed[key][0] >= RETRY_S:
+            del self.failed[key]   # long enough: ask again
+        if key in self.images or key in self.failed or key in self.pending or key in self.not_cards:
             return self.images.get(key)
         try:
             path = cached(card_id, kind, self.folder)
         except DataError:  # not a card id (e.g. "?"): nothing to fetch
-            self.failed.add(key)
+            self.not_cards.add(key)
             return None
         if path is not None:
             return self._load(key, path, master)
@@ -70,19 +110,33 @@ class ArtLoader:
 
     def collect(self, master):
         """Make images for pictures the worker finished. True if any arrived
-        (or failed), so the window knows to redraw."""
-        changed = False
+        (or failed), or a failed one is due to be asked for again, so the window
+        knows to redraw (drawing asks for it)."""
+        due = [key for key, (when, _) in self.failed.items() if self.clock() - when >= RETRY_S]
+        for key in due:
+            del self.failed[key]
+        changed = bool(due)
         while True:
             try:
-                key, path = self._done.get_nowait()
+                key, path, problem = self._done.get_nowait()
             except queue.Empty:
                 return changed
             changed = True
             self.pending.discard(key)
             if path is None:
-                self.failed.add(key)
+                self._failed(key, failure_reason(problem) if problem else UNREADABLE, problem or "program error")
             else:
                 self._load(key, path, master)
+
+    def retry_now(self):
+        """Forget every failure, so the next image() asks again at once. -> how many were forgotten."""
+        count = len(self.failed)
+        self.failed.clear()
+        return count
+
+    def _failed(self, key, reason, detail):
+        self.failed[key] = (self.clock(), reason)
+        self.say(key, reason, detail)
 
     def stop(self):
         if self._worker is not None:
@@ -91,8 +145,8 @@ class ArtLoader:
     def _load(self, key, path, master):
         try:
             image = tk.PhotoImage(master=master, file=str(path))
-        except tk.TclError:  # a file tkinter can't read: show the name instead
-            self.failed.add(key)
+        except tk.TclError as problem:  # a file tkinter can't read: show the name instead
+            self._failed(key, UNREADABLE, problem)
             return None
         factor = math.ceil(image.height() / MAX_HEIGHT[key[1]])
         if factor > 1:
@@ -110,7 +164,7 @@ class ArtLoader:
             self._worker.start()
 
     def _get(self, key):
-        self._done.put((key, _download(key, self.folder, self.fetch)))
+        self._done.put((key, *_download(key, self.folder, self.fetch)))
 
 
 def _download_loop(asks, done, folder, fetch):
@@ -119,16 +173,16 @@ def _download_loop(asks, done, folder, fetch):
         key = asks.get()
         if key is None:
             return
-        done.put((key, _download(key, folder, fetch)))
+        done.put((key, *_download(key, folder, fetch)))
 
 
 def _download(key, folder, fetch):
-    """The saved picture's path, or None if it could not be had."""
+    """(the saved picture's path, None) or (None, the DataError; None for a program error)."""
     options = {} if fetch is None else {"fetch": fetch}
     try:
-        return fetch_art(*key, folder=folder, **options)
-    except DataError:
-        return None
+        return fetch_art(*key, folder=folder, **options), None
+    except DataError as problem:
+        return None, problem
     except Exception:  # a bug: report it, but keep fetching the other pictures
         traceback.print_exc()
-        return None
+        return None, None

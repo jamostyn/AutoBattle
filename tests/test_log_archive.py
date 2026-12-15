@@ -43,7 +43,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(all_logs([new], self.archive), [new, self.archive / "S1" / "Power.log"])
 
     def test_a_log_deleted_after_listing_is_read_from_its_saved_copy(self):
-        """Catches: Jack's "No such file" error — the game deleted a session the
+        """Catches: the owner's "No such file" error — the game deleted a session the
         replay tab had already listed, and the tab or viewer kept the dead path."""
         game_file = self.log("S1", "game one\n", 1000)
         save_logs([game_file], self.archive)

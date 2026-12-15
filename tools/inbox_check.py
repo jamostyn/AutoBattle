@@ -1,4 +1,4 @@
-"""Check real games Jack put in the project's git-ignored `inbox/` folder.
+"""Check real games the owner put in the project's git-ignored `inbox/` folder.
 
 WHAT THIS CAN AND CANNOT SAY (binding, KNOWLEDGE.md): it only confirms whether
 what really happened is POSSIBLE in the simulator. One real game says nothing

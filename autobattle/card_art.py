@@ -15,6 +15,7 @@ import re
 import urllib.request
 from pathlib import Path
 
+from .compat import tls_context
 from .models import DataError
 from .card_data_files import GOLDEN
 from .paths import CARD_DATA_DIR, card_data_file
@@ -100,7 +101,7 @@ def cached(card_id, kind, folder=ART_DIR):
 
 def _fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "AutoBattle card art"})
-    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
+    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S, context=tls_context()) as response:
         return response.read(MAX_BYTES + 1)
 
 

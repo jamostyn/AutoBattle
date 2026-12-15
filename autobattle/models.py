@@ -469,6 +469,9 @@ def describe_effect(effect):
     def number(field_name):
         counter = effect.get("counters", {}).get(field_name)
         stat = effect.get("plus_stat", {}).get(field_name)
+        if counter and effect.get(V.LOGGED_AMOUNT):   # the log's counter replaces the number when it has one
+            return (f"{V.COUNTERS[counter]} (else {effect.get(field_name, 0)})"
+                    + (f"+{V.OWN_STATS[stat]}" if stat else ""))
         return (f"{effect.get(field_name, 0)}" + (f"+{V.COUNTERS[counter]}" if counter else "")
                 + (f"+{V.OWN_STATS[stat]}" if stat else ""))
     if action == V.SUMMON:

@@ -1,4 +1,4 @@
-"""Tests never touch Jack's saved logs: point the one logs-folder setting at a
+"""Tests never touch the owner's saved logs: point the one logs-folder setting at a
 git-ignored scratch folder before autobattle.log_archive is imported."""
 
 import os

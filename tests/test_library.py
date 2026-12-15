@@ -257,6 +257,8 @@ class FieldTableTests(unittest.TestCase):
             self.assertLessEqual(set(fields), required | optional, action)
         used = set().union(*(opt for _, opt in V.ACTION_FIELDS.values())) | V.COMMON_FIELDS
         self.assertLessEqual(V.SWITCHES, used)
+        # logged_amount only makes sense beside counters: allowed exactly where counters are
+        self.assertEqual({a for a, (_, opt) in V.ACTION_FIELDS.items() if V.LOGGED_AMOUNT in opt}, set(V.COUNTER_FIELDS))
 
     def test_each_action_takes_its_own_fields_and_refuses_the_rest(self):
         """Catches: a field accepted on an action that ignores it (the bug

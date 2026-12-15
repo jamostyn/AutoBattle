@@ -344,6 +344,21 @@ class CounterTests(unittest.TestCase):
         fight._start_of_combat()
         self.assertEqual(fight.sides[1].fighters[0].health, 45)
 
+    def test_a_logged_counter_replaces_the_number(self):
+        """Catches: odds from out-of-date card data: the game log's own amount (the counters) ignored, added on
+        top of the old number, or a minion with no logged counters (summoned, built by hand) getting 0."""
+        grow = fx(V.START_OF_COMBAT, V.BUFF, target=V.SELF, attack=5, health=5,
+                  counters={"attack": 1, "health": 2}, **{V.LOGGED_AMOUNT: True})
+        minions = {"G": mk("G", 1, 1, effects=[grow]), "Wall": mk("Wall", 0, 50)}
+        for values, expected in (([6, 6], (7, 7)), ([1, 0], (2, 1)), (None, (6, 6)), ([0, 0], (6, 6))):
+            with self.subTest(values=values):
+                fight = Battle(minions, Warband("A", 1, [Slot("G", values=values)]),
+                               Warband("B", 1, [Slot("Wall")]), rng=random.Random(0))
+                fight._start_of_combat()
+                g = fight.sides[0].fighters[0]
+                self.assertEqual((g.attack, g.health), expected)
+        self.assertIn("counter 1 (else 5)", describe_effect(grow))
+
     def test_counter_validation(self):
         """Catches: counters on fields or actions that cannot use them."""
         with self.assertRaisesRegex(DataError, "does not use 'counters'"):

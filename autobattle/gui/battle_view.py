@@ -24,7 +24,7 @@ from ..duos import simulate_duos
 from ..duos_odds import outcome_lines as duos_outcome_lines
 from ..replay_fight import (card_lines, frame_at, outcome_lines, play, setup_duos, setup_fight, simulate,
                             attack_steps)
-from .art_loader import ArtLoader
+from .art_loader import ArtLoader, unavailable_note
 from .widgets import PAD, in_background
 
 CELL_W, CELL_H, GAP = 130, 190, 8       # one card's space on the canvas, and between cards
@@ -61,6 +61,9 @@ def arrow_points(arrow, boards, width=CANVAS_W):
 
 def keyword_line(card):
     return " ".join(MARKERS[k] for k in sorted(card.keywords) if k in MARKERS)
+
+
+ART_NOTE_WRAP = 340   # pixels the missing-pictures note wraps at (two lines at most)
 
 
 class BattleViewer(ttk.Frame):
@@ -129,7 +132,17 @@ class BattleViewer(ttk.Frame):
         self.controls.pack(side="bottom", fill="x", pady=(PAD, 0))
         self._play_controls()
         self._simulate_controls()
-        stage = ttk.Frame(left)
+        # Pictures that could not be had: one row, shown only while there are any.
+        self.art_row = ttk.Frame(left)
+        self.art_note = tk.StringVar()
+        # A fixed wrap, so the row's height never depends on the width it is given: a wrap that followed
+        # the width made the smallest size (measured wide) one line short once the window was narrowed.
+        note = ttk.Label(self.art_row, textvariable=self.art_note, wraplength=ART_NOTE_WRAP)
+        self.retry_button = ttk.Button(self.art_row, text="Retry now", command=self.retry_pictures)
+        self.retry_button.pack(side="right", anchor="n")
+        note.pack(side="left", fill="x", expand=True)
+        self._retrying = False
+        stage = self.stage = ttk.Frame(left)
         stage.pack(fill="both", expand=True)
         # The drawing keeps its size (CANVAS_W x CANVAS_H); the window shows as much of it as fits and
         # scrolls the rest. The canvas itself asks for little, so it never sets the window's smallest size.
@@ -356,7 +369,32 @@ class BattleViewer(ttk.Frame):
             return
         if self.art.collect(self):
             self.redraw()
+        self._show_art_note()
         self.art_timer = self.after(ART_POLL_MS, self._art_poll)
+
+    def _show_art_note(self):
+        """The missing-pictures row: its text set only when it changes, shown only while there is one."""
+        if self._retrying:
+            if self.art.pending:
+                return
+            self._retrying = False
+            self.retry_button.state(["!disabled"])
+        text = unavailable_note(self.art.failed)
+        if text == self.art_note.get():
+            return
+        self.art_note.set(text)
+        if text and not self.art_row.winfo_manager():
+            self.art_row.pack(side="bottom", fill="x", pady=(PAD, 0), before=self.stage)
+        elif not text:
+            self.art_row.pack_forget()
+
+    def retry_pictures(self):
+        """Ask again now for every picture that failed; the row says so until the answers are in."""
+        self.art.retry_now()
+        self._retrying = True
+        self.retry_button.state(["disabled"])
+        self.art_note.set("Trying now...")
+        self.redraw()   # drawing asks for the pictures again
 
     # --- Details and lists ----------------------------------------------------------------
     def show_card(self, side, index):

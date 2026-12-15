@@ -51,7 +51,7 @@ Sources:
 
 | # | Rule | Value | Source | State |
 |---|---|---|---|---|
-| 3.1 | A lobby has 5 minion types; the rest are out of the pool | 5 | task statement (Jack); no web source found (W1 says nothing) | CHECKED (possible): in all 8 games read, the single-type minions in each game's shops were exactly 5 kinds in 7 of the 8 games, never more; the eighth is a 1-shop fragment (2 kinds). |
+| 3.1 | A lobby has 5 minion types; the rest are out of the pool | 5 | task statement (owner); no web source found (W1 says nothing) | CHECKED (possible): in all 8 games read, the single-type minions in each game's shops were exactly 5 kinds in 7 of the 8 games, never more; the eighth is a 1-shop fragment (2 kinds). |
 | 3.2 | Neutral minions (no type) are always in | yes | W1 ("General" column) | CHECKED (possible): neutral minions showed in every game, 1 to 45 times |
 | 3.3 | A minion of every type counts for every type | yes | card file | UNCHECKED |
 | 3.4 | A dual-type minion is in when ANY of its types is in the lobby | assumed | none | CHECKED (possible): dual-type minions showed up with only one of their two types among the lobby's 5, in 4 games; none showed with neither. (Does not rule out a rule in which dual minions are rarer.) |

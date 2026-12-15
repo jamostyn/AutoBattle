@@ -94,7 +94,12 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   `avenge_counter` (1, 2 or 3: the deaths still needed come from that counter,
   e.g. a mission's "7 left"; X when the counter is missing or 0); optional `counters`
   (field -> 1, 2 or 3: add the owner's counter to that number; fields per action
-  in `vocabulary.COUNTER_FIELDS`); optional `plus_stat` (same fields ->
+  in `vocabulary.COUNTER_FIELDS`); optional `logged_amount: true` beside `counters` (app 0.1.9 on):
+  when the owner carries counters read from the game log, the counter REPLACES the number (the game's
+  current amount; card data may be from before a patch), else the number stands; older apps refuse an
+  effect with it, so catalog entries put it in `newer_effects` only. Catalog effects can reach `library.json`
+  (`apply_catalog` fills matched minions, which are saved), so a library saved by 0.1.9 may hold it and an
+  older app then refuses that file: tolerated, as with the R89 fields (apps update forward only); optional `plus_stat` (same fields ->
   "attack", "health", "max_attack" or "max_health": add the owner's own stat,
   ("twice_attack" / "twice_health": twice the owner's stat, i.e. "triple it" when added to the stat itself),
   now or its highest this combat; "hand_attack" or "hand_health": add the
@@ -235,7 +240,7 @@ don't count). Any summon may set `only_one: true` (skipped while a minion
 of that name is already on its side; an avenge summon also stops counting
 deaths meanwhile). An
 entry may hold `"newer_effects"` beside `"effects"`: an app that can run the newer ones uses them, else the plain
-ones (apps up to 0.1.7 read only `"effects"`), so a card doesn't lose its effect in an older app. An
+ones (apps up to 0.1.7 read only `"effects"`; 0.1.8 refuses `logged_amount` and so uses them too), so a card doesn't lose its effect in an older app. An
 attached card's entry may add `"copies_deathrattle_of": N` (1-3): the card
 carries a copy of another minion's deathrattles, that minion named by card
 number in its value N. Import makes the copied minion from the card file
@@ -257,7 +262,7 @@ the catalog leaves out behaves as before (stats and keywords only).
   so the app sends its own name). Compared cards: those with a tier or in
   the Battlegrounds set.
 - `count_log_cards.py` -> `log_counts.json`: how often each card is in play,
-  and acting, in the combats in Jack's logs.
+  and acting, in the combats in the owner's logs.
 - `classify_cards.py` -> `card_features.csv`, `CARD_ROADMAP.md`: each card
   sorted by which engine features it needs (see ROADMAP "Every card in combat").
 Run both from the project folder after new games or a new card file.
@@ -413,7 +418,7 @@ checked state: docs/TAVERN_RULES.md. Never copied into a release (all of `data/`
 Private custom effect files. Shape and rules: `docs/CUSTOM_EFFECTS.md`.
 
 ## The game's `Power.log` (read only)
-Read by `autobattle/game_log.py`. Checked on Jack's Mac logs, 2026-12-09.
+Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
 - A solo fight with an empty board: in each combat the log sets `BACON_CURRENT_COMBAT_PLAYER_ID` on both player
   entities (your number, the opponent's number) and builds the opponent's board inside that same action. A side still
   without minions at the next outermost action has none (`LogReader._boards_built`); before that it is "not written
@@ -434,7 +439,7 @@ Read by `autobattle/game_log.py`. Checked on Jack's Mac logs, 2026-12-09.
 - Turning it on: the game writes it only if its `log.config` has a `[Power]`
   part. The file is at Mac `~/Library/Preferences/Blizzard/Hearthstone/log.config`,
   Windows `%LOCALAPPDATA%\Blizzard\Hearthstone\log.config` (create it if
-  missing; restart the game after). Jack's Mac file has:
+  missing; restart the game after). The owner's Mac file has:
   ```
   [Power]
   LogLevel=1
@@ -460,7 +465,7 @@ Read by `autobattle/game_log.py`. Checked on Jack's Mac logs, 2026-12-09.
   against a game.
 - `GameState.DebugPrintGame() - BuildNumber=258741` (just before GameType)
   is the game version; each combat keeps it (`Combat.build`). Checked in all
-  6 of Jack's logs 2026-12-09 (builds 255790 and 258741).
+  6 of the owner's logs 2026-12-09 (builds 255790 and 258741).
 - `GameState.DebugPrintGame() - GameType=GT_BATTLEGROUNDS` marks a game to read;
   `CREATE_GAME` starts a new one.
 - `Player ... PlayerID=N GameAccountId=[hi=X ...]`: the player with X != 0 is you.

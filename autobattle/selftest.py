@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .compat import resource_path
+from .compat import IS_MAC, resource_path, tls_context
 
 
 def checks() -> list[str]:
@@ -50,8 +50,9 @@ def checks() -> list[str]:
                 raise FileNotFoundError(name)
 
     def secure_connections():
-        import ssl
-        ssl.create_default_context()
+        # Offline: only counts the certificates every download uses. A Mac app with none can't fetch anything.
+        if IS_MAC and not tls_context().cert_store_stats()["x509_ca"]:
+            raise RuntimeError("no CA certificates loaded")
 
     attempt("program code", window_code)
     attempt("fights", simulator)

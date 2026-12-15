@@ -2,7 +2,7 @@
 taverns you saw, what you bought and sold, when you levelled, who you
 fought, the boards, the attacks and who won. Read only; no window.
 
-How the log shows the shop phase (checked on Jack's logs, 2026-12-10):
+How the log shows the shop phase (checked on the owner's logs, 2026-12-10):
 - Your shop actions are POWER blocks by button cards: buy, buy a spell,
   sell, refresh, and one "tavern tier N" button per level-up. One refresh
   click can write up to three refresh blocks, so refreshes are counted by

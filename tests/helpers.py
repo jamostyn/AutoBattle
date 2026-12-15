@@ -94,7 +94,7 @@ def _tk_works():
     if _CAN_TK is None:
         if os.environ.get("SANDBOX_RUNTIME"):
             # Agent sandbox: Tk can't start, and a probe that tries makes macOS
-            # pop up a "Python quit unexpectedly" window on Jack's screen.
+            # pop up a "Python quit unexpectedly" window on the owner's screen.
             _CAN_TK = False
         else:
             code = "import tkinter; r = tkinter.Tk(); r.withdraw(); r.destroy()"
@@ -110,7 +110,7 @@ def _tk_works():
 
 def _say_skipped():
     print(f"NOTICE: Tk window cannot start here; {_SKIPPED[0]} window tests skipped "
-          "(needs window). If this is Jack's Mac, Tk is broken.", file=sys.stderr)
+          "(needs window). If this is the owner's Mac, Tk is broken.", file=sys.stderr)
 
 
 def find_button(widget, text):

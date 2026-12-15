@@ -9,7 +9,7 @@ from .card_file import VARIANT_SEP, acts_in_combat, minion_from_card, player_car
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, Slot, Warband
 
-# Default log folders. The Mac one was seen on Jack's Mac (2026-12-09); the
+# Default log folders. The Mac one was seen on the owner's Mac (2026-12-09); the
 # Windows one is the game's usual install folder (its `Logs` subfolder is confirmed in public
 # tracker source; the default drive is not, and other drives are not searched).
 LOG_FOLDERS = {

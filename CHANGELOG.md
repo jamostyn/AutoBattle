@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-14
+- Mac: card pictures (fight replays, overlay) and card files for other game versions download again. They
+  failed without a word, so most minions showed only their name.
+- A picture that can't be fetched is tried again every minute instead of only after a restart. The fight replay
+  window says how many minions have no picture and why, with a "Retry now" button.
+- Odds no longer go wrong when your card data is older than a game patch, for cards whose current amount the game
+  log shows (25 cards so far): the game's own number is used. Import the card data again after updating to get this.
+
 ## [0.1.8] - 2026-12-13
 - Groundwork for card-data updates for invited people (sign-in with a GitHub account). It isn't switched on yet, so
   nothing of it shows.

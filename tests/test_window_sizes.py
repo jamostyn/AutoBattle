@@ -427,6 +427,8 @@ class ViewerWindowTests(SizeCase):
         report.start()
         self.addCleanup(report.cancel)
         wait_until(top, lambda: viewer.recording is not None)
+        viewer._show_art_note()   # the fake site gives no pictures: the missing-pictures row must fit too
+        self.assertTrue(viewer.art_note.get() and viewer.art_row.winfo_manager())
         top.update()
         window_fit.refit(top)
         self.show_smallest(top, "battle replay")

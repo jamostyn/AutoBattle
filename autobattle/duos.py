@@ -1,6 +1,6 @@
 """Duos: a team fights a team, two boards each. No window, no network.
 
-Checked against Jack's first real Duos game (2026-12-10, 13 fights; docs/COMBAT_RULES.md "Duos"):
+Checked against the owner's first real Duos game (2026-12-10, 13 fights; docs/COMBAT_RULES.md "Duos"):
 the chain below, who attacks first, survivors keeping their attack position, the damage rule.
 Still unchecked: survivors' start-of-combat effects firing again. Each rule is one
 switch in the block below so a real log can correct it in one place.

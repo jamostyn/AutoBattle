@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import vocabulary as V
+from .compat import tls_context
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, PlayerCard
 from .card_data_files import CARDS
@@ -97,7 +98,7 @@ def saved_builds(folder=BUILDS_DIR):
 def _fetch(url):
     # The site refuses Python's default user agent (HTTP 403), so name the app.
     request = urllib.request.Request(url, headers={"User-Agent": "AutoBattle card file reader"})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=120, context=tls_context()) as response:
         return response.read()
 
 
