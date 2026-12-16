@@ -377,9 +377,9 @@ class Overlay:
         digit = max("0123456789", key=lambda d: width(d * 10))
         orders = [order_text.better_line(f"+{digit * 3}.{digit * 2} pts win chance"), order_text.IDLE, order_text.WORKING,
                   order_text.FAILED, order_text.ALREADY_BEST, order_text.NO_MATTER] if self.order_shown else []
-        # Seven long names wrap at the full width: that room is kept while the setting is on, so the answer
-        # arriving never widens the window.
-        names = [width("W " * 100)] if self.order_shown else []
+        # Seven long names wrap at up to ODDS_WIDTH (plus the label's edges): exactly that room is kept while the
+        # setting is on, so the answer arriving never widens the window (a measured wrapped line falls short).
+        names = [ODDS_WIDTH + width("")] if self.order_shown else []
         return max([*map(width, [*widest_compacts(entries, digit), *ORDER_TEXTS, *orders]), *names])
 
     def _render_compact(self, entries):
