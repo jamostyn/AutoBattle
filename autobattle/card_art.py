@@ -27,19 +27,22 @@ SOURCES = {
 }
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"   # the last 12 bytes of every whole PNG (its empty end chunk)
-# The art oval on a whole-card picture (256 x 388): left, top, right, bottom. The Minions cards show
-# only this part (a whole card shrunk to a small tile is unreadable); measured on the saved pictures.
-PORTRAIT = (70, 32, 186, 184)
+# Where the card sits in a saved whole-card picture (256 x 388, the rest see-through): left, top, right,
+# bottom. The Minions tab shows this whole card, frame included, without the empty margin; measured on the
+# 505 whole saved pictures (every card inside it, 2026-12-15).
+CARD_BOUNDS = (8, 16, 242, 349)
+CARD_SIZE = (CARD_BOUNDS[2] - CARD_BOUNDS[0], CARD_BOUNDS[3] - CARD_BOUNDS[1])
 SCALE_STEPS = 8   # the largest zoom and shrink factors a picture is scaled by (Tk's copy: whole factors only)
 
 
 def scale_fraction(source, target, most=SCALE_STEPS):
     """(zoom, shrink): whole factors, each at most `most`, whose ratio zoom / shrink brings `source` pixels
-    to `target` or just over (the smallest such size: the edge past the target is hidden by the frame)."""
-    best = (most, 1)
+    as close as possible to `target` without going over it, and never above 1 (a picture is never blown
+    up: it would only get blurred). Ties: the smallest factors."""
+    best = (1, most)
     for shrink in range(1, most + 1):
-        zoom = -(-target * shrink // max(1, source))   # the least zoom reaching the target
-        if zoom <= most and zoom * best[1] < best[0] * shrink:
+        zoom = min(shrink, target * shrink // max(1, source))
+        if zoom >= 1 and zoom * best[1] > best[0] * shrink:
             best = (zoom, shrink)
     return best
 

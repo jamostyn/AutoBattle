@@ -14,6 +14,7 @@ from ..best_order import Search, your_cards
 from ..card_art import CARD
 from ..order_search import Row, Tally
 from .copyable import SelectableText, copyable_canvas
+from .finger_scroll import FingerScroll
 from .art_loader import ArtLoader
 from .widgets import PAD, in_background
 
@@ -100,11 +101,7 @@ class BestOrderWindow(ttk.Frame):
         self.list.pack(side="left", fill="both", expand=True)
         copyable_canvas(self.top)
         copyable_canvas(self.list)
-        for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.list.bind(name, self._wheel)
-
-    def _wheel(self, event):
-        self.list.yview_scroll(-1 if (event.num == 4 or event.delta > 0) else 1, "units")
+        FingerScroll(self.list)
 
     # --- The search --------------------------------------------------------------------
     def stop(self):
@@ -165,7 +162,7 @@ class BestOrderWindow(ttk.Frame):
             if number:
                 rows.create_line(0, y, self.width, y, fill="#d5d8de")
             self._row(rows, y, row, played, order_text.place_text(view.rows, row))
-        rows.configure(scrollregion=(0, 0, self.width, max(len(view.rows), 1) * ROW_H), yscrollincrement=ROW_H // 2)
+        rows.configure(scrollregion=(0, 0, self.width, max(len(view.rows), 1) * ROW_H))
 
     def _row(self, canvas, y, row, played, place):
         self._text(canvas, PLACE_W / 2, y + ROW_H / 2 - LINE_H, place, PLACE_W, bold=True)

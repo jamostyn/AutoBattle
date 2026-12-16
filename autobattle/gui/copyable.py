@@ -52,9 +52,10 @@ def add_copy_menu(widget, get_text, select_all=None):
     if select_all is not None:
         menu.add_command(label=SELECT_ALL, command=select_all)
 
-    def show(event):
+    def show(event=None):
         picked["event"] = event
-        menu.tk_popup(event.x_root, event.y_root)
+        if event is not None:
+            menu.tk_popup(event.x_root, event.y_root)
         return "break"
 
     for click in compat.context_clicks():
@@ -103,13 +104,13 @@ def read_only_text(parent, **options):
 def make_read_only(text):
     """Turn an existing tk.Text read-only and copyable (see read_only_text)."""
     text.configure(state="disabled", takefocus=True)
-    text.bind("<Button-1>", lambda _: text.focus_set(), add="+")   # a disabled text never takes focus itself
+    text.bind("<Button-1>", lambda *_: text.focus_set(), add="+")   # a disabled text never takes focus itself
 
     def select_all():
         text.tag_add("sel", "1.0", "end-1c")
         text.focus_set()
-    text.bind("<<SelectAll>>", lambda _: (select_all(), "break")[1])
-    add_copy_menu(text, lambda _: selected_or_all(text), select_all)
+    text.bind("<<SelectAll>>", lambda *_: (select_all(), "break")[1])
+    add_copy_menu(text, lambda *_: selected_or_all(text), select_all)
     return text
 
 
@@ -162,7 +163,7 @@ class SelectableText(tk.Text):
         make_read_only(self)
         super().configure(takefocus=0)
         self.tag_configure("all", justify=justify)
-        self.bind("<Configure>", lambda _: self._fit(), add="+")
+        self.bind("<Configure>", lambda *_: self._fit(), add="+")
         self.bind("<Destroy>", self._forget_var, add="+")
         if textvariable is not None:
             self._follow(textvariable)
@@ -192,12 +193,13 @@ class SelectableText(tk.Text):
         self._fit()
 
     def _fit(self):
-        """Width from the wrap length (or the longest line), height from the lines the text takes."""
+        """Width from the wrap length (or the longest line), height from the lines the text takes at the wrap
+        length, as a label: never from the width the window gives it (a height that followed the width
+        grew the window's smallest size once it was narrowed)."""
         zero = max(1, self._font.measure("0"))
         if self._wrap:
             chars = max(1, self._wrap // zero)
-            shown = self.winfo_width() if self.winfo_ismapped() and self.winfo_width() > 1 else chars * zero
-            lines = wrapped_line_count(self._value, self._font.measure, shown)
+            lines = wrapped_line_count(self._value, self._font.measure, chars * zero)
         else:
             longest = max((self._font.measure(line) for line in self._value.split("\n")), default=0)
             chars, lines = max(1, -(-longest // zero)), max(1, self._value.count("\n") + 1)
@@ -243,6 +245,8 @@ class CopyableStatus(ttk.Frame):
         self.var = textvariable
         self.button = ttk.Button(self, text="Copy", width=5, command=lambda: put_on_clipboard(self, self.var.get()))
         self.text = SelectableText(self, textvariable=textvariable, **options)
+        # the button's height is always kept, so the line never grows when the button appears
+        ttk.Frame(self, width=0, height=self.button.winfo_reqheight()).pack(side="right")
         self.text.pack(side="left", fill="x", expand=True)
         self._trace = textvariable.trace_add("write", lambda *_: self._show_button())
         self.bind("<Destroy>", self._forget, add="+")
@@ -279,7 +283,7 @@ def copyable_table(table):
     def headings():
         return [table.heading(column, "text") for column in table["columns"]]
 
-    def copy_selected(_=None):
+    def copy_selected(*_):
         chosen = table.selection()
         if chosen:
             put_on_clipboard(table, table_text(None, [values(i) for i in chosen]))
@@ -312,10 +316,10 @@ def _all_rows(table, parent=""):
 
 def copyable_list(listbox):
     """A Listbox: Cmd/Ctrl+C and right-click Copy give the selected entries, one per line."""
-    def chosen(_=None):
+    def chosen(*_):
         return "\n".join(listbox.get(i) for i in listbox.curselection())
 
-    def copy(_=None):
+    def copy(*_):
         text = chosen()
         if text:
             put_on_clipboard(listbox, text)
@@ -362,7 +366,7 @@ def copyable_canvas(canvas, text_at=None):
         menu.tk_popup(event.x_root, event.y_root)
         return "break"
 
-    def copy(_=None):
+    def copy(*_):
         text = (text_at(None, None) if text_at is not None else "") or everything()
         if text:
             put_on_clipboard(canvas, text)
@@ -371,7 +375,7 @@ def copyable_canvas(canvas, text_at=None):
     for click in compat.context_clicks():
         canvas.bind(click, show, add="+")
     canvas.bind("<<Copy>>", copy, add="+")
-    canvas.bind("<Button-1>", lambda _: canvas.focus_set(), add="+")   # the copy key goes to the clicked canvas
+    canvas.bind("<Button-1>", lambda *_: canvas.focus_set(), add="+")   # the copy key goes to the clicked canvas
     return canvas
 
 
@@ -437,8 +441,8 @@ def show_message(parent, title, text, buttons=("OK",), wait=True):
     content = MessageWindow(window, text, buttons, on_answer=done)
     content.pack(fill="both", expand=True)
     window.protocol("WM_DELETE_WINDOW", lambda: done(buttons[-1]))
-    window.bind("<Escape>", lambda _: done(buttons[-1]))
-    window.bind("<Return>", lambda _: done(buttons[0]) if window.focus_get() is not content.text else None)
+    window.bind("<Escape>", lambda *_: done(buttons[-1]))
+    window.bind("<Return>", lambda *_: done(buttons[0]) if window.focus_get() is not content.text else None)
     window.content = content
     if not wait:
         return window

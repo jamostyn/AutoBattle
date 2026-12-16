@@ -7,7 +7,7 @@ import subprocess
 import unittest
 
 from autobattle import card_face as cf, minion_cards as mc
-from autobattle.card_art import scale_fraction
+from autobattle.card_art import CARD_SIZE, scale_fraction
 from autobattle.card_file import CardInfo
 from autobattle.gui.minions_tab import CARDS, TABLE, MinionsTab
 from .helpers import FakePrompts, mk
@@ -22,23 +22,24 @@ def info(card_id, name, text="", races=(), golden=False):
 
 
 class GridTests(unittest.TestCase):
-    def test_whole_rows_fill_the_view_and_cards_keep_the_game_shape(self):
-        """Catches (owner's screenshot): a row cut in half at the bottom of the view, or cards that are
-        not card-shaped."""
-        for width, height in ((1418, 645), (1186, 500), (900, 380), (2000, 1300)):
+    def test_the_whole_card_is_shown_at_its_own_size_beside_its_details(self):
+        """Catches (owner: "the images are weirdly cropped"): the picture cut to part of the card, stretched
+        out of shape, blown up (blurred), or the tiles wider than the view."""
+        for width, height in ((1417, 627), (1185, 482), (2000, 1300)):
             grid = mc.grid(width, height, [1] * 50)
-            self.assertEqual(height // grid.row_h * grid.row_h, height - height % grid.row_h)
-            self.assertLess(height % grid.row_h, grid.row_h // 10, (width, height))   # no part-row left over
-            self.assertAlmostEqual(grid.card_w / grid.card_h, cf.RATIO, delta=0.01)
-            self.assertGreaterEqual(grid.cols, 3)
+            self.assertEqual(grid.picture, (*CARD_SIZE, 1, 1), (width, height))
+            self.assertEqual(grid.card_h, CARD_SIZE[1] + 2 * cf.PAD)
+            self.assertGreaterEqual(grid.card_w - grid.picture[0] - 2 * cf.PAD - cf.TEXT_GAP, mc.TEXT_MIN)
             self.assertLessEqual(grid.left * 2 + grid.cols * grid.card_w + (grid.cols - 1) * grid.hgap, width)
+        self.assertEqual(mc.grid(1417, 627, [1]).cols, 3)          # the owner's screen: three across
 
-    def test_a_tiny_or_narrow_view_still_shows_one_whole_card(self):
-        """Catches: a card taller or wider than the view (cut whatever the scroll)."""
-        grid = mc.grid(300, 200, [1, 1])
-        self.assertLessEqual(mc.BAND + grid.card_h + mc.GAP, 200 + mc.GAP)
-        narrow = mc.grid(120, 900, [1])
-        self.assertLessEqual(narrow.card_w, 120)
+    def test_a_short_view_shrinks_the_whole_card_keeping_its_shape(self):
+        """Catches: a tile taller than the view (never wholly seen), or a shrunk picture out of shape."""
+        grid = mc.grid(900, 300, [1, 1])
+        width, height, zoom, shrink = grid.picture
+        self.assertLess(zoom, shrink)
+        self.assertLessEqual(mc.BAND + grid.card_h + mc.GAP, 300)
+        self.assertAlmostEqual(width / height, CARD_SIZE[0] / CARD_SIZE[1], delta=0.02)
 
     def test_each_tier_starts_a_row_with_its_heading(self):
         """Catches: two tiers mixed in one row, or a tier with no heading saying which it is."""
@@ -69,23 +70,16 @@ class GridTests(unittest.TestCase):
         self.assertLessEqual(last - first + 1, 6)
         self.assertEqual(mc.grid(1000, 600, []).visible_rows(0, 600), (0, -1))
 
-    def test_scrolling_to_a_card_stops_at_a_row_start_and_moves_as_little_as_possible(self):
+    def test_scrolling_to_a_card_shows_its_whole_tile_and_moves_as_little_as_possible(self):
         """Catches: a key press jumping the list, or leaving the selected card half out of view."""
-        grid = mc.grid(700, 600, [1] * 60)
-        fully = 600 // grid.row_h
+        grid = mc.grid(1000, 600, [1] * 60)
         self.assertEqual(grid.top_to_show(0, 0, 600), 0)
-        far = grid.cols * (fully + 2)
+        far = grid.cols * 5
         top = grid.top_to_show(far, 0, 600)
-        self.assertEqual(top % grid.row_h, 0)
-        self.assertLessEqual(grid.origin(far)[1] + grid.card_h, top + 600)
+        y = grid.origin(far)[1]
+        self.assertTrue(top <= y - mc.BAND and y + grid.card_h <= top + 600)
+        self.assertEqual(grid.top_to_show(far, top, 600), top)        # already in view: no move
         self.assertEqual(grid.top_to_show(0, top, 600), 0)
-
-    def test_the_last_scroll_position_is_a_whole_row(self):
-        """Catches: the end of the list leaving a part-row at the top (the scroll region not a row multiple)."""
-        grid = mc.grid(700, 610, [1] * 60)
-        fully = 610 // grid.row_h
-        self.assertEqual((grid.total_height() - 610) % grid.row_h, 0)
-        self.assertEqual(grid.total_height() - 610, (len(grid.rows) - fully) * grid.row_h)
 
     def test_keys_move_the_selection_inside_the_list_and_down_keeps_the_column(self):
         """Catches: arrow keys leaving the list, or Down landing in the wrong column after a short tier row."""
@@ -115,50 +109,46 @@ class GridTests(unittest.TestCase):
 
 
 class CardFaceTests(unittest.TestCase):
-    def shapes(self, face, w=200, h=278):
-        return cf.card_shapes(face, 10, 20, w, h, SIZED, "X_1", "Loading picture")
+    PICTURE = (*CARD_SIZE, 1, 1)
 
-    def test_every_part_is_inside_the_card_and_in_the_game_order(self):
-        """Catches: a part drawn outside its card (over the next one), or the parts out of the card's order:
-        stars above the art, then the name, the text, the type, the stats at the bottom."""
+    def shapes(self, face, w=460):
+        return cf.tile_shapes(face, 10, 20, w, CARD_SIZE[1] + 2 * cf.PAD, self.PICTURE, SIZED, "X_1",
+                              "Loading picture")
+
+    def test_the_picture_is_on_the_left_and_the_details_beside_it_inside_the_tile(self):
+        """Catches: a part drawn outside its tile (over the next one), the details over the picture, or
+        the 0.1.13 order lost (name, types, text, then attack left and health right at the bottom)."""
         face = mc.Face("Made Up", 3, 4, 5, "Beast", "Made-up text.")
         shapes, whole = self.shapes(face)
         self.assertTrue(whole)
+        right, bottom = 10 + 460, 20 + CARD_SIZE[1] + 2 * cf.PAD
         for shape in shapes:
             xs, ys = shape.coords[0::2], shape.coords[1::2]
-            self.assertTrue(min(xs) >= 10 - 6 and max(xs) <= 210 + 6, shape)
-            self.assertTrue(min(ys) >= 20 - 6 and max(ys) <= 298 + 6, shape)
-        texts = {s.text: s.coords[1] for s in shapes if s.kind == "text"}
-        art = next(s for s in shapes if s.kind == "art").coords
-        self.assertLess(art[1], texts["Made Up"])
-        self.assertLess(texts["Made Up"], texts["Made-up text."])
-        self.assertLess(texts["Made-up text."], texts["Beast"])
-        self.assertGreater(texts["4"], texts["Made-up text."])
-        attack = next(s for s in shapes if s.kind == "text" and s.text == "4")
-        health = next(s for s in shapes if s.kind == "text" and s.text == "5")
-        self.assertLess(attack.coords[0], 110)          # attack bottom-left, health bottom-right
-        self.assertGreater(health.coords[0], 110)
+            self.assertTrue(min(xs) >= 10 and max(xs) <= right and min(ys) >= 20 and max(ys) <= bottom, shape)
+        art = next(s for s in shapes if s.kind == "art")
+        self.assertEqual((art.coords[2] - art.coords[0], art.coords[3] - art.coords[1]), CARD_SIZE)
+        texts = {s.text: s.coords for s in shapes if s.kind == "text"}
+        self.assertTrue(all(x > art.coords[2] for x, _ in texts.values()))
+        self.assertLess(texts["Made Up"][1], texts["Beast"][1])
+        self.assertLess(texts["Beast"][1], texts["Made-up text."][1])
+        self.assertLess(texts["Made-up text."][1], texts["4"][1])
+        self.assertLess(texts["4"][0], texts["5"][0])
+        self.assertGreater(texts["3"][0], texts["Made Up"][0])              # the tier: top right
 
-    def test_the_tier_is_that_many_stars(self):
-        """Catches: a tier shown as a bare number, or the wrong count of stars."""
-        for tier in (1, 4, 7):
-            stars = [s for s in cf.tier_shapes(tier, 100, 0, 20, 200) if s.fill == cf.STAR]
-            self.assertEqual(len(stars), tier)
-
-    def test_long_text_shrinks_then_is_cut_and_says_so(self):
-        """Catches: text running out of the text box, or cut with no sign (the full text is then on hover)."""
-        long = mc.Face("Made Up", 1, 1, 1, "", "word " * 120)
+    def test_long_text_is_cut_and_says_so(self):
+        """Catches: text running into the stats, or cut with no sign (the full text is then on hover)."""
+        long = mc.Face("Made Up", 1, 1, 1, "", "word " * 300)
         shapes, whole = self.shapes(long)
         self.assertFalse(whole)
         lines = [s for s in shapes if s.kind == "text" and "word" in s.text]
         self.assertTrue(lines[-1].text.endswith("…"))
-        top, bottom = 20 + cf.TEXT_BOX[0] * 278, 20 + cf.TEXT_BOX[1] * 278
-        self.assertTrue(all(top <= s.coords[1] <= bottom for s in lines))
+        stats_top = min(s.coords[1] for s in shapes if s.kind == "oval" and s.fill == cf.ATTACK)
+        self.assertLess(lines[-1].coords[1] + cf.TEXT_SIZE * cf.LINE, stats_top)
 
-    def test_no_type_means_no_type_plate_and_golden_says_golden(self):
-        """Catches: an empty plate on a card without a type, or golden shown by colour alone."""
+    def test_no_type_means_no_type_line_and_golden_says_golden(self):
+        """Catches: an empty line on a card without a type, or golden shown by colour alone."""
         plain = [s.text for s in self.shapes(mc.Face("A", 1, 1, 1, "", ""))[0] if s.kind == "text"]
-        self.assertEqual(sorted(plain), ["1", "1", "A"])
+        self.assertEqual(sorted(plain), ["1", "1", "1", "A"])
         golden = [s.text for s in self.shapes(mc.Face("A", 1, 2, 2, "Beast", "", golden=True))[0] if s.kind == "text"]
         self.assertIn("Golden · Beast", golden)
 
@@ -170,12 +160,13 @@ class CardFaceTests(unittest.TestCase):
         self.assertTrue(lines[-1].endswith("…"))
         self.assertEqual(cf.wrap("x" * 100, CHARS, 150, 4)[0][-1], "…")
 
-    def test_art_is_scaled_to_just_cover_its_oval(self):
-        """Catches: art smaller than its oval (a gap inside the frame) or far bigger (cut off)."""
-        for target in (60, 101, 143, 152, 200, 300):
-            zoom, shrink = scale_fraction(152, target)
-            self.assertGreaterEqual(152 * zoom / shrink, target)
-            self.assertLess(152 * zoom / shrink, target * 1.08, target)
+    def test_a_picture_is_shrunk_as_little_as_possible_and_never_blown_up(self):
+        """Catches: a picture scaled past its place (cut by the next part) or blown up (blurred)."""
+        self.assertEqual(scale_fraction(333, 900), (1, 1))
+        for target in (60, 101, 200, 290, 332):
+            zoom, shrink = scale_fraction(333, target)
+            self.assertLessEqual(333 * zoom / shrink, target)
+            self.assertGreater(333 * zoom / shrink, target * 0.85, target)
 
 
 class FaceTests(unittest.TestCase):
@@ -214,7 +205,7 @@ class FakeArt:
     def __init__(self):
         self.asked, self.failed, self.pending = [], {}, 0
 
-    def image(self, card_id, kind, master, height=None, crop=None):
+    def image(self, card_id, kind, master, height=None, scale=None):
         self.asked.append(card_id)
 
     def collect(self, master):

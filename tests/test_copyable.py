@@ -90,6 +90,9 @@ class CopyableWindowTests(WindowCase):
         table = ttk.Treeview(self.holder, columns=("a", "b"), show="headings")
         copyable.copyable_table(table)
         table.insert("", "end", iid="r1", values=("Ant", "1"))
+        table.pack()
         table.selection_set("r1")
+        self.root.update()           # shown and selected, as when a person presses the copy key
         table.event_generate("<<Copy>>")
+        self.root.update()
         self.assertEqual(self.root.clipboard_get(), "Ant\t1")

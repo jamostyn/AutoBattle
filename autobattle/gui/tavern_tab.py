@@ -16,6 +16,7 @@ from .. import tavern, tavern_odds, tavern_scroll as ts
 from ..card_art import CARD
 from ..models import DataError
 from .copyable import CopyableStatus, copyable_canvas
+from .finger_scroll import FingerScroll
 from .art_loader import ArtLoader
 from .tavern_odds_panel import OddsPanel
 from .widgets import PAD, guarded, in_background, number_box
@@ -126,8 +127,7 @@ class TavernTab(ttk.Frame):
         self.canvas.bind("<Configure>", lambda _: self._after_move())
         self.canvas.bind("<Button-1>", self._clicked)
         copyable_canvas(self.canvas)
-        for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.canvas.bind(name, self._wheel)
+        FingerScroll(self.canvas)
 
     def _page_changed(self):
         if self.feed is not None:
@@ -232,10 +232,6 @@ class TavernTab(ttk.Frame):
             self.canvas.configure(scrollregion=(0, 0, 1, self.feed.count * ROW_H))
             self._redraw()
         return grew
-
-    def _wheel(self, event):
-        step = -1 if (event.num == 4 or event.delta > 0) else 1
-        self.canvas.yview_scroll(step * 3, "units")
 
     def _top(self):
         return self.canvas.canvasy(0)

@@ -1,9 +1,11 @@
-"""The Minions tab's card view: every minion as a card shaped like the game's (card_face.py) in a grid of
-whole rows, one row per tier start (minion_cards.py), on ONE canvas that draws only the rows in view, so
-a list of thousands scrolls as cheaply as a short one. Scrolling moves by whole rows.
+"""The Minions tab's card view: every minion as a tile, the whole card picture with its details beside it
+(card_face.py), in a grid where each tier starts a row (minion_cards.py), on ONE canvas that draws only
+the rows in view, so a list of thousands scrolls as cheaply as a short one. Scrolling follows the fingers
+by pixels (finger_scroll.py).
 
-Pictures come from the ArtLoader (a background thread), cut to the card's art oval (card_art.PORTRAIT)
-and scaled to it; until one arrives the oval says "Loading picture", and "No picture" if it never does.
+Pictures come from the ArtLoader (a background thread), the whole saved card uncropped, at its own size
+or shrunk by a whole-factor fraction; until one arrives its place says "Loading picture", and "No picture"
+if it never does.
 A row under the cards counts the minions whose picture could not be had, with "Retry now". A card whose
 name or text had to be cut shows all of it when the pointer rests on it. Every card's text can be
 copied: Cmd/Ctrl+C copies the selected card, right-click copies the card under the pointer.
@@ -15,10 +17,11 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import minion_cards as mc
-from ..card_art import CARD, PORTRAIT
-from ..card_face import card_shapes
+from ..card_art import CARD
+from ..card_face import tile_shapes
 from .art_loader import ArtLoader, unavailable_note
 from .copyable import SelectableText, copyable_canvas
+from .finger_scroll import FingerScroll
 
 ART_POLL_MS = 250
 HOVER_MS = 600            # how long the pointer rests on a cut card before its full text shows
@@ -43,10 +46,9 @@ class CardsView(ttk.Frame):
         self._shapes = {}         # (name, width, height, selected, note) -> (shapes at 0, 0; whole)
         self._fonts = {}
         self._art_job = self._hover_job = self._tip = None
-        self._scroll_left = 0.0
         self.grid_now = mc.grid(1, 1, [])
         self.canvas = tk.Canvas(self, highlightthickness=1, highlightbackground="#c8c8c8", takefocus=True,
-                                width=mc.MIN_H, height=mc.MIN_H + mc.BAND + mc.GAP, background=BACKGROUND)
+                                width=300, height=mc.MIN_VIEW_H, background=BACKGROUND)
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self._scrolled)
         # Pictures that could not be had: one row under the cards, its room always kept (so the cards never
@@ -65,13 +67,7 @@ class CardsView(ttk.Frame):
         self.canvas.bind("<Configure>", lambda _: self._moved())
         self.canvas.bind("<Button-1>", self._clicked)
         self.canvas.bind("<Double-1>", self._double)
-        self.canvas.bind("<MouseWheel>", self._wheel)
-        self.canvas.bind("<Button-4>", self._wheel)
-        self.canvas.bind("<Button-5>", self._wheel)
-        try:
-            self.canvas.bind("<TouchpadScroll>", self._touchpad)   # Tk 9: a trackpad's two-finger scroll
-        except tk.TclError:
-            pass
+        self.scroller = FingerScroll(self.canvas)
         self.canvas.bind("<Key>", self._key)
         self.canvas.bind("<Motion>", self._pointer)
         self.canvas.bind("<Leave>", lambda _: self._hide_tip())
@@ -121,36 +117,15 @@ class CardsView(ttk.Frame):
         return max(self.canvas.winfo_height(), 1)
 
     def _moved(self):
-        """The size or the list changed: a new grid, scrolled by whole rows."""
+        """The size or the list changed: a new grid."""
         self.grid_now = mc.grid(self.canvas.winfo_width(), self._height(), [m.tier for m in self.items])
-        self.canvas.configure(scrollregion=(0, 0, 1, max(self.grid_now.total_height(), 1)),
-                              yscrollincrement=self.grid_now.row_h)
+        self.canvas.configure(scrollregion=(0, 0, 1, max(self.grid_now.total_height(), 1)))
         self._draw()
 
     def _scrolled(self, first, last):
         self.bar.set(first, last)
         self._hide_tip()
         self._draw()
-
-    def _scroll_rows(self, amount):
-        """Add `amount` rows (may be a fraction) to the scroll; whole rows move."""
-        self._scroll_left += amount
-        whole = int(self._scroll_left)
-        if whole:
-            self._scroll_left -= whole
-            self.canvas.yview_scroll(whole, "units")
-
-    def _wheel(self, event):
-        if event.num in (4, 5):
-            self._scroll_rows(-1 if event.num == 4 else 1)
-            return
-        notches = event.delta / 120 if abs(event.delta) >= 120 else event.delta   # Windows and Tk 9: 120 a notch
-        self._scroll_rows(-notches)
-
-    def _touchpad(self, event):
-        dy = event.delta & 0xFFFF
-        dy = dy - 0x10000 if dy >= 0x8000 else dy
-        self._scroll_rows(-dy / max(1, self.grid_now.row_h * 0.6))
 
     def show_index(self, index):
         if index is None or self.grid_now.place(index) is None:
@@ -281,8 +256,8 @@ class CardsView(ttk.Frame):
         grid, chosen = self.grid_now, minion.name == self.selected
         key = (minion.name, grid.card_w, grid.card_h, chosen, self._note(card_id))
         if key not in self._shapes:
-            self._shapes[key] = card_shapes(face, 0, 0, grid.card_w, grid.card_h, self.measure, card_id or "",
-                                            key[4], chosen)
+            self._shapes[key] = tile_shapes(face, 0, 0, grid.card_w, grid.card_h, grid.picture, self.measure,
+                                            card_id or "", key[4], chosen)
         return self._shapes[key]
 
     def _draw(self):
@@ -307,20 +282,19 @@ class CardsView(ttk.Frame):
         """Draw one card_face.Shape moved by dx, dy."""
         canvas = self.canvas
         coords = [value + (dx if n % 2 == 0 else dy) for n, value in enumerate(shape.coords)]
-        if shape.kind == "poly":
-            canvas.create_polygon(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
+        if shape.kind == "rect":
+            canvas.create_rectangle(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
         elif shape.kind == "oval":
             canvas.create_oval(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
         elif shape.kind == "text":
-            canvas.create_text(*coords, text=shape.text, fill=shape.fill, anchor=shape.anchor, justify="center",
+            canvas.create_text(*coords, text=shape.text, fill=shape.fill, anchor=shape.anchor,
                                font=self.font(shape.size, shape.bold))
         elif shape.kind == "art":
             x0, y0, x1, y1 = coords
-            picture = (self.art.image(shape.card_id, CARD, self, height=round(y1 - y0), crop=PORTRAIT)
-                       if shape.card_id else None)
+            picture = self.art.image(shape.card_id, CARD, self, scale=shape.scale) if shape.card_id else None
             if picture is not None:
-                canvas.create_image((x0 + x1) / 2, (y0 + y1) / 2, image=picture)
+                canvas.create_image(x0, y0, anchor="nw", image=picture)
             else:
-                canvas.create_oval(coords, fill=shape.fill, outline="")
-                canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=shape.text, fill="#c8ccd4",
+                canvas.create_rectangle(coords, fill=shape.fill, outline="#bbbbbb")
+                canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=shape.text, fill="#888888",
                                    font=self.font(shape.size, False), justify="center", width=x1 - x0 - 8)

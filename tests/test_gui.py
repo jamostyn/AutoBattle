@@ -312,6 +312,7 @@ class MinionsTabTests(WindowCase):
         prompts = FakePrompts(confirms=[True])
         tab = self.make_tab(prompts)
         tab.table.selection_set("Rat")
+        tab.update()                 # the selection event a click makes (it ungreys Delete)
         find_button(tab, "Delete").invoke()
         self.assertIn("still used by: warband 'Left'", prompts.errors[0])
         self.assertIn("Rat", self.saved().minions)

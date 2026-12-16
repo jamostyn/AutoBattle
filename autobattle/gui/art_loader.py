@@ -17,7 +17,7 @@ import tkinter as tk
 import traceback
 import urllib.error
 
-from ..card_art import ART_DIR, CARD, cached, fetch_art, scale_fraction
+from ..card_art import ART_DIR, CARD, CARD_BOUNDS, cached, fetch_art
 from ..models import DataError
 
 # Tallest a picture is drawn, by kind, in pixels; bigger ones are shrunk by a
@@ -75,22 +75,22 @@ class ArtLoader:
         self._done = queue.Queue()
         self._worker = None
 
-    def image(self, card_id, kind, master, height=None, crop=None):
+    def image(self, card_id, kind, master, height=None, scale=None):
         """height: draw it at most this tall (default MAX_HEIGHT of the kind); the same file can be
-        drawn at two sizes. crop: (left, top, right, bottom) of the saved file: draw only that part
-        (card_art.PORTRAIT), shrunk to height."""
-        if crop is not None:
-            part = (card_id, kind, height, crop)
-            if part not in self.images:
+        drawn at two sizes. scale: (zoom, shrink): the whole card (card_art.CARD_BOUNDS: the picture
+        without its see-through margin) scaled by zoom / shrink (card_art.scale_fraction; the Minions tab)."""
+        if scale is not None:
+            sized = (card_id, kind, "scale", tuple(scale))
+            if sized not in self.images:
                 path = self._ready(card_id, kind, master)
                 if path is None:
                     return None
-                image = _cut(master, path, crop, height or MAX_HEIGHT[kind])
+                image = _scaled(master, path, *scale)
                 if image is None:
-                    self._failed((card_id, kind), UNREADABLE, "cut")
+                    self._failed((card_id, kind), UNREADABLE, "scale")
                     return None
-                self.images[part] = image
-            return self.images[part]
+                self.images[sized] = image
+            return self.images[sized]
         if height is not None:
             small = (card_id, kind, height)
             if small not in self.images:
@@ -186,24 +186,20 @@ class ArtLoader:
         self._done.put((key, *_download(key, self.folder, self.fetch)))
 
 
-def _cut(master, path, box, height):
-    """A new picture of the part ``box`` of the file at ``path``, scaled to (just under) ``height`` tall by
-    whole zoom and shrink factors (card_art.scale_fraction; Tk's own copy: no extra packages). None if Tk
-    can't read it."""
-    left, top, right, bottom = box
-    zoom, shrink = scale_fraction(bottom - top, height)
+def _scaled(master, path, zoom, shrink):
+    """A new picture of the card in the file at ``path`` (CARD_BOUNDS) scaled by zoom / shrink (whole
+    factors; Tk's own copy and subsample: no extra packages). None if Tk can't read it."""
+    left, top, right, bottom = CARD_BOUNDS
     try:
         whole = tk.PhotoImage(master=master, file=str(path))
-        part = tk.PhotoImage(master=master)
-        part.tk.call(part.name, "copy", whole.name, "-from", left, top, min(right, whole.width()),
-                     min(bottom, whole.height()), "-zoom", zoom, zoom)
+        image = tk.PhotoImage(master=master)
+        image.tk.call(image.name, "copy", whole.name, "-from", left, top, min(right, whole.width()),
+                      min(bottom, whole.height()), "-zoom", zoom, zoom)
         if shrink > 1:
-            small = tk.PhotoImage(master=master)
-            small.tk.call(small.name, "copy", part.name, "-subsample", shrink, shrink)
-            part = small
+            image = image.subsample(shrink)
     except tk.TclError:
         return None
-    return part
+    return image
 
 
 def _download_loop(asks, done, folder, fetch):

@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.15] - 2026-12-15
+- Every text the app shows can now be selected and copied (Cmd/Ctrl+C or right-click), and error messages have a Copy button. Minions are shown as cards shaped like the game's, in tier order with tier headings; duplicate reprints and doubled keywords are gone.
+
 ## [0.1.14] - 2026-12-15
 - The overlay opens again: since 0.1.12 it failed to open every time (by itself and from the File menu), which also stopped the app's automatic game saving until a restart. If the overlay ever can't open, the app now says why in a message you can copy. Error and info pop-ups can now be selected and copied, with a Copy button.
 
