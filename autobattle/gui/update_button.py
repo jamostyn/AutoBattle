@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import queue
 import threading
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from ..updates import UpdateError
+from .copyable import show_message
 
 CHECK, RESTART = "Check for updates", "Restart and update"
 POLL_MS = 200   # how often to look whether the background work is done; feels immediate
@@ -44,7 +45,7 @@ class UpdateButton(ttk.Button):
             self.configure(text=RESTART)
             self._offer()
         elif not quiet:
-            messagebox.showinfo(CHECK, "You have the newest version.", parent=self)
+            show_message(self, CHECK, "You have the newest version.")
 
     def _offer(self) -> None:
         if self.instate(["disabled"]):
@@ -52,8 +53,8 @@ class UpdateButton(ttk.Button):
         lines = [f"•  {line}" for line in self._news[:MAX_LINES]]
         if len(self._news) > MAX_LINES:
             lines.append(f"…and {len(self._news) - MAX_LINES} more")
-        if messagebox.askyesno("Update found", "What's new:\n\n" + "\n".join(lines)
-                               + "\n\nRestart now and apply the update?", parent=self):
+        if show_message(self, "Update found", "What's new:\n\n" + "\n".join(lines)
+                        + "\n\nRestart now and apply the update?", buttons=("Yes", "No")) == "Yes":
             self._in_background("Updating…", self._backend.apply, lambda _: self._restart())
 
     def _in_background(self, label: str, work, done, quiet: bool = False) -> None:
@@ -80,9 +81,9 @@ class UpdateButton(ttk.Button):
             self._busy_changed(None)
             if error:
                 if not quiet:
-                    messagebox.showwarning(CHECK, str(error) if isinstance(error, UpdateError)
-                                           else "Something went wrong, and nothing was changed. "
-                                                "Try again later.", parent=self)
+                    show_message(self, CHECK, str(error) if isinstance(error, UpdateError)
+                                 else "Something went wrong, and nothing was changed. Try again later.\n\n"
+                                      f"Details: {type(error).__name__}: {error}")
             else:
                 done(result)
 

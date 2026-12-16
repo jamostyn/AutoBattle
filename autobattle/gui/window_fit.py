@@ -11,6 +11,8 @@ Tests set `FORCED_SCREEN` to pretend the laptop screen is 1280 x 720."""
 import tkinter as tk
 from tkinter import ttk
 
+from .copyable import read_only_text, set_text
+
 SCREEN_MARGIN = (40, 100)   # pixels of the screen left for title bar, taskbar or dock
 MIN_CAP = (320, 240)        # a screen reported smaller than this is not believed
 POLL_MS = 400               # how often a window checks whether its content asks for another size
@@ -158,17 +160,14 @@ def mirror_text(parent, variable, height=4, width=40):
     """A small read-only text box that shows a string variable and scrolls when it is long.
     Returns the frame to place; `frame.text` is the Text."""
     frame = ttk.Frame(parent)
-    text = frame.text = tk.Text(frame, height=height, width=width, wrap="word", state="disabled")
+    text = frame.text = read_only_text(frame, height=height, width=width, wrap="word")
     bar = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
     text.configure(yscrollcommand=bar.set)
     bar.pack(side="right", fill="y")
     text.pack(side="left", fill="both", expand=True)
 
     def show(*_):
-        text.configure(state="normal")
-        text.delete("1.0", "end")
-        text.insert("1.0", variable.get())
-        text.configure(state="disabled")
+        set_text(text, variable.get())
     variable.trace_add("write", show)
     show()
     return frame

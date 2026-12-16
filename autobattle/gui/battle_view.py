@@ -24,6 +24,7 @@ from ..duos import simulate_duos
 from ..duos_odds import outcome_lines as duos_outcome_lines
 from ..replay_fight import (card_lines, frame_at, outcome_lines, play, setup_duos, setup_fight, simulate,
                             attack_steps)
+from .copyable import SelectableText, copyable_canvas, read_only_text
 from .art_loader import ArtLoader, unavailable_note
 from .widgets import PAD, in_background
 
@@ -126,7 +127,7 @@ class BattleViewer(ttk.Frame):
         # (it scrolls), the controls and texts stay.
         self.details = self._text(left, 4, 50)
         self.details.pack(side="bottom", fill="x", pady=(PAD, 0))
-        ttk.Label(left, textvariable=self.status, font=("TkDefaultFont", 12, "bold"),
+        SelectableText(left, textvariable=self.status, font=("TkDefaultFont", 12, "bold"),
                   wraplength=560).pack(side="bottom", fill="x", pady=(PAD, 0))
         self.controls = ttk.Frame(left)
         self.controls.pack(side="bottom", fill="x", pady=(PAD, 0))
@@ -137,7 +138,7 @@ class BattleViewer(ttk.Frame):
         self.art_note = tk.StringVar()
         # A fixed wrap, so the row's height never depends on the width it is given: a wrap that followed
         # the width made the smallest size (measured wide) one line short once the window was narrowed.
-        note = ttk.Label(self.art_row, textvariable=self.art_note, wraplength=ART_NOTE_WRAP)
+        note = SelectableText(self.art_row, textvariable=self.art_note, wraplength=ART_NOTE_WRAP)
         self.retry_button = ttk.Button(self.art_row, text="Retry now", command=self.retry_pictures)
         self.retry_button.pack(side="right", anchor="n")
         note.pack(side="left", fill="x", expand=True)
@@ -148,6 +149,7 @@ class BattleViewer(ttk.Frame):
         # scrolls the rest. The canvas itself asks for little, so it never sets the window's smallest size.
         self.canvas = tk.Canvas(stage, width=240, height=160, background="#181a22", highlightthickness=0,
                                 scrollregion=(0, 0, CANVAS_W, CANVAS_H))
+        copyable_canvas(self.canvas)
         across = ttk.Scrollbar(stage, orient="horizontal", command=self.canvas.xview)
         down = ttk.Scrollbar(stage, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(xscrollcommand=across.set, yscrollcommand=down.set)
@@ -168,7 +170,7 @@ class BattleViewer(ttk.Frame):
 
     @staticmethod
     def _text(parent, height, width=80):
-        box = tk.Text(parent, height=height, width=width, wrap="word", state="disabled")
+        box = read_only_text(parent, height=height, width=width, wrap="word")
         return box
 
     def _list(self, parent, height, width):

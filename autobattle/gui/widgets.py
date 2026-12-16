@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
 from ..models import DataError
-from .copyable import show_message
+from .copyable import copyable_table, show_message
 from .window_fit import fit_window
 
 PAD = 6  # space in pixels around and between widgets
@@ -108,6 +108,7 @@ def make_table(parent, columns, height=6):
     table.configure(yscrollcommand=bar.set)
     table.pack(side="left", fill="both", expand=True)
     bar.pack(side="right", fill="y")
+    copyable_table(table)
     return frame, table
 
 

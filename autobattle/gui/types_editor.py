@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..models import DataError
+from .copyable import copyable_list
 from .widgets import PAD, button_row, guarded
 
 
@@ -18,6 +19,7 @@ class TypesEditor(ttk.Frame):
         entry_row = ttk.Frame(self)   # the buttons are packed before the list: they never shrink away
         entry_row.pack(side="bottom", fill="x", pady=PAD)
         self.type_list = tk.Listbox(self, height=5, width=24, exportselection=False)
+        copyable_list(self.type_list)
         self.type_list.pack(fill="both", expand=True)
         ttk.Entry(entry_row, textvariable=self.new_type, width=16).pack(side="left")
         ttk.Button(entry_row, text="Add", command=guarded(prompts, self.add)).pack(side="left", padx=PAD)

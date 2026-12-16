@@ -9,7 +9,7 @@ editable custom minion. No window here; ``gui/app.py`` calls it after the librar
 Names: the card's name (golden: " (golden)" added). When two catalog cards share a name, or a
 custom minion already has it, the card id is added so every name stays one minion and stays the
 same from run to run. Older sets' copies of a card the Battlegrounds set also has (same name,
-same golden-ness) are marked in ``library.catalog_copies``: the Minions list hides them by default,
+same golden-ness), and reprints of one old card (the one Battlegrounds links to is kept) are marked in ``library.catalog_copies``: the Minions list hides them by default,
 like golden ones; warbands and logs still use them. A card already matched to a library minion (a custom one made earlier by an
 import) is not added again.
 """
@@ -34,9 +34,23 @@ def catalog_cards(cards):
 
 
 def other_copies(wanted):
-    """Card ids outside the Battlegrounds set whose name (golden or not) a Battlegrounds-set card also has."""
-    in_set = {(c.name, is_golden(c)) for c in wanted.values() if c.bg_set}
-    return {i for i, c in wanted.items() if not c.bg_set and (c.name, is_golden(c)) in in_set}
+    """Card ids that repeat another card of the same name (golden or not) from an older set: outside the
+    Battlegrounds set while a Battlegrounds-set card has the name; or, when none does, every one not linked
+    to a Battlegrounds golden twin (the cards Battlegrounds uses; several linked ones are different cards
+    and all stay); with none linked, all but the shortest id (CORE_, VAN_ and prologue reprints are longer)."""
+    groups = {}
+    for card_id, info in wanted.items():
+        groups.setdefault((info.name, is_golden(info)), []).append(card_id)
+    copies = set()
+    for ids in groups.values():
+        if any(wanted[i].bg_set for i in ids):
+            copies.update(i for i in ids if not wanted[i].bg_set)
+        elif any(wanted[i].bg_linked for i in ids):   # several linked ones are different cards: all stay
+            copies.update(i for i in ids if not wanted[i].bg_linked)
+        elif len(ids) > 1:
+            kept = min(ids, key=lambda i: (len(i), i))
+            copies.update(i for i in ids if i != kept)
+    return copies
 
 
 def add_catalog_minions(library, cards, effects):

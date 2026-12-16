@@ -6,6 +6,7 @@ from tkinter import ttk
 from ..combat import Battle
 from ..models import DataError
 from ..simulate import DEFAULT_RUNS, run_many, summary_lines
+from .copyable import read_only_text
 from .widgets import PAD, button_row, guarded, number_box, read_int
 
 MAX_RUNS = 100000  # keeps a mistyped number from freezing the window for minutes
@@ -33,7 +34,7 @@ class BattleTab(ttk.Frame):
                    ).pack(anchor="w", pady=PAD)
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True)
-        self.output = tk.Text(body, height=8, width=60, wrap="word", state="disabled")
+        self.output = read_only_text(body, height=8, width=60, wrap="word")
         bar = ttk.Scrollbar(body, orient="vertical", command=self.output.yview)
         self.output.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")

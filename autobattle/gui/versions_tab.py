@@ -6,6 +6,7 @@ from tkinter import ttk
 from ..card_file import (BUILDS_DIR, _fetch, build_path, compare_cards, download_build, load_cards,
                          saved_builds)
 from ..models import DataError
+from .copyable import CopyableStatus
 from .widgets import PAD, in_background, button_row, fill_table, guarded, make_table, selected_id
 
 
@@ -41,7 +42,7 @@ class VersionsTab(ttk.Frame):
         ttk.Checkbutton(pick, text="Only cards in my library", variable=self.only_mine).grid(
             row=0, column=4, padx=(0, PAD))
         ttk.Button(pick, text="Compare", command=guarded(self.prompts, self.compare)).grid(row=0, column=5)
-        ttk.Label(self, textvariable=self.status, foreground="gray", wraplength=600,
+        CopyableStatus(self, textvariable=self.status, foreground="gray", wraplength=600,
                   justify="left").pack(anchor="w")
         frame, self.change_table = make_table(self, [("name", "Card", 200), ("changes", "What changed", 400)])
         frame.pack(fill="both", expand=True)

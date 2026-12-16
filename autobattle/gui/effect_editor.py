@@ -5,6 +5,7 @@ from tkinter import ttk
 
 from .. import vocabulary as V
 from ..models import DataError, describe_effect, validate_effect
+from .copyable import SelectableText
 from .widgets import PAD, button_row, guarded, number_box, open_dialog, read_int
 from .window_fit import ScrollArea, label_width, screen_size
 
@@ -165,7 +166,7 @@ class EffectEditor(ttk.Frame):
                     ("Discard hand cards", number_box(d, self.discard_hand, 0, V.HAND_SIZE)),
                     ("", ttk.Button(d, text="Effect for each that does not fit...",
                                     command=lambda: self.open_granted_dialog(self.set_overflow))),
-                    ("", ttk.Label(d, textvariable=self.overflow_note, foreground="gray", wraplength=360))
+                    ("", SelectableText(d, textvariable=self.overflow_note, foreground="gray", wraplength=360))
                     ] + self._counter_rows(action)
         if action == V.SUMMON_DEAD:
             return [("How many", number_box(d, self.count, 1, V.MAX_SUMMON)),
@@ -248,7 +249,7 @@ class EffectEditor(ttk.Frame):
             box.bind("<<ComboboxSelected>>", lambda _: self._show_script_note())
             self._show_script_note()
             return [("Effect file", box),
-                    ("", ttk.Label(d, textvariable=self.script_note, foreground="gray",
+                    ("", SelectableText(d, textvariable=self.script_note, foreground="gray",
                                    wraplength=360))]
         rows = [("Who", self._choice(self.target, list(self.targets(action).values())))]
         if action in V.TYPE_FILTER_ACTIONS:
@@ -273,7 +274,7 @@ class EffectEditor(ttk.Frame):
             rows += [("Keywords", ticks), ("", ttk.Label(d, text="None ticked: every bonus keyword.", foreground="gray"))]
         elif action == V.GRANT:
             rows += [("", ttk.Button(d, text="Effect to give...", command=self.open_granted_dialog)),
-                     ("", ttk.Label(d, textvariable=self.granted_note, foreground="gray", wraplength=360))]
+                     ("", SelectableText(d, textvariable=self.granted_note, foreground="gray", wraplength=360))]
         elif action == V.DAMAGE:
             rows.append(("Damage", number_box(d, self.amount, 1, V.MAX_STAT)))
         elif action == V.SET_HEALTH:

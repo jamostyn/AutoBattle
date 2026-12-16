@@ -1,11 +1,15 @@
-"""The Minions tab's card view: every minion as a card (picture, name, tier, types, rules text,
-keywords, attack and health) on ONE canvas that draws only the cards in view, so a list of
-thousands scrolls as cheaply as a short one. Sizes and text fitting: `minion_cards.py` (no window).
+"""The Minions tab's card view: every minion as a tile, the whole card picture with its details beside it
+(card_face.py), in a grid where each tier starts a row (minion_cards.py), on ONE canvas that draws only
+the rows in view, so a list of thousands scrolls as cheaply as a short one. Scrolling follows the fingers
+by pixels (finger_scroll.py).
 
-Pictures come from the ArtLoader (a background thread), cut to the card's art oval
-(card_art.PORTRAIT); until one arrives, or if it never does, the card shows a grey tile with the name,
-and a row under the cards counts the minions whose picture could not be had, with "Retry now". This view only draws and reports clicks: the tab owns
-the minions and the selection.
+Pictures come from the ArtLoader (a background thread), the whole saved card uncropped, at its own size
+or shrunk by a whole-factor fraction; until one arrives its place says "Loading picture", and "No picture"
+if it never does.
+A row under the cards counts the minions whose picture could not be had, with "Retry now". A card whose
+name or text had to be cut shows all of it when the pointer rests on it. Every card's text can be
+copied: Cmd/Ctrl+C copies the selected card, right-click copies the card under the pointer.
+This view only draws and reports clicks: the tab owns the minions and the selection.
 """
 
 import tkinter as tk
@@ -13,22 +17,23 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import minion_cards as mc
-from ..card_art import CARD, PORTRAIT
+from ..card_art import CARD
+from ..card_face import tile_shapes
 from .art_loader import ArtLoader, unavailable_note
+from .copyable import SelectableText, copyable_canvas
+from .finger_scroll import FingerScroll
 
 ART_POLL_MS = 250
-ART_NOTE_WRAP = 420   # pixels the missing-pictures note wraps at: a fixed wrap keeps the row's height steady
-TILE_FILL = "#e8e8e8"
-CARD_FILL, CARD_LINE = "#ffffff", "#c8c8c8"
-SELECT_FILL, SELECT_LINE = "#eaf2ff", "#1a73e8"
-ATTACK_FILL, HEALTH_FILL = "#f2b01e", "#d93025"
-GREY = "#666666"
+HOVER_MS = 600            # how long the pointer rests on a cut card before its full text shows
+BACKGROUND = "#e9ebef"
+GREY = "#5f6368"
+LOADING, NO_PICTURE = "Loading picture", "No picture"
 
 
 class CardsView(ttk.Frame):
-    """items: Minion objects in order. faces and pictures are looked up through `info_of(minion)`
-    -> (CardInfo or None, card id or None). on_select(name) on a click or key; on_open(name) on a
-    double-click or Return."""
+    """items: Minion objects in order (by tier, then name). Faces and pictures are looked up through
+    `info_of(minion)` -> (CardInfo or None, card id or None). on_select(name) on a click or key;
+    on_open(name) on a double-click or Return."""
 
     def __init__(self, parent, info_of, on_select, on_open, art=None):
         super().__init__(parent)
@@ -37,39 +42,38 @@ class CardsView(ttk.Frame):
         self.items = []
         self.selected = None
         self.empty_text = "No minions match."
-        self._lines = {}          # minion name -> its fitted text (cut by measuring once)
-        self._art_job = None
-        self.canvas = tk.Canvas(self, highlightthickness=1, highlightbackground=CARD_LINE, takefocus=True,
-                                width=mc.CELL_W, height=mc.CELL_H, yscrollincrement=mc.UNIT_PX,
-                                background="#f4f4f4")
+        self._faces = {}          # minion name -> (Face, card id)
+        self._shapes = {}         # (name, width, height, selected, note) -> (shapes at 0, 0; whole)
+        self._fonts = {}
+        self._art_job = self._hover_job = self._tip = None
+        self.grid_now = mc.grid(1, 1, [])
+        self.canvas = tk.Canvas(self, highlightthickness=1, highlightbackground="#c8c8c8", takefocus=True,
+                                width=300, height=mc.MIN_VIEW_H, background=BACKGROUND)
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self._scrolled)
-        # Pictures that could not be had: one row under the cards, shown only while there are any.
+        # Pictures that could not be had: one row under the cards, its room always kept (so the cards never
+        # change size when it appears); it says something, with Retry now, only while there are any.
         self.art_row = ttk.Frame(self)
-        self.art_note = tk.StringVar()
         self.retry_button = ttk.Button(self.art_row, text="Retry now", command=self.retry_pictures)
-        self.retry_button.pack(side="right", anchor="n")
-        ttk.Label(self.art_row, textvariable=self.art_note, wraplength=ART_NOTE_WRAP).pack(
-            side="left", fill="x", expand=True)
+        self.art_note = tk.StringVar()
+        self.art_label = SelectableText(self.art_row, textvariable=self.art_note)
+        self.art_label.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.art_row.configure(height=self.retry_button.winfo_reqheight() + 2)
+        self.art_row.pack_propagate(False)
+        self.art_row.pack(side="bottom", fill="x", pady=(4, 0))
         self._retrying = False
         self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.fonts = {
-            "name": tkfont.Font(root=self, size=-14, weight="bold"),
-            "small": tkfont.Font(root=self, size=-12),
-            "bold": tkfont.Font(root=self, size=-12, weight="bold"),
-            "number": tkfont.Font(root=self, size=-16, weight="bold"),
-            "tiny": tkfont.Font(root=self, size=-11),
-        }
         self.canvas.bind("<Configure>", lambda _: self._moved())
         self.canvas.bind("<Button-1>", self._clicked)
         self.canvas.bind("<Double-1>", self._double)
-        self.canvas.bind("<MouseWheel>", self._wheel)
-        self.canvas.bind("<Button-4>", self._wheel)
-        self.canvas.bind("<Button-5>", self._wheel)
+        self.scroller = FingerScroll(self.canvas)
         self.canvas.bind("<Key>", self._key)
-        self.canvas.bind("<FocusIn>", lambda _: self.canvas.configure(highlightbackground=SELECT_LINE))
-        self.canvas.bind("<FocusOut>", lambda _: self.canvas.configure(highlightbackground=CARD_LINE))
+        self.canvas.bind("<Motion>", self._pointer)
+        self.canvas.bind("<Leave>", lambda _: self._hide_tip())
+        self.canvas.bind("<FocusIn>", lambda _: self.canvas.configure(highlightbackground="#1a73e8"))
+        self.canvas.bind("<FocusOut>", lambda _: self.canvas.configure(highlightbackground="#c8c8c8"))
+        copyable_canvas(self.canvas, self._copy_text_at)
         self.bind("<Destroy>", self._on_destroy)
         self._art_job = self.after(ART_POLL_MS, self._art_poll)
 
@@ -82,8 +86,11 @@ class CardsView(ttk.Frame):
     # --- what to show -----------------------------------------------------------
     def set_items(self, items, selected=None, empty_text="No minions match."):
         self.items, self.selected, self.empty_text = list(items), selected, empty_text
-        self._lines.clear()
-        self._resize()
+        self._faces.clear()
+        self._shapes.clear()
+        looked_up = [self.info_of(minion) for minion in self.items]
+        faces = mc.without_needless_notes([mc.face(m, info) for m, (info, _) in zip(self.items, looked_up)])
+        self._faces = {m.name: (card, card_id) for m, card, (_, card_id) in zip(self.items, faces, looked_up)}
         self._moved()
 
     def set_selected(self, name, show=False):
@@ -98,51 +105,47 @@ class CardsView(ttk.Frame):
                 return number
         return None
 
-    # --- grid and scrolling -------------------------------------------------------
-    def _cols(self):
-        return mc.columns(self.canvas.winfo_width())
+    def face_of(self, minion):
+        """(Face, card id) of a listed minion (worked out when the list was set)."""
+        return self._faces[minion.name]
 
+    # --- grid and scrolling -------------------------------------------------------
     def _top(self):
         return self.canvas.canvasy(0)
 
     def _height(self):
-        return max(self.canvas.winfo_height(), mc.CELL_H)
-
-    def _resize(self):
-        total = mc.total_height(len(self.items), self._cols())
-        self.canvas.configure(scrollregion=(0, 0, 1, max(total, 1)))
+        return max(self.canvas.winfo_height(), 1)
 
     def _moved(self):
-        self._resize()
+        """The size or the list changed: a new grid."""
+        self.grid_now = mc.grid(self.canvas.winfo_width(), self._height(), [m.tier for m in self.items])
+        self.canvas.configure(scrollregion=(0, 0, 1, max(self.grid_now.total_height(), 1)))
         self._draw()
 
     def _scrolled(self, first, last):
         self.bar.set(first, last)
+        self._hide_tip()
         self._draw()
 
-    def _wheel(self, event):
-        step = -1 if (event.num == 4 or event.delta > 0) else 1
-        self.canvas.yview_scroll(step * mc.WHEEL_UNITS, "units")
-
     def show_index(self, index):
-        if index is None:
+        if index is None or self.grid_now.place(index) is None:
             return
-        top = mc.top_to_show(index, self._top(), self._height(), self._cols())
-        total = max(mc.total_height(len(self.items), self._cols()), 1)
-        self.canvas.yview_moveto(top / total)
+        top = self.grid_now.top_to_show(index, self._top(), self._height())
+        self.canvas.yview_moveto(top / max(self.grid_now.total_height(), 1))
 
     # --- mouse and keys -----------------------------------------------------------
-    def _at(self, event):
-        return mc.index_at(self.canvas.canvasx(event.x), self.canvas.canvasy(event.y), self._cols(), len(self.items))
+    def _at(self, x, y):
+        return self.grid_now.index_at(self.canvas.canvasx(x), self.canvas.canvasy(y))
 
     def _clicked(self, event):
         self.canvas.focus_set()
-        index = self._at(event)
+        self._hide_tip()
+        index = self._at(event.x, event.y)
         if index is not None:
             self.on_select(self.items[index].name)
 
     def _double(self, event):
-        index = self._at(event)
+        index = self._at(event.x, event.y)
         if index is not None:
             self.on_open(self.items[index].name)
 
@@ -151,13 +154,49 @@ class CardsView(ttk.Frame):
             if self.selected is not None:
                 self.on_open(self.selected)
             return
-        rows = max(1, self._height() // mc.CELL_H)
-        index = mc.move(self._index_of(self.selected), event.keysym, self._cols(), len(self.items), rows)
+        rows = max(1, self._height() // self.grid_now.row_h)
+        index = self.grid_now.move(self._index_of(self.selected), event.keysym, rows)
         if index is not None and self.items[index].name != self.selected:
             self.on_select(self.items[index].name)
             self.show_index(index)
 
-    # --- drawing --------------------------------------------------------------------
+    def _copy_text_at(self, x, y):
+        """What Copy gives: the card at x, y of the scrolled area, or (x None) the selected card."""
+        if x is None:
+            index = self._index_of(self.selected) if self.selected is not None else None
+        else:
+            index = self.grid_now.index_at(x, y)
+        return mc.copy_text(self.face_of(self.items[index])[0]) if index is not None else ""
+
+    # --- the full text of a cut card on hover -------------------------------------------
+    def _pointer(self, event):
+        index = self._at(event.x, event.y)
+        shown = getattr(self._tip, "index", None)
+        if index == shown:
+            return
+        self._hide_tip()
+        if index is not None and not self._card(self.items[index])[1]:
+            self._hover_job = self.after(HOVER_MS, lambda: self._show_tip(index, event.x_root, event.y_root))
+
+    def _show_tip(self, index, x, y):
+        self._hover_job = None
+        tip = self._tip = tk.Toplevel(self)
+        tip.index = index
+        tip.wm_overrideredirect(True)
+        tip.geometry(f"+{x + 16}+{y + 16}")
+        SelectableText(tip, text=mc.copy_text(self.face_of(self.items[index])[0]), wraplength=320,
+                       background="#fffbe6").pack(padx=8, pady=6)
+        tip.configure(background="#fffbe6")
+
+    def _hide_tip(self):
+        if self._hover_job is not None:
+            self.after_cancel(self._hover_job)
+            self._hover_job = None
+        if self._tip is not None:
+            self._tip.destroy()
+            self._tip = None
+
+    # --- pictures ---------------------------------------------------------------------
     def _art_poll(self):
         if self.art.collect(self):
             self._draw()
@@ -175,10 +214,10 @@ class CardsView(ttk.Frame):
         if text == self.art_note.get():
             return
         self.art_note.set(text)
-        if text and not self.art_row.winfo_manager():
-            self.art_row.pack(side="bottom", fill="x", pady=(4, 0), before=self.bar)
+        if text and not self.retry_button.winfo_manager():
+            self.retry_button.pack(side="right", before=self.art_label)
         elif not text:
-            self.art_row.pack_forget()
+            self.retry_button.pack_forget()
 
     def retry_pictures(self):
         """Ask again now for every picture that failed; the row says so until the answers are in."""
@@ -190,69 +229,72 @@ class CardsView(ttk.Frame):
 
     def _on_destroy(self, event):
         if event.widget is self:
+            self._hide_tip()
             if self._art_job is not None:
                 self.after_cancel(self._art_job)
             if self._art is not None:
                 self._art.stop()
 
+    # --- drawing --------------------------------------------------------------------
+    def font(self, size, bold):
+        key = (int(size), bool(bold))
+        if key not in self._fonts:
+            self._fonts[key] = tkfont.Font(root=self, size=-key[0], weight="bold" if bold else "normal")
+        return self._fonts[key]
+
+    def measure(self, text, size, bold=False):
+        return self.font(size, bold).measure(text)
+
+    def _note(self, card_id):
+        if not card_id or (card_id, CARD) in getattr(self.art, "failed", {}):
+            return NO_PICTURE
+        return LOADING
+
+    def _card(self, minion):
+        """(shapes at 0, 0, whole) of a minion's card at the grid's size; measured once per size and state."""
+        face, card_id = self.face_of(minion)
+        grid, chosen = self.grid_now, minion.name == self.selected
+        key = (minion.name, grid.card_w, grid.card_h, chosen, self._note(card_id))
+        if key not in self._shapes:
+            self._shapes[key] = tile_shapes(face, 0, 0, grid.card_w, grid.card_h, grid.picture, self.measure,
+                                            card_id or "", key[4], chosen)
+        return self._shapes[key]
+
     def _draw(self):
         canvas = self.canvas
         canvas.delete("all")
-        width = max(canvas.winfo_width(), mc.CELL_W)
+        width = max(canvas.winfo_width(), 1)
         if not self.items:
             canvas.create_text(width // 2, self._top() + self._height() // 2, text=self.empty_text, fill=GREY,
-                               font=self.fonts["name"])
+                               font=self.font(15, True))
             return
-        cols = self._cols()
-        first, last = mc.visible_range(self._top(), self._height(), cols, len(self.items))
-        for index in range(first, last + 1):
-            x, y = mc.cell_origin(index, cols)
-            self._draw_card(self.items[index], x, y)
+        grid = self.grid_now
+        first, last = grid.visible_rows(self._top(), self._height())
+        for row in range(first, last + 1):
+            for shape in grid.band_shapes(row, width):
+                self.paint(shape, 0, 0)
+            for index in grid.rows[row][1]:
+                x, y = grid.origin(index)
+                for shape in self._card(self.items[index])[0]:
+                    self.paint(shape, x, y)
 
-    def _fitted(self, minion):
-        """The card's face with every line cut to fit; measured once per minion until the list changes."""
-        found = self._lines.get(minion.name)
-        if found is None:
-            info, card_id = self.info_of(minion)
-            face = mc.face(minion, info)
-            width = mc.TEXT_RIGHT - mc.TEXT_X
-            measure = self.fonts["small"].measure
-            found = (face, card_id,
-                     mc.clip(face.name, self.fonts["name"].measure, width - 30),
-                     mc.clip(face.types, measure, width) if face.types else "",
-                     mc.wrap(face.text, measure, width, mc.TEXT_LINES),
-                     mc.clip(face.keywords, self.fonts["bold"].measure, 172) if face.keywords else "",
-                     mc.wrap(face.name, self.fonts["tiny"].measure, mc.PICTURE_BOX[2] - 8, 3))
-            self._lines[minion.name] = found
-        return found
-
-    def _draw_card(self, minion, x, y):
-        canvas, fonts = self.canvas, self.fonts
-        face, card_id, name, types, text, keywords, tile_name = self._fitted(minion)
-        chosen = minion.name == self.selected
-        canvas.create_rectangle(x, y, x + mc.CARD_W, y + mc.CARD_H, fill=SELECT_FILL if chosen else CARD_FILL,
-                                outline=SELECT_LINE if chosen else CARD_LINE, width=3 if chosen else 1)
-        px, py, pw, ph = mc.PICTURE_BOX
-        picture = self.art.image(card_id, CARD, self, height=ph, crop=PORTRAIT) if card_id else None
-        if picture is not None:
-            canvas.create_image(x + px + pw // 2, y + py, anchor="n", image=picture)
-        else:
-            canvas.create_rectangle(x + px, y + py, x + px + pw, y + py + ph, fill=TILE_FILL, outline="#bbbbbb")
-            canvas.create_text(x + px + pw // 2, y + py + ph // 2, text="\n".join(tile_name), justify="center",
-                               fill=GREY, font=fonts["tiny"])
-        canvas.create_text(x + mc.TEXT_X, y + 8, anchor="nw", text=name, font=fonts["name"])
-        centre = (x + mc.CARD_W - 20, y + 20)
-        canvas.create_oval(centre[0] - 12, centre[1] - 12, centre[0] + 12, centre[1] + 12,
-                           fill=mc.tier_colour(face.tier), outline="")
-        canvas.create_text(*centre, text=str(face.tier), fill="white", font=fonts["bold"])
-        if types:
-            canvas.create_text(x + mc.TEXT_X, y + 28, anchor="nw", text=types, fill=GREY, font=fonts["small"])
-        for number, line in enumerate(text):
-            canvas.create_text(x + mc.TEXT_X, y + mc.TEXT_TOP + number * 15, anchor="nw", text=line, font=fonts["small"])
-        if keywords:
-            canvas.create_text(x + 44, y + mc.KEYWORD_Y, anchor="nw", text=keywords, font=fonts["bold"])
-        by = y + mc.BADGE_Y + 3
-        canvas.create_oval(x + 8, by - 14, x + 36, by + 14, fill=ATTACK_FILL, outline="")
-        canvas.create_text(x + 22, by, text=str(face.attack), font=fonts["number"])
-        canvas.create_rectangle(x + mc.CARD_W - 36, by - 14, x + mc.CARD_W - 8, by + 14, fill=HEALTH_FILL, outline="")
-        canvas.create_text(x + mc.CARD_W - 22, by, text=str(face.health), fill="white", font=fonts["number"])
+    def paint(self, shape, dx, dy):
+        """Draw one card_face.Shape moved by dx, dy."""
+        canvas = self.canvas
+        coords = [value + (dx if n % 2 == 0 else dy) for n, value in enumerate(shape.coords)]
+        if shape.kind == "rect":
+            canvas.create_rectangle(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
+        elif shape.kind == "oval":
+            canvas.create_oval(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
+        elif shape.kind == "text":
+            canvas.create_text(*coords, text=shape.text, fill=shape.fill, anchor=shape.anchor,
+                               font=self.font(shape.size, shape.bold))
+        elif shape.kind == "art":
+            x0, y0, x1, y1 = coords
+            picture = self.art.image(shape.card_id, CARD, self, scale=shape.scale) if shape.card_id else None
+            if picture is not None:
+                canvas.create_image(x0, y0, anchor="nw", image=picture)
+            else:
+                canvas.create_rectangle(coords, fill=shape.fill, outline="#bbbbbb")
+                canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=shape.text, fill="#888888",
+                                   font=self.font(shape.size, False), justify="center", width=x1 - x0 - 8)
