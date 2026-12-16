@@ -22,7 +22,7 @@ import platform
 import sys
 import tkinter as tk
 
-from .. import order_text
+from .. import compat, order_text
 from ..board_now import BoardNow, board_now
 from ..card_art import CARD
 from ..card_effects import load_catalog, load_status, status_with_missing, usable_catalog
@@ -166,10 +166,10 @@ class Overlay:
         self.status.pack(side="left")
         self.close_button = self._label(top, "×", COLORS["text"], HEADING_FONT)
         self.close_button.pack(side="right", padx=(6, 0))
-        self.close_button.bind("<Button-1>", lambda _: self.close())
+        self._clickable(self.close_button, lambda _: self.close())
         self.menu_button = self._label(top, "≡", COLORS["text"], HEADING_FONT)
         self.menu_button.pack(side="right")
-        self.menu_button.bind("<Button-1>", self._show_menu)
+        self._clickable(self.menu_button, self._show_menu)
         # Odds lines: one label each, made once; only the ones with text are shown.
         self.odds_labels = [self._label(frame, "", COLORS["dim"], TEXT_FONT) for _ in range(KEEP)]
         for label in self.odds_labels:
@@ -209,8 +209,8 @@ class Overlay:
         """The "Best order, last fight" click target: dim until there is a fight; right-click still gives the menu."""
         link = self._label(parent, ORDER_TEXT, COLORS["dim"], TEXT_FONT)
         link.config(cursor="hand2")
-        link.bind("<Button-1>", lambda _: self.order_last())
-        for button in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
+        self._clickable(link, lambda _: self.order_last())
+        for button in compat.context_clicks():
             link.bind(button, self._show_menu)
         return link
 
@@ -311,9 +311,32 @@ class Overlay:
     def _draggable(self, widget):
         widget.bind("<ButtonPress-1>", self._drag_start)
         widget.bind("<B1-Motion>", self._drag_move)
-        # Right-click: Button-3 (Windows, Tk 9 on Mac), Button-2 (older Tk on Mac), Ctrl-click.
-        for button in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
+        # The menu comes only from a right-click (Button-3 on Windows and Tk 9 on a Mac, Button-2 on older
+        # Tk on a Mac) or Ctrl-click; a plain left press only ever drags.
+        for button in compat.context_clicks():
             widget.bind(button, self._show_menu)
+
+    def _clickable(self, widget, action):
+        """A small control (the menu and close marks, the order link) that sits where the overlay is grabbed:
+        a left press that stays put and is let go acts (action(event)); one that moves drags the overlay."""
+        state = {"moved": False, "at": (0, 0)}
+
+        def press(event):
+            state.update(moved=False, at=(event.x_root, event.y_root))
+            self._drag_start(event)
+
+        def move(event):
+            if abs(event.x_root - state["at"][0]) > 3 or abs(event.y_root - state["at"][1]) > 3:
+                state["moved"] = True   # a few pixels of wobble in a click is still a click
+            if state["moved"]:
+                self._drag_move(event)
+
+        def release(event):
+            if not state["moved"]:
+                action(event)
+        widget.bind("<ButtonPress-1>", press)
+        widget.bind("<B1-Motion>", move)
+        widget.bind("<ButtonRelease-1>", release)
 
     def _drag_start(self, event):
         self._drag = (event.x_root - self.window.winfo_x(), event.y_root - self.window.winfo_y())

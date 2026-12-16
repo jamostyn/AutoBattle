@@ -26,7 +26,7 @@ from autobattle.library import Library
 from autobattle.models import DataError, Slot, Warband, validate_effect
 from autobattle.gui.widgets import guarded
 
-from .helpers import FakePrompts, find_button, hidden_root, make_real, mk, wait_until
+from .helpers import FakePrompts, find_button, hidden_root, like_the_real_overlay_opener, make_real, mk, wait_until
 
 
 class WindowCase(unittest.TestCase):
@@ -1336,9 +1336,10 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.preferences = settings.Settings(Path(folder.name) / "settings.json")
 
     def shell(self):
-        def open_overlay(parent, on_close=None, on_problems=None, best_order_on=None):
+        def open_overlay(parent, on_close=None, **options):
             self.made.append(FakeOverlay(on_close))
             return self.made[-1]
+        open_overlay = like_the_real_overlay_opener(open_overlay)
         return AppShell(self.top, FakePrompts(), self.above, backend=False, open_overlay=open_overlay,
                         missing_text=lambda: None, preferences=self.preferences, game_running=lambda: self.game,
                         saver=SimpleNamespace(save=lambda: self.saves.append(1)))
@@ -1491,8 +1492,11 @@ class OverlayInTheAppTests(unittest.TestCase):
 
     def test_card_data_lines_found_later_join_the_list_and_the_help_entry(self):
         """Catches: lines the overlay finds while running (stats the log corrects) not reaching the Help
-        list or the status line, the Help entry missing when there were none at start, or added twice."""
+        list or the status line, the Help entry missing when there were none at start, the note shown when
+        nothing was skipped, or lines added twice."""
         shell = self.shell()
+        self.assertEqual(shell.status.cget("text"), "")      # nothing skipped: blank status, no Help entry
+        self.assertIsNone(shell.help_menu.index("end"))
         shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
         shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
         self.assertIn("1 card data problem ", shell.status.cget("text"))
@@ -1500,18 +1504,12 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertEqual(shell.help_menu.entrycget(0, "label"), "Card data problems...")
         shell.quit()
 
-    def test_no_skipped_card_effects_means_a_blank_status_and_no_help_entry(self):
-        """Catches: the problems note or Help entry shown when nothing was skipped."""
-        shell = self.shell()
-        self.assertEqual(shell.status.cget("text"), "")
-        self.assertIsNone(shell.help_menu.index("end"))  # no updater here, so Help is empty
-        shell.quit()
-
     def test_best_order_setting_is_saved_and_the_overlay_is_told_how_to_ask_it(self):
         """Catches: a menu entry that does not save, or an overlay that cannot read the setting live."""
         asked = []
         shell = AppShell(self.top, FakePrompts(), self.above, backend=False, missing_text=lambda: None,
-                         open_overlay=lambda parent, **options: asked.append(options["best_order_on"]) or FakeOverlay(lambda: None),
+                         open_overlay=like_the_real_overlay_opener(
+                             lambda parent, **options: asked.append(options["best_order_on"]) or FakeOverlay(lambda: None)),
                          preferences=self.preferences, game_running=lambda: False,
                          saver=SimpleNamespace(save=lambda: None))
         self.assertIn(ORDER_LABEL, self.file_labels(shell))

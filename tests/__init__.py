@@ -2,10 +2,16 @@
 git-ignored scratch folder before autobattle.log_archive is imported."""
 
 import os
+import unittest
 from pathlib import Path
 
 _SCRATCH = Path(__file__).resolve().parent.parent / ".scratch"
 os.environ.setdefault("AUTOBATTLE_LOGS_DIR", str(_SCRATCH / "test-logs"))
+
+# A test or class whose set-up or run takes over 2 s is marked @slow: it runs in the full suite and
+# on GitHub, and is skipped when AUTOBATTLE_SKIP_SLOW is set (the affected tier:
+# `python3 tools/affected_tests.py` prints the command with it). A marked class skips its set-up too.
+slow = unittest.skipIf(bool(os.environ.get("AUTOBATTLE_SKIP_SLOW")), "slow: skipped in affected runs")
 
 
 def load_tests(loader, standard_tests, pattern):

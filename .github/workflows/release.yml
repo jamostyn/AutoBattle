@@ -1,12 +1,14 @@
 name: Release
 
 # Runs only in the public repository, when a version tag (v0.2.0, ...) is pushed. On a Mac with an
-# Apple chip and on Windows: install the pinned tools, run the whole test suite, build the app, run
+# Apple chip and on Windows: install the pinned tools, build the app, run
 # the built app's own --self-test, work out its SHA-256, and attach both to a DRAFT GitHub Release.
 # ONE small job ("draft") makes that draft first (or reuses the tag's existing draft or release);
 # the build jobs only upload to it. Drafts do not lock a tag, so two jobs each creating one made two.
+# A small job ("tested") first checks whether a green dev-tests run was on exactly these files (same tree hash);
+# if so the tests are not repeated. Otherwise the full Python-version matrix ("matrix") runs beside the builds.
 # Any failing step stops that platform. A last job ("publish") runs only when the draft job and BOTH
-# builds succeeded: it checks that the release holds each app and its .sha256, then publishes it
+# builds succeeded and the matrix passed or was skipped: it checks that the release holds each app and its .sha256, then publishes it
 # (users' apps only see a published release). If anything failed, the release stays a draft. A
 # re-run on an already published release changes nothing. Nothing is signed (that costs money).
 on:
@@ -14,7 +16,8 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write   # create the draft release and attach files; nothing else
+  contents: write   # create the draft release and attach files
+  actions: read     # read whether dev-tests already passed these files
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -39,6 +42,62 @@ jobs:
             awk -v v="${TAG#v}" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
             gh release create "$TAG" --draft --title "Autobattler Helper ${TAG#v}" --notes-file notes.md
           fi
+
+  # A release does not test again what dev-tests already passed: when a successful dev-tests run
+  # (tests.yml) was on a commit with exactly this commit's files (same tree hash; the commits
+  # themselves differ), the tests below are skipped and only the build runs.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.same.outputs.skip }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Did dev-tests already pass exactly these files?
+        id: same
+        run: |
+          here="$(git rev-parse 'HEAD^{tree}')"
+          skip=false
+          shas="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?branch=dev-tests&status=success&per_page=20" --jq '.workflow_runs[].head_sha' || true)"
+          for sha in $shas; do
+            tree="$(gh api "repos/$GH_REPO/git/commits/$sha" --jq '.tree.sha' || true)"
+            if [ "$tree" = "$here" ]; then
+              echo "dev-tests passed these exact files at $sha; the tests are skipped."
+              skip=true
+              break
+            fi
+          done
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+  # The full Python-version matrix: only on a release tag, and only when dev-tests has not passed these files.
+  matrix:
+    needs: tested
+    if: needs.tested.outputs.skip != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python-version: ['3.10', '3.12', '3.x']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Tests
+        shell: bash
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+      - name: Name the failing tests
+        if: failure()
+        shell: bash
+        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
 
   build:
     needs: draft
@@ -65,14 +124,6 @@ jobs:
           test "v$version" = "$TAG" || { echo "Tag $TAG but the program says version $version"; exit 1; }
       - name: Check Tk works
         run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
-      - name: Tests (the whole suite)
-        shell: bash
-        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
-      # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
-      - name: Name the failing tests
-        if: failure()
-        shell: bash
-        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
       - name: Build the Mac app
         if: runner.os == 'macOS'
         run: bash build_mac.sh
@@ -102,7 +153,9 @@ jobs:
           gh release upload "$TAG" "dist/$asset" "dist/$asset.sha256" --clobber
 
   publish:
-    needs: [draft, build]   # no "if:" line: it runs only when the draft job and both builds succeeded
+    needs: [draft, build, tested, matrix]
+    # runs only when the draft job and both builds succeeded, and the matrix passed or was skipped (dev-tests had passed)
+    if: ${{ !cancelled() && needs.draft.result == 'success' && needs.build.result == 'success' && (needs.matrix.result == 'success' || needs.matrix.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

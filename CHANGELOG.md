@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.16] - 2026-12-15
+- Dragging the overlay no longer opens its menu: the menu opens on a click without moving, or a right-click.
+
 ## [0.1.15] - 2026-12-15
 - Every text the app shows can now be selected and copied (Cmd/Ctrl+C or right-click), and error messages have a Copy button. The Minions page shows each minion's full card picture beside its details, in tier order with tier headings; duplicate reprints and doubled keywords are gone. Scrolling with a trackpad or mouse no longer jitters at the top or bottom of the Minions, Tavern and best-order lists.
 

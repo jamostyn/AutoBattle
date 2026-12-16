@@ -180,6 +180,64 @@ class FollowerPieceTests(unittest.TestCase):
         self.assertEqual(board_now(follower.reader), board_now(read(recruit_log())))
 
 
+class OverlayPressTests(unittest.TestCase):
+    """No window: which mouse events open the overlay's menu (the real Overlay methods, stand-in widget and window)."""
+
+    class Widget:
+        def __init__(self):
+            self.bound = {}
+
+        def bind(self, sequence, function, add=None):
+            self.bound[sequence] = function
+
+    def overlay(self):
+        from types import SimpleNamespace
+        shown = []
+        window = SimpleNamespace(winfo_x=lambda: 100, winfo_y=lambda: 100, geometry=lambda text: shown.append(text))
+        return SimpleNamespace(window=window, _drag=(0, 0), menu=SimpleNamespace(tk_popup=lambda x, y: shown.append("menu")),
+                               _show_menu=lambda event: shown.append("menu"), _drag_start=None, _drag_move=None), shown
+
+    @staticmethod
+    def at(x, y):
+        from types import SimpleNamespace
+        return SimpleNamespace(x_root=x, y_root=y)
+
+    def test_only_a_right_click_opens_the_menu_and_a_left_press_only_drags(self):
+        # Catches: 0.1.15 (user report: dragging the overlay brought up its menu): a left
+        # press on the menu mark, where the overlay is grabbed, opened the menu at once.
+        from autobattle import compat
+        for mac in (True, False):
+            with mock.patch.object(compat, "IS_MAC", mac):
+                shell, shown = self.overlay()
+                shell._show_menu = lambda event: shown.append("menu")
+                for name in ("_drag_start", "_drag_move", "_clickable"):
+                    setattr(shell, name, getattr(Overlay, name).__get__(shell))
+                widget = self.Widget()
+                Overlay._draggable(shell, widget)
+                self.assertEqual({s for s in widget.bound if "Button" in s and "Motion" not in s} - {"<ButtonPress-1>"},
+                                 set(compat.context_clicks()))
+                self.assertNotIn("menu", shown)
+
+    def test_the_menu_mark_opens_on_a_click_but_a_press_and_drag_moves_the_overlay(self):
+        # Catches: the menu mark, the close mark or the order link acting at the press, so grabbing the overlay
+        # there opened a menu (or closed it) instead of moving it.
+        shell, shown = self.overlay()
+        for name in ("_drag_start", "_drag_move", "_clickable"):
+            setattr(shell, name, getattr(Overlay, name).__get__(shell))
+        mark = self.Widget()
+        shell._clickable(mark, lambda event: shown.append("clicked"))
+        mark.bound["<ButtonPress-1>"](self.at(500, 300))
+        self.assertEqual(shown, [])                                   # nothing at the press
+        mark.bound["<B1-Motion>"](self.at(502, 301))                   # wobble: still a click
+        mark.bound["<ButtonRelease-1>"](self.at(502, 301))
+        self.assertEqual(shown, ["clicked"])
+        shown.clear()
+        mark.bound["<ButtonPress-1>"](self.at(500, 300))
+        mark.bound["<B1-Motion>"](self.at(540, 330))
+        mark.bound["<ButtonRelease-1>"](self.at(540, 330))
+        self.assertEqual(shown, ["+140+130"])                          # moved, no click
+
+
 class OverlayOpeningTests(unittest.TestCase):
     """No window: the app's real way of opening the overlay, with every window part stood in."""
 
@@ -309,8 +367,8 @@ class OverlayWindowTests(unittest.TestCase):
         overlay.order_last()
         self.assertEqual(made[1:], ["lifted"])
         self.assertEqual(overlay.order_link_text(), ALREADY_OPEN_TEXT)
-        for link in overlay.order_links:
-            self.assertFalse(link.bind("<B1-Motion>"))
+        for link in overlay.order_links:   # grabbing the overlay by the link drags it; only a press let go in place opens (OverlayPressTests)
+            self.assertTrue(link.bind("<B1-Motion>") and link.bind("<ButtonRelease-1>"))
         overlay.toggle_details()
         self.assertTrue(overlay.order_links[1].winfo_manager())
 
