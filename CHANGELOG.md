@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.12] - 2026-12-15
+- The Minions tab now shows minions as cards (picture, name, tier, types, rules text, keywords, attack and health) instead of a table. Cards fill the window's width and scroll smoothly; search, tier, type and golden filters work as before; click selects, double-click edits, arrow keys move. "Show as: Table" brings back the old table.
+- New setting, off by default: File > "Show the best order in the overlay". When on, after each fight the overlay works out the best order of your minions in the background and shows it inside itself (the minions in that order, the ones to move marked, and how many points of win chance it gains over the order you played; or that yours was already the best). No extra window.
+- Every game is now saved by itself. Before, games were only saved while the overlay was open and following the log, so games played with the app or overlay closed were never saved. Now the app saves every game from every game log when it starts and every few minutes after, whether or not the overlay is open. Nothing is saved twice, and a game cut short is saved as unfinished and completed later.
+
 ## [0.1.11] - 2026-12-15
 - Odds: a minion with "has all minion types" now counts as every type, so effects for one type reach it.
 - Odds: a hero power that acts at the start of a fight through a mark on a minion now acts before the minions'

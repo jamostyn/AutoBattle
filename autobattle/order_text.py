@@ -68,6 +68,27 @@ def played_text(view):
     return f"about {ordinal(view.played_rank)} of {view.orders:,}"
 
 
+IDLE = "Best order: after the first fight"
+WORKING = "Best order: working…"
+FAILED = "Best order: could not be worked out"
+ALREADY_BEST = "Best order: you already played it"
+NO_MATTER = "Best order: no order wins more often (simulated)"
+MOVED_MARK = "↔ "     # in front of a minion that is not where it stood in the order played
+
+
+def better_line(gain):
+    return f"Best order: {gain} (simulated)"
+
+
+def gain_text(best, played):
+    """How much better the best order's fresh battles went than the order played's: the win chance in percentage
+    points ("+4.23 pts win chance"); with no difference in win chance, the damage margin instead."""
+    wins = best.tally.per_battle(best.tally.wins) - played.tally.per_battle(played.tally.wins)
+    if abs(wins) >= 0.0005:
+        return f"{odds_text.points(wins, signed=True)} pts win chance"
+    return f"{odds_text.change(best.tally.margin - played.tally.margin)} damage"
+
+
 def progress_text(view, seconds):
     """seconds: how long the search has run."""
     if view.finished:

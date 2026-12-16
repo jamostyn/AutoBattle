@@ -104,6 +104,14 @@ class SavedSettings(TempFolderCase):
         self.path().write_text('{"auto_open_overlay": 0}')
         self.assertTrue(settings.Settings(self.path()).get(settings.AUTO_OPEN_OVERLAY))
 
+    def test_best_order_in_the_overlay_is_off_until_switched_on_and_kept(self):
+        """Catches: the best-order search running for someone who never chose it, or the choice not kept."""
+        self.assertFalse(settings.Settings(self.path()).get(settings.BEST_ORDER_IN_OVERLAY))
+        settings.Settings(self.path()).set(settings.BEST_ORDER_IN_OVERLAY, True)
+        again = settings.Settings(self.path())
+        self.assertTrue(again.get(settings.BEST_ORDER_IN_OVERLAY))
+        self.assertTrue(again.get(settings.AUTO_OPEN_OVERLAY))
+
     def test_an_unwritable_place_does_not_raise(self):
         """Catches: a read-only data folder crashing the menu click."""
         blocked = self.tmp / "file"

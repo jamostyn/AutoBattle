@@ -9,7 +9,8 @@ import os
 from . import paths
 
 AUTO_OPEN_OVERLAY = "auto_open_overlay"  # open the overlay when Hearthstone starts, close it when it quits
-DEFAULTS = {AUTO_OPEN_OVERLAY: True}
+BEST_ORDER_IN_OVERLAY = "best_order_in_overlay"  # after each fight, work out its best order and show it in the overlay
+DEFAULTS = {AUTO_OPEN_OVERLAY: True, BEST_ORDER_IN_OVERLAY: False}
 FILE_NAME = "settings.json"
 
 

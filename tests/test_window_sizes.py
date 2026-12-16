@@ -252,7 +252,8 @@ class MainWindowTests(SizeCase):
         split = labels.index("-")
         self.assertEqual(labels[:split], ["Import card data from a folder...", app_shell.DATA_FOLDER_LABEL,
                                           app_shell.DATA_RESET, app_shell.TEST_COPY_LABEL, app_shell.TEST_COPY_RESET])
-        self.assertEqual(labels[split + 1:], [app_shell.OPEN_OVERLAY, app_shell.AUTO_LABEL])
+        self.assertEqual(labels[split + 1:], [app_shell.OPEN_OVERLAY, app_shell.AUTO_LABEL,
+                                          app_shell.ORDER_LABEL])
         # The card-data updates show nowhere until they are set up; then one entry, which opens their window.
         other, updates = self.window(), mock.Mock()
         above = ttk.Frame(other)
@@ -555,6 +556,39 @@ class OverlayWindowTests(SizeCase):
                                   "See-through", "Close"])
         overlay.close()
 
+    def test_best_order_in_the_overlay_never_changes_the_size_and_fits_the_screen(self):
+        # Catches: the overlay jumping when the answer arrives, seven long names cut off, five rows of pictures
+        # taller than a small screen.
+        from autobattle.gui import auto_order
+        from autobattle.best_order import Answer, BETTER, Card
+
+        class Auto:
+            state, answer = auto_order.WORKING, None
+
+            def follow(self, *args, **options):
+                pass
+
+            def stop(self):
+                pass
+        top, auto = self.window(), Auto()
+        overlay = Overlay(top, FakePrompts(), find=lambda: [], start=False, cards={}, art=None, odds=FakeOdds(),
+                          best_order_on=lambda: True, auto_order=auto)
+        overlay.render()
+        self.show(top)
+        top.update()
+        working = (top.winfo_reqwidth(), top.winfo_reqheight())
+        cards = [Card(f"A minion with a long name {i}", f"ID_{i}", 1, 1) for i in range(7)]
+        auto.state, auto.answer = auto_order.DONE, Answer(BETTER, cards, (0, 3), "+100.00 pts win chance")
+        overlay.render()
+        top.update()
+        self.assertEqual((top.winfo_reqwidth(), top.winfo_reqheight()), working)
+        self.assert_fits(top, "overlay one line with the best order")
+        overlay.toggle_details()
+        top.update()
+        self.assertLessEqual(top.winfo_reqheight(), SCREEN[1] - window_fit.SCREEN_MARGIN[1])
+        self.assert_fits(top, "overlay full view with the best order")
+        overlay.close()
+
     def test_the_one_line_view_keeps_its_size_while_the_numbers_change(self):
         # Catches: the overlay jumping wider and narrower over the game at each update of the odds.
         top, odds = self.window(), FakeOdds()
@@ -609,6 +643,7 @@ class SizeRulesWithoutWindow(unittest.TestCase):
         self.assertEqual(cell_height(1080), 97)
         self.assertLess(cell_height(720), 97)
         self.assertGreaterEqual(cell_height(480), 48)
+        self.assertLessEqual(cell_height(768, 5), cell_height(768))
 
     def test_dialogs_are_built_through_the_one_sizing_helper(self):
         # Catches: a new dialog opened without a smallest size (the old open_dialog set none).

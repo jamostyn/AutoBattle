@@ -260,6 +260,40 @@ class OverlayWindowTests(unittest.TestCase):
         overlay.toggle_details()
         self.assertTrue(overlay.order_links[1].winfo_manager())
 
+    def test_best_order_lines_appear_only_while_the_setting_is_on(self):
+        # Catches: a search for someone who didn't ask, the result drawn into a second window instead of the overlay,
+        # names in the wrong order or the moved one unmarked, the room kept while off.
+        from autobattle.gui import auto_order
+        from autobattle.best_order import Answer, BETTER, Card
+
+        class Auto:
+            state, answer, calls = auto_order.IDLE, None, []
+
+            def follow(self, path, key, on, blocked=False):
+                self.calls.append((path, key, on))
+
+            def stop(self):
+                pass
+        auto, on = Auto(), [False]
+        board = OddsBoard({}, {}, lambda *args: None)
+        overlay = self.overlay(odds=board, detailed=False, log_path=self.log, auto_order=auto,
+                               best_order_on=lambda: on[0])
+        board.entries = [OddsEntry(1, 1, "H", time="21:30:05.1")]
+        overlay.tick()
+        self.assertEqual((overlay.shown_order(), overlay.order_gain.winfo_manager(), auto.calls[-1][2]), (("", ""), "", False))
+        on[0] = True
+        auto.state = auto_order.DONE
+        auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Alpha", "A", 2, 2)], (0,), "+4.00 pts win chance")
+        overlay.tick()
+        self.assertEqual(auto.calls[-1], (self.log, (1, 1, "21:30:05.1"), True))
+        self.assertEqual(overlay.shown_order(), ("Best order: +4.00 pts win chance (simulated)", "↔ Beta · Alpha"))
+        overlay.toggle_details()
+        self.assertEqual(overlay.shown("order"), ["↔ Beta", "Alpha"])
+        self.assertEqual(overlay.headings["order"].cget("text"), "Best order: +4.00 pts win chance (simulated)")
+        on[0] = False
+        overlay.tick()
+        self.assertEqual((overlay.shown_order(), overlay.headings["order"].winfo_manager()), (("", ""), ""))
+
     def test_default_view_is_one_odds_line_and_details_toggle(self):
         # Catches: anything but the odds line shown by default, pictures fetched while compact,
         # a toggle that leaves the lists empty or the menu label stale.

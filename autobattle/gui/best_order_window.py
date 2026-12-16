@@ -43,6 +43,11 @@ def open_order_window(parent, beside, orderer, prompts, path, key):
     return True
 
 
+def is_open():
+    """Is a "Best order" window open now (the overlay's own search then waits: one helper crew at a time)."""
+    return any(window.winfo_exists() for window in _open)
+
+
 class BestOrderWindow(ttk.Frame):
     """path, key: the replay file and the fight in it ((game, fight number), optionally with the time it began)."""
 
