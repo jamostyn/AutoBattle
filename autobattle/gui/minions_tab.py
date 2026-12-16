@@ -33,7 +33,7 @@ def minion_row(minion, library=None):
 
 class MinionFilter(ttk.Frame):
     """Search box + tier + type pickers. on_change() runs on every change.
-    compact: two rows instead of one, for a narrow column."""
+    compact: two rows instead of one, for a narrow column (without the old-copies box)."""
 
     def __init__(self, parent, library, on_change, compact=False):
         super().__init__(parent)
@@ -56,14 +56,9 @@ class MinionFilter(ttk.Frame):
                      width=8).pack(side="left", padx=0 if compact else PAD)
         self.kind_box = ttk.Combobox(second, textvariable=self.kind, state="readonly", width=12)
         self.kind_box.pack(side="left")
-        boxes = second
-        if compact:   # a narrow column: the two checkboxes get their own row
-            boxes = ttk.Frame(self)
-            boxes.pack(fill="x", pady=(PAD, 0))
-        ttk.Checkbutton(boxes, text="Show golden", variable=self.golden).pack(
-            side="left", padx=0 if compact else PAD)
-        ttk.Checkbutton(boxes, text="Show old copies", variable=self.copies).pack(
-            side="left", padx=PAD if compact else 0)
+        ttk.Checkbutton(second, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
+        if not compact:   # a narrow column (the warband picker) keeps its old two rows: copies stay hidden there
+            ttk.Checkbutton(second, text="Show old copies", variable=self.copies).pack(side="left")
         for var in (self.search, self.tier, self.kind, self.golden, self.copies):
             var.trace_add("write", lambda *_: on_change())
         self.refresh_types()
