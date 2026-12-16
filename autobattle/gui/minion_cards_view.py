@@ -1,7 +1,10 @@
 """The Minions tab's card view: every minion as a tile, the whole card picture with its details beside it
 (card_face.py), in a grid where each tier starts a row (minion_cards.py), on ONE canvas that draws only
-the rows in view, so a list of thousands scrolls as cheaply as a short one. Scrolling follows the fingers
-by pixels (finger_scroll.py).
+the rows in view, so a list of thousands scrolls as cheaply as a short one: a scroll draws only the rows
+that came into view and forgets the ones that left (Tk moves the rest itself), and a picture that arrives
+redraws only its own tile. Scrolling follows the fingers by pixels (finger_scroll.py). The tile size is
+one of minion_cards.SIZES (`set_size`); the smaller the tile, the fewer details it shows, and the readout
+under the cards then gives the selected minion's whole card as text.
 
 Pictures come from the ArtLoader (a background thread), the whole saved card uncropped, at its own size
 or shrunk by a whole-factor fraction; until one arrives its place says "Loading picture", and "No picture"
@@ -12,6 +15,7 @@ copied: Cmd/Ctrl+C copies the selected card, right-click copies the card under t
 This view only draws and reports clicks: the tab owns the minions and the selection.
 """
 
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -19,8 +23,9 @@ from tkinter import ttk
 from .. import minion_cards as mc
 from ..card_art import CARD
 from ..card_face import tile_shapes
+from ..page_timing import PageTimer
 from .art_loader import ArtLoader, unavailable_note
-from .copyable import SelectableText, copyable_canvas
+from .copyable import SelectableText, copyable_canvas, set_text
 from .finger_scroll import FingerScroll
 
 ART_POLL_MS = 250
@@ -28,6 +33,8 @@ HOVER_MS = 600            # how long the pointer rests on a cut card before its 
 BACKGROUND = "#e9ebef"
 GREY = "#5f6368"
 LOADING, NO_PICTURE = "Loading picture", "No picture"
+NO_PICTURE_YET = "Picture not available yet"   # the picture could not be had (offline, missing); asked for again
+READOUT_HINT = "Click a minion to read its whole card here."
 
 
 class CardsView(ttk.Frame):
@@ -35,10 +42,19 @@ class CardsView(ttk.Frame):
     `info_of(minion)` -> (CardInfo or None, card id or None). on_select(name) on a click or key;
     on_open(name) on a double-click or Return."""
 
-    def __init__(self, parent, info_of, on_select, on_open, art=None):
+    def __init__(self, parent, info_of, on_select, on_open, art=None, size=mc.DEFAULT_SIZE, timer=None, readout=None,
+                 on_details_hidden=None):
         super().__init__(parent)
         self.info_of, self.on_select, self.on_open = info_of, on_select, on_open
         self._art = art
+        self.size = mc.clamp_size(size)
+        self.readout, self.on_details_hidden = readout, on_details_hidden   # the tab's text area for the whole card
+        self._details_hidden = None
+        self.timer = timer or PageTimer()
+        self._what = "opened"      # what the next first-screenful timing line says caused the drawing
+        self._drawn_rows = set()   # row numbers whose shapes are on the canvas
+        self._tile_keys = {}       # tile index -> its picture's (card id, kind), for the tiles on the canvas
+        self._asked_at = {}        # picture key -> when a drawn tile first showed a placeholder for it
         self.items = []
         self.selected = None
         self.empty_text = "No minions match."
@@ -85,6 +101,8 @@ class CardsView(ttk.Frame):
 
     # --- what to show -----------------------------------------------------------
     def set_items(self, items, selected=None, empty_text="No minions match."):
+        self.timer.begin()
+        self._what = "opened"
         self.items, self.selected, self.empty_text = list(items), selected, empty_text
         self._faces.clear()
         self._shapes.clear()
@@ -94,10 +112,50 @@ class CardsView(ttk.Frame):
         self._moved()
 
     def set_selected(self, name, show=False):
-        self.selected = name
+        before, self.selected = self.selected, name
         if show and name is not None:
             self.show_index(self._index_of(name))
-        self._draw()
+        for each in (before, name):   # only the two tiles whose look changed
+            index = self._index_of(each) if each is not None else None
+            if index is not None:
+                self._redraw_tile(index)
+        self._show_readout()
+
+    def set_size(self, size):
+        """Show the tiles at size number `size` (minion_cards.SIZES) at once, keeping the same minion in view
+        (the selected one if it is on screen, else the first on screen). -> True if the size changed."""
+        size = mc.clamp_size(size)
+        if size == self.size:
+            return False
+        self.timer.begin()
+        self._what = f"size {mc.size_name(size)}"
+        anchor = self._anchor_index()
+        self.size = size
+        self._shapes.clear()
+        self._moved(anchor=anchor)
+        return True
+
+    def _anchor_index(self):
+        """The minion to keep in view when the grid changes: the selected one if shown, else the first shown."""
+        if not self.items or not self.grid_now.rows:
+            return None
+        first, last = self.grid_now.visible_rows(self._top(), self._height())
+        shown = [i for row in range(first, last + 1) for i in self.grid_now.rows[row][1]
+                 if self.grid_now.origin(i)[1] + self.grid_now.card_h > self._top()]
+        chosen = self._index_of(self.selected) if self.selected is not None else None
+        return chosen if chosen in shown else (shown[0] if shown else None)
+
+    def _show_readout(self):
+        """The selected minion's whole card in the tab's readout, and whether the tab shows it (while the tiles
+        leave details out)."""
+        hidden = self.grid_now.level != "full"
+        if hidden != self._details_hidden and self.on_details_hidden is not None:
+            self._details_hidden = hidden
+            self.on_details_hidden(hidden)
+        if self.readout is not None:
+            index = self._index_of(self.selected) if self.selected is not None else None
+            set_text(self.readout, mc.readout_text(self.face_of(self.items[index])[0]) if index is not None
+                     else READOUT_HINT)
 
     def _index_of(self, name):
         for number, minion in enumerate(self.items):
@@ -116,16 +174,25 @@ class CardsView(ttk.Frame):
     def _height(self):
         return max(self.canvas.winfo_height(), 1)
 
-    def _moved(self):
-        """The size or the list changed: a new grid."""
-        self.grid_now = mc.grid(self.canvas.winfo_width(), self._height(), [m.tier for m in self.items])
+    def _moved(self, anchor=None):
+        """The size, the list or the tile size changed: a new grid (`anchor`: the minion to keep in view)."""
+        self.grid_now = mc.grid(self.canvas.winfo_width(), self._height(), [m.tier for m in self.items], self.size)
         self.canvas.configure(scrollregion=(0, 0, 1, max(self.grid_now.total_height(), 1)))
+        drop = getattr(self.art, "drop_scaled", None)
+        if drop is not None:
+            drop(self.grid_now.picture[2:])   # pictures of the size just left would only take memory
+        if anchor is not None and self.grid_now.place(anchor) is not None:
+            self.canvas.yview_moveto(self.grid_now.place(anchor)[0] * self.grid_now.row_h
+                                     / max(self.grid_now.total_height(), 1))
+        self._show_readout()
         self._draw()
 
     def _scrolled(self, first, last):
         self.bar.set(first, last)
         self._hide_tip()
-        self._draw()
+        started = time.perf_counter()
+        self._refresh_rows()
+        self.timer.scrolled(time.perf_counter() - started)
 
     def show_index(self, index):
         if index is None or self.grid_now.place(index) is None:
@@ -199,9 +266,24 @@ class CardsView(ttk.Frame):
     # --- pictures ---------------------------------------------------------------------
     def _art_poll(self):
         if self.art.collect(self):
-            self._draw()
+            self._pictures_arrived()
         self._show_art_note()
         self._art_job = self.after(ART_POLL_MS, self._art_poll)
+
+    def _pictures_arrived(self):
+        """Pictures came in (or failed, or are due to be asked for again): redraw only the tiles showing them."""
+        arrived = getattr(self.art, "arrived", None)
+        if arrived is None:
+            self._draw()
+            return
+        keys = set(arrived)
+        arrived.clear()
+        now = time.monotonic()
+        for key in keys:
+            if key in self._asked_at:
+                self.timer.picture_waited(now - self._asked_at.pop(key))
+        for index in [i for i, key in self._tile_keys.items() if key in keys]:
+            self._redraw_tile(index)
 
     def _show_art_note(self):
         """The missing-pictures row: its text set only when it changes, shown only while there is one."""
@@ -229,6 +311,7 @@ class CardsView(ttk.Frame):
 
     def _on_destroy(self, event):
         if event.widget is self:
+            self.timer.flush()
             self._hide_tip()
             if self._art_job is not None:
                 self.after_cancel(self._art_job)
@@ -246,55 +329,114 @@ class CardsView(ttk.Frame):
         return self.font(size, bold).measure(text)
 
     def _note(self, card_id):
-        if not card_id or (card_id, CARD) in getattr(self.art, "failed", {}):
+        if not card_id:
             return NO_PICTURE
+        if (card_id, CARD) in getattr(self.art, "failed", {}):
+            return NO_PICTURE_YET
         return LOADING
 
     def _card(self, minion):
         """(shapes at 0, 0, whole) of a minion's card at the grid's size; measured once per size and state."""
         face, card_id = self.face_of(minion)
         grid, chosen = self.grid_now, minion.name == self.selected
-        key = (minion.name, grid.card_w, grid.card_h, chosen, self._note(card_id))
+        key = (minion.name, grid.card_w, grid.card_h, chosen, self._note(card_id), grid.level)
         if key not in self._shapes:
             self._shapes[key] = tile_shapes(face, 0, 0, grid.card_w, grid.card_h, grid.picture, self.measure,
-                                            card_id or "", key[4], chosen)
+                                            card_id or "", key[4], chosen, grid.level)
         return self._shapes[key]
 
     def _draw(self):
+        """Everything again (a new list or size): clear the canvas and draw the rows in view."""
         canvas = self.canvas
         canvas.delete("all")
+        self._drawn_rows.clear()
+        self._tile_keys.clear()
         width = max(canvas.winfo_width(), 1)
         if not self.items:
             canvas.create_text(width // 2, self._top() + self._height() // 2, text=self.empty_text, fill=GREY,
                                font=self.font(15, True))
             return
-        grid = self.grid_now
-        first, last = grid.visible_rows(self._top(), self._height())
+        first, last = self.grid_now.visible_rows(self._top(), self._height())
         for row in range(first, last + 1):
-            for shape in grid.band_shapes(row, width):
-                self.paint(shape, 0, 0)
-            for index in grid.rows[row][1]:
-                x, y = grid.origin(index)
-                for shape in self._card(self.items[index])[0]:
-                    self.paint(shape, x, y)
+            self._draw_row(row)
+        self._only_the_drawn_pictures()
+        self.timer.finished_first_screen(self._what, len(self._tile_keys))
 
-    def paint(self, shape, dx, dy):
-        """Draw one card_face.Shape moved by dx, dy."""
+    def _refresh_rows(self):
+        """A scroll: draw the rows that came into view and forget the rows that left; the rest stays."""
+        if not self.items:
+            return
+        first, last = self.grid_now.visible_rows(self._top(), self._height())
+        wanted = set(range(first, last + 1))
+        for row in self._drawn_rows - wanted:
+            self.canvas.delete(f"row{row}")
+            for index in self.grid_now.rows[row][1] if row < len(self.grid_now.rows) else ():
+                self._tile_keys.pop(index, None)
+        arriving = wanted - self._drawn_rows
+        self._drawn_rows &= wanted
+        for row in sorted(arriving):
+            self._draw_row(row)
+        if arriving:
+            self._only_the_drawn_pictures()
+
+    def _draw_row(self, row):
+        grid = self.grid_now
+        width = max(self.canvas.winfo_width(), 1)
+        self._drawn_rows.add(row)
+        for shape in grid.band_shapes(row, width):
+            self.paint(shape, 0, 0, (f"row{row}",))
+        for index in grid.rows[row][1]:
+            self._draw_tile(index, row)
+
+    def _draw_tile(self, index, row):
+        x, y = self.grid_now.origin(index)
+        card_id = self.face_of(self.items[index])[1]
+        if card_id:
+            self._tile_keys[index] = (card_id, CARD)
+        for shape in self._card(self.items[index])[0]:
+            self.paint(shape, x, y, (f"row{row}", f"tile{index}"))
+
+    def _redraw_tile(self, index):
+        """One tile again (its picture arrived or its selection changed), if it is on the canvas."""
+        place = self.grid_now.place(index)
+        if place is None or place[0] not in self._drawn_rows:
+            return
+        self.canvas.delete(f"tile{index}")
+        self._draw_tile(index, place[0])
+
+    def _only_the_drawn_pictures(self):
+        """Pictures on screen go first and the ones scrolled past are not downloaded at all (the loader's queue)."""
+        only = getattr(self.art, "only_wanted", None)
+        if only is not None:
+            self.timer.asks_dropped(only(set(self._tile_keys.values())))
+
+    def paint(self, shape, dx, dy, tags=()):
+        """Draw one card_face.Shape moved by dx, dy, with the canvas tags `tags` (its row and tile)."""
         canvas = self.canvas
         coords = [value + (dx if n % 2 == 0 else dy) for n, value in enumerate(shape.coords)]
         if shape.kind == "rect":
-            canvas.create_rectangle(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
+            canvas.create_rectangle(coords, fill=shape.fill, outline=shape.outline, width=shape.width, tags=tags)
         elif shape.kind == "oval":
-            canvas.create_oval(coords, fill=shape.fill, outline=shape.outline, width=shape.width)
+            canvas.create_oval(coords, fill=shape.fill, outline=shape.outline, width=shape.width, tags=tags)
         elif shape.kind == "text":
             canvas.create_text(*coords, text=shape.text, fill=shape.fill, anchor=shape.anchor,
-                               font=self.font(shape.size, shape.bold))
+                               font=self.font(shape.size, shape.bold), tags=tags)
         elif shape.kind == "art":
             x0, y0, x1, y1 = coords
-            picture = self.art.image(shape.card_id, CARD, self, scale=shape.scale) if shape.card_id else None
+            picture = self._picture(shape) if shape.card_id else None
             if picture is not None:
-                canvas.create_image(x0, y0, anchor="nw", image=picture)
+                canvas.create_image(x0, y0, anchor="nw", image=picture, tags=tags)
             else:
-                canvas.create_rectangle(coords, fill=shape.fill, outline="#bbbbbb")
+                self._asked_at.setdefault((shape.card_id, CARD), time.monotonic())
+                canvas.create_rectangle(coords, fill=shape.fill, outline="#bbbbbb", tags=tags)
                 canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=shape.text, fill="#888888",
-                                   font=self.font(shape.size, False), justify="center", width=x1 - x0 - 8)
+                                   font=self.font(shape.size, False), justify="center", width=x1 - x0 - 8, tags=tags)
+
+    def _picture(self, shape):
+        """The tile's picture at its size (timed when it had to be made: a read of the saved file)."""
+        made = (shape.card_id, CARD, "scale", tuple(shape.scale)) not in getattr(self.art, "scaled", ())
+        started = time.perf_counter()
+        picture = self.art.image(shape.card_id, CARD, self, scale=shape.scale)
+        if picture is not None and made:
+            self.timer.picture_made(time.perf_counter() - started)
+        return picture

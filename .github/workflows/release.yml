@@ -44,8 +44,10 @@ jobs:
           fi
 
   # A release does not test again what dev-tests already passed: when a successful dev-tests run
-  # (tests.yml) was on a commit with exactly this commit's files (same tree hash; the commits
-  # themselves differ), the tests below are skipped and only the build runs.
+  # (tests.yml) was on a commit with exactly this commit's files, the tests below are skipped and only the
+  # build runs. "Exactly": every file the same, except that the release writes its own version number into
+  # autobattle/__init__.py (the one __version__ line), which is left out of the comparison. (A plain
+  # tree hash never matched for that reason.) The commits themselves differ, the tag's is made by the release tool.
   tested:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -55,17 +57,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Get the source
+      - name: Get the source (with the history, to read the test branch's commits)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Did dev-tests already pass exactly these files?
         id: same
         run: |
-          here="$(git rev-parse 'HEAD^{tree}')"
+          # One hash of a commit's files with the version line of autobattle/__init__.py replaced by a fixed one.
+          norm() {
+            { git ls-tree -r "$1" | grep -v "	autobattle/__init__.py$"
+              git show "$1:autobattle/__init__.py" | sed -E 's/^__version__ = "[^"]*"/__version__ = "X"/' | git hash-object --stdin | sed 's/^/init /'
+            } | LC_ALL=C sort | git hash-object --stdin
+          }
+          here="$(norm HEAD)"
           skip=false
           shas="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?branch=dev-tests&status=success&per_page=20" --jq '.workflow_runs[].head_sha' || true)"
           for sha in $shas; do
-            tree="$(gh api "repos/$GH_REPO/git/commits/$sha" --jq '.tree.sha' || true)"
-            if [ "$tree" = "$here" ]; then
+            git cat-file -e "$sha^{commit}" 2>/dev/null || continue
+            if [ "$(norm "$sha")" = "$here" ]; then
               echo "dev-tests passed these exact files at $sha; the tests are skipped."
               skip=true
               break

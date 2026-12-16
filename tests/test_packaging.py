@@ -2,6 +2,7 @@
 flags, the self-test and the files a release must never carry. No window, no network."""
 
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -12,6 +13,7 @@ from autobattle import card_data_import as cdi
 from autobattle import entry, paths, selftest
 from autobattle.models import DataError
 from autobattle.order_crew import CHECK_FLAG
+from tests import helpers
 from tests.helpers import PROJECT_ROOT, TempFolderCase, png
 
 
@@ -224,6 +226,34 @@ class BuildFilesAgree(unittest.TestCase):
         self.assertIn("needs: draft", build_job)
         self.assertNotIn("gh release create", build_job)
         self.assertIn("--clobber", build_job)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "needs bash and git")
+    def test_a_release_skips_testing_only_for_files_dev_tests_passed_apart_from_the_version_line(self):
+        """Catches: the skip never matching (the release writes its own version into autobattle/__init__.py, so a
+        plain tree hash always differed), or matching when any other file differs. Runs the workflow's own
+        comparison on made-up commits."""
+        import re
+        workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        function = re.search(r"^ +(norm\(\) \{.*?^ +\})$", workflow, re.M | re.S).group(1)
+        with helpers.temp_folder() as folder:
+            def git(*args, **options):
+                return subprocess.run(["git", "--git-dir", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                      check=True, capture_output=True, text=True, **options).stdout.strip()
+
+            def commit(version, other):   # a bare repository: the commit is built from blobs and trees
+                def blob(text):
+                    return git("hash-object", "-w", "--stdin", input=text)
+                package = git("mktree", input=f"100644 blob {blob(f'__version__ = ' + chr(34) + version + chr(34) + chr(10))}\t__init__.py\n")
+                top = git("mktree", input=f"100644 blob {blob(other)}\tother.py\n040000 tree {package}\tautobattle\n")
+                return git("commit-tree", top, "-m", "c")
+            git("init", "-q", "--bare", "--template=")
+            tested, released = commit("0.1.15", "a"), commit("0.1.16", "a")
+            changed = commit("0.1.16", "b")
+            def norm(commit_id):
+                script = function + f'\nnorm {commit_id}'
+                return subprocess.run(["bash", "-c", script], env={**os.environ, "GIT_DIR": folder}, check=True, capture_output=True, text=True).stdout
+            self.assertEqual(norm(tested), norm(released))
+            self.assertNotEqual(norm(released), norm(changed))
 
     def test_the_release_publishes_itself_only_after_everything_is_attached(self):
         """Catches: a publish that runs after a failed build, does not check the files, or breaks on a re-run."""

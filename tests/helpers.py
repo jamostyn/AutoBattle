@@ -196,6 +196,22 @@ class TempFolderCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
+def temp_folder():
+    """A context manager: an empty folder (a str path) inside the project's git-ignored .scratch, removed after."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def made():
+        base = PROJECT_ROOT / ".scratch" / "tests"
+        base.mkdir(parents=True, exist_ok=True)
+        folder = tempfile.mkdtemp(prefix="ab-test-", dir=base)
+        try:
+            yield folder
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+    return made()
+
+
 def png(width, height):
     """A whole, plain grey PNG made by hand (no network, no picture files in the repo)."""
     def chunk(kind, data):

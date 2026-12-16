@@ -6,7 +6,8 @@ import copy
 import tkinter as tk
 from tkinter import ttk
 
-from .. import vocabulary as V
+from .. import compat, settings, vocabulary as V
+from .. import minion_cards as mc
 from ..card_file import load_cards
 from ..minion_cards import listed
 from ..custom import load_scripts
@@ -15,6 +16,7 @@ from ..replay_fight import card_ids_by_name
 from .minion_cards_view import CardsView
 from .minion_editor import MinionEditor
 from .types_editor import TypesEditor
+from .copyable import read_only_text
 from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dialog, selected_id
 
 ALL_TIERS = "All tiers"
@@ -81,8 +83,10 @@ class MinionFilter(ttk.Frame):
 class MinionsTab(ttk.Frame):
     """on_change() tells the other tabs the library changed."""
 
-    def __init__(self, parent, library, prompts, on_change=None, dialog=open_dialog, cards=load_cards, art=None):
+    def __init__(self, parent, library, prompts, on_change=None, dialog=open_dialog, cards=load_cards, art=None,
+                 preferences=None):
         super().__init__(parent, padding=PAD)
+        self.preferences = preferences   # the saved choices (the tile size); none: not remembered
         self.library, self.prompts, self.dialog = library, prompts, dialog
         self.on_change = on_change or (lambda: None)
         self._cards_loader, self._cards, self._card_ids = cards, None, None
@@ -93,10 +97,6 @@ class MinionsTab(ttk.Frame):
         self.view = tk.StringVar(value=CARDS)
         switch = ttk.Frame(top)
         switch.pack(side="right")
-        ttk.Label(switch, text="Show as").pack(side="left")
-        for label in (CARDS, TABLE):
-            ttk.Radiobutton(switch, text=label, value=label, variable=self.view,
-                            command=self._show_view).pack(side="left", padx=(PAD, 0))
         buttons = ttk.Frame(self)   # packed before the table: the buttons never shrink away
         buttons.pack(side="bottom", fill="x")
         chosen = ttk.LabelFrame(buttons, text="Selected minion", padding=PAD)
@@ -111,12 +111,71 @@ class MinionsTab(ttk.Frame):
         button_row(everything, [("Add minion...", self.add),
                                 ("Minion types...", self.edit_types),
                                 ("Reload effect files", guarded(prompts, self.reload_scripts))]).pack()
+        # Tile size (Cards only), in the button row (the filter row has no room to spare on a small screen): a
+        # slider and Cmd/Ctrl +, - and 0 like a browser; remembered between runs.
+        size = mc.clamp_size(preferences.get(settings.MINION_SIZE) if preferences else mc.DEFAULT_SIZE)
+        self.size_frame = ttk.LabelFrame(buttons, text="Card size", padding=PAD)
+        self.size_var, self.size_name = tk.IntVar(value=size), tk.StringVar(value=mc.size_name(size))
+        self.size_scale = ttk.Scale(self.size_frame, from_=0, to=len(mc.SIZES) - 1, orient="horizontal", length=120,
+                                    command=self._scale_moved)
+        self.size_scale.set(size)
+        self.size_scale.pack(side="left", padx=(0, PAD))
+        ttk.Label(self.size_frame, textvariable=self.size_name, width=10).pack(side="left")
+        # The selected minion's whole card as text, right of the buttons: shown while the tiles leave details out.
+        self.readout_frame = ttk.LabelFrame(buttons, text="Selected card", padding=PAD)
+        self.readout = read_only_text(self.readout_frame, height=3, width=30, wrap="word", borderwidth=0,
+                                      highlightthickness=0)
+        self.readout.pack(fill="both", expand=True)
         self.table_frame, self.table = make_table(self, COLUMNS)
         self.table.bind("<Double-1>", guarded(prompts, self.edit))
         self.table.bind("<<TreeviewSelect>>", lambda _: self._table_picked())
-        self.cards_view = CardsView(self, self._info_of, self._pick, guarded(prompts, self._open), art=art)
+        self.cards_view = CardsView(self, self._info_of, self._pick, guarded(prompts, self._open), art=art,
+                                    size=size, readout=self.readout, on_details_hidden=self._readout_wanted)
         self.refresh()
         self._show_view()
+        for name, step in (("in", 1), ("out", -1)):
+            for sequence in compat.zoom_keys()[name]:
+                self.winfo_toplevel().bind(sequence, lambda _, by=step: self._zoom_key(by), add="+")
+        for sequence in compat.zoom_keys()["reset"]:
+            self.winfo_toplevel().bind(sequence, lambda _: self._zoom_key(None), add="+")
+
+    def _readout_wanted(self, wanted):
+        """The cards leave details out (or not): show (or hide) the readout in the button row."""
+        if wanted and self.view.get() == CARDS:
+            self.readout_frame.pack(side="left", fill="x", expand=True, padx=PAD)
+        else:
+            self.readout_frame.pack_forget()
+
+    # --- tile size ---------------------------------------------------------------
+    def set_size(self, size):
+        """Make the cards this size now (a number in minion_cards.SIZES), move the slider to it and remember it."""
+        size = mc.clamp_size(size)
+        self.size_var.set(size)
+        self.size_name.set(mc.size_name(size))
+        if round(float(self.size_scale.get())) != size:
+            self.size_scale.set(size)
+        if self.cards_view.set_size(size) and self.preferences is not None:
+            self.preferences.set(settings.MINION_SIZE, size)
+
+    def _scale_moved(self, value):
+        """The slider moved: snap to a size that exists and use it."""
+        if hasattr(self, "cards_view"):
+            self.set_size(round(float(value)))
+
+    def _zoom_key(self, step):
+        """Cmd/Ctrl + (bigger), - (smaller), 0 (back to the default); only on the Cards page, and not while a box
+        for typing has the keys. -> "break" when it was used (so nothing else also acts on the key)."""
+        if not self.winfo_exists() or not self.cards_view.winfo_ismapped():
+            return None
+        try:
+            typing = self.focus_get() is not None and self.focus_get().winfo_class() in (
+                "Entry", "TEntry", "TCombobox", "Spinbox")
+        except KeyError:   # Tk's own pop-down list has no Python widget
+            typing = False
+        if typing:
+            return None
+        self.set_size(mc.DEFAULT_SIZE if step is None else self.size_var.get() + step)
+        return "break"
 
     def _show_view(self):
         """Cards or table below the buttons; only the shown one is packed."""
@@ -124,6 +183,12 @@ class MinionsTab(ttk.Frame):
                          else (self.table_frame, self.cards_view))
         hidden.pack_forget()
         shown.pack(fill="both", expand=True, pady=PAD)
+        if self.view.get() == CARDS:
+            self.size_frame.pack(side="right")
+            self._readout_wanted(self.cards_view.grid_now.level != "full")
+        else:
+            self.size_frame.pack_forget()
+            self.readout_frame.pack_forget()
 
     # --- the cards' side ---------------------------------------------------------
     def _info_of(self, minion):
