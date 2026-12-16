@@ -40,6 +40,20 @@ def battle(side_a, side_b, seed=0, tier_a=1, tier_b=1, extra=(), keep_log=True, 
                   scripts=scripts)
 
 
+def like_the_real_overlay_opener(make):
+    """A stand-in for the app's overlay opener that takes exactly the arguments the real one takes:
+    a call the real opener would refuse (the 0.1.12 best_order_on mistake) fails here too.
+    ``make(parent, **options)`` returns the stand-in overlay."""
+    import inspect
+    from autobattle.gui import overlay
+    real = inspect.signature(overlay.open_overlay)
+
+    def opener(*args, **options):
+        real.bind(*args, **options)
+        return make(*args, **options)
+    return opener
+
+
 def attack_lines(result):
     return [line for line in result.log if " attacks " in line]
 

@@ -1,6 +1,6 @@
 name: Tests
 
-# Runs the test suite on Windows and a Mac for every pull request and every
+# Runs the test suite on Windows and a Mac (newest Python) for every pull request and every
 # push to main or to dev-tests. (Pushes to other branches are covered by their pull request;
 # testing both would run everything twice.) dev-tests is where the workspace pushes its
 # in-progress files to be tested between releases; users' copies never update from it.
@@ -22,9 +22,9 @@ jobs:
       fail-fast: false   # one system failing should not hide the other's result
       matrix:
         os: [windows-latest, macos-latest]
-        # 3.10 is the oldest Python the README supports; 3.12 is the one the release build uses;
-        # 3.x is the newest release.
-        python-version: ['3.10', '3.12', '3.x']
+        # Every push tests the newest Python only; the other Pythons the README supports (3.10, 3.12)
+        # are tested by release.yml, once, when a version tag is pushed.
+        python-version: ['3.x']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

@@ -229,8 +229,12 @@ class BuildFilesAgree(unittest.TestCase):
         """Catches: a publish that runs after a failed build, does not check the files, or breaks on a re-run."""
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         publish = workflow.split("\n  publish:\n")[1]
-        self.assertIn("needs: [draft, build]", publish)
+        self.assertIn("needs: [draft, build, tested, matrix]", publish)
         self.assertNotIn("always()", publish)
+        # runs after a skipped matrix (dev-tests had passed these files) but never after a failed build or matrix
+        for part in ("needs.draft.result == 'success'", "needs.build.result == 'success'",
+                     "needs.matrix.result == 'success' || needs.matrix.result == 'skipped'"):
+            self.assertIn(part, publish)
         self.assertIn("gh release edit", publish)
         self.assertIn("--draft=false --latest", publish)
         for name in ("AutobattlerHelper-mac-arm64.zip", "AutobattlerHelper-mac-arm64.zip.sha256",
