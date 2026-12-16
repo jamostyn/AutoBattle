@@ -12,6 +12,7 @@ from .models import DataError
 from .order_crew import best_orders
 from .order_fights import your_board
 from .order_search import View
+from .order_text import gain_text, moved
 from .replay_fight import setup_duos, setup_fight
 from .replay_file import read_replay
 
@@ -78,6 +79,32 @@ def your_cards(fight):
                           minion.attack if slot.attack is None else slot.attack,
                           minion.health if slot.health is None else slot.health))
     return shown
+
+
+# What the overlay shows of a finished search.
+BETTER, ALREADY_BEST, NO_MATTER = "better", "already best", "no matter"
+
+
+@dataclass
+class Answer:
+    """A finished search in the few words the overlay has room for."""
+    kind: str
+    cards: list = field(default_factory=list)   # BETTER: your minions in the best order, left to right
+    moved: tuple = ()                           # BETTER: the places (in that order) of the minions to pick up
+    gain: str = ""                              # BETTER: how much better, in words (order_text.gain_text)
+
+
+def answer_of(fight, view):
+    """What the overlay shows of a finished search (None when it found nothing to show)."""
+    if not view.finished or not view.rows or view.played is None:
+        return None
+    if view.orders == 1 or view.no_difference:
+        return Answer(NO_MATTER)
+    if view.played_best:
+        return Answer(ALREADY_BEST)
+    best, cards = view.rows[0], your_cards(fight)
+    return Answer(BETTER, [cards[place] for place in best.order], tuple(moved(best.order)),
+                  gain_text(best, view.played))
 
 
 class Search:

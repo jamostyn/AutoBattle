@@ -366,7 +366,7 @@ Where: ONE setting, `GAMES_DIR` in `autobattle/log_archive.py` (`<data folder>/g
 folder name, N = the game's number in that log). Written by `autobattle/game_record.py` when the game-over line
 (`TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE`, once per game, CHECKED on 6 real games) is read, by the
 overlay while it follows a log, or on demand from a saved log (Game replay tab "Save game records", or
-`python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped.
+`python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped. Also by `autobattle/game_sweep.py`: at app start and every ~5 minutes it goes over ALL logs (the game's and the saved copies) and saves each game; `games/read_logs.state` (JSON, session -> log size when last read) stops a log being read twice, a log written in the last 2 minutes is left to the overlay, a session marked "get rid of" is skipped.
 
 Rules: written whole through a temp file and `os.replace`. A new record never replaces one holding more:
 compared as (complete, number of fights, fight-start stages + shown estimates, number of turns); a tie is

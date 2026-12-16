@@ -71,14 +71,25 @@ def _info(raw):
         dbf_id=int(raw.get("dbfId", 0) or 0), pool=bool(raw.get("isBattlegroundsPoolMinion")))
 
 
+_read = {}   # path -> ((modified time, size), cards): the card file is read again only when it changed
+
+
 def load_cards(path=DEFAULT_PATH):
-    """card id -> CardInfo. {} when there is no file (cards are matched by hand)."""
+    """card id -> CardInfo. {} when there is no file (cards are matched by hand). The same file is read
+    once (the Minions list and the start-up both ask); callers must not change what they get."""
     path = Path(path)
     if not path.is_file():
         return {}
     try:
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if _read.get(path, (None,))[0] == stamp:
+            return _read[path][1]
         raw_cards = json.loads(path.read_text(encoding="utf-8"))
-        return {raw["id"]: _info(raw) for raw in raw_cards if "id" in raw}
+        cards = {raw["id"]: _info(raw) for raw in raw_cards if "id" in raw}
+        _read.clear()   # one file at a time: the cards are big
+        _read[path] = (stamp, cards)
+        return cards
     except (OSError, ValueError, TypeError, KeyError) as err:
         raise DataError(f"Could not read the card file {path}: {err}. "
                         f"Download it again from {SOURCE_URL}") from err

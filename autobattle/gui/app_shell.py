@@ -12,11 +12,14 @@ from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
 from . import card_data_window, update_button
+from .log_saver import LogSaver
 from .widgets import PAD, open_dialog
 
+SAVE_EVERY = 60   # looks at the game (5 s each): save the game logs and games every ~5 minutes
 IMPORT_TITLE = "Choose the folder that holds the card data (cards, effects, card_art)"
 OPEN_OVERLAY, CLOSE_OVERLAY = "Open the overlay", "Close the overlay"
 AUTO_LABEL = "Open the overlay when Hearthstone starts"
+ORDER_LABEL = "Show the best order in the overlay"
 PROBLEMS_LABEL = "Card data problems..."
 SAVED_ASIDE = ("Something else changed your saved minions and warbands while the app was open, so nothing was written over "
                "them. What you see here is saved in its own file: {path}. Close the app and open it again to go on with "
@@ -68,7 +71,7 @@ class AppShell:
     def __init__(self, root, prompts, above, backend=None, pick_folder=None, import_data=None,
                  open_overlay=None, missing_text=None, preferences=None, game_running=None,
                  card_problems=(), dialog=None, pick_data_folder=None, data_folder_choice=None,
-                 pick_test_folder=None, test_folder_choice=None, card_updates=None):
+                 pick_test_folder=None, test_folder_choice=None, card_updates=None, saver=None):
         """above: the widget the bars are packed before (the notebook).
         backend: the updater (None: running from source, no update button).
         preferences: the saved on / off choices (settings.Settings).
@@ -79,6 +82,8 @@ class AppShell:
         pick_data_folder / data_folder_choice: ask for a folder; the module with save_choice / offer_due /
         copy_over (data_folder).
         card_updates: card_data_window.CardDataUpdates (None: made here if the feature is set up, else absent).
+        saver: a LogSaver, asked every SAVE_EVERY looks to save the game logs and every game in them
+        (None: the real one; the overlay is not needed for games to be saved).
         The other arguments replace the real outside actions in tests."""
         self.root, self.prompts, self.above = root, prompts, above
         self.backend = current() if backend is None else (backend or None)
@@ -98,6 +103,7 @@ class AppShell:
             lambda: self.preferences.get(settings.AUTO_OPEN_OVERLAY), game_running or hearthstone_watch.game_running,
             self.overlay_is_open, self._open_overlay, self.close_overlay)
         self._job = None
+        self.saver, self.looks = saver or LogSaver(), 0
         self.update_text = self.card_data_text = ""   # what the bottom-left line says besides the card problems
         if card_updates is None and card_data_source.set_up():
             card_updates = card_data_window.CardDataUpdates(root, self.say_card_data)
@@ -134,6 +140,8 @@ class AppShell:
         file_menu.add_command(label=OPEN_OVERLAY, command=self.overlay_clicked)
         self.auto_open = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.AUTO_OPEN_OVERLAY))
         file_menu.add_checkbutton(label=AUTO_LABEL, variable=self.auto_open, command=self.auto_open_clicked)
+        self.show_order = tk.BooleanVar(master=self.root, value=self.preferences.get(settings.BEST_ORDER_IN_OVERLAY))
+        file_menu.add_checkbutton(label=ORDER_LABEL, variable=self.show_order, command=self.show_order_clicked)
         self.file_menu = file_menu
         bar.add_cascade(label="File", menu=file_menu)
         self.help_menu = tk.Menu(bar, tearoff=False)
@@ -274,7 +282,8 @@ class AppShell:
             return
         try:
             self.overlay = self.open_overlay(self.root, on_close=self._overlay_closed,
-                                             on_problems=self.add_card_problems)
+                                             on_problems=self.add_card_problems,
+                                             best_order_on=lambda: self.preferences.get(settings.BEST_ORDER_IN_OVERLAY))
         except (OSError, tk.TclError) as problem:
             self.overlay = None
             self.prompts.error(f"The overlay couldn't be opened ({problem}).")
@@ -296,11 +305,18 @@ class AppShell:
         self.preferences.set(settings.AUTO_OPEN_OVERLAY, bool(self.auto_open.get()))
         self.watch()   # switched on while the game runs: the overlay opens now
 
+    def show_order_clicked(self):
+        """Saved at once; the overlay asks the setting every second, so it takes effect without a restart."""
+        self.preferences.set(settings.BEST_ORDER_IN_OVERLAY, bool(self.show_order.get()))
+
     def watch(self):
         """One look at whether the game started or quit, then the next look in a few seconds."""
         if self._job is not None:
             self.root.after_cancel(self._job)
         self.watcher.check()
+        self.looks += 1
+        if self.looks % SAVE_EVERY == 0:
+            self.saver.save()   # games get saved with the overlay closed or off, and after the game quit
         self._job = self.root.after(hearthstone_watch.CHECK_SECONDS * 1000, self.watch)
 
     def quit(self):

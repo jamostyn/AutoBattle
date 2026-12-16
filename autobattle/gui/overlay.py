@@ -22,6 +22,7 @@ import platform
 import sys
 import tkinter as tk
 
+from .. import order_text
 from ..board_now import BoardNow, board_now
 from ..card_art import CARD
 from ..card_effects import load_catalog, load_status, status_with_missing, usable_catalog
@@ -35,7 +36,10 @@ from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
 from . import app_identity
 from .art_loader import ArtLoader
-from .best_order_window import BestOrderWindow, open_order_window
+from types import SimpleNamespace
+
+from .auto_order import AutoOrder, order_lines
+from .best_order_window import BestOrderWindow, is_open as order_window_open, open_order_window
 from .log_saver import LogSaver
 from .odds_worker import OddsWorker
 from .widgets import Prompts, open_beside
@@ -62,14 +66,18 @@ ODDS_WIDTH = 7 * 72 - 16  # pixels: odds lines wrap here (the window's width les
 MIN_WIDTH = 7 * 72        # pixels: a full warband of 7 cells; keeps the window from jumping
 CELL_WIDTH = 68           # pixels: a name under a picture wraps at this width
 CELL_HEIGHT = 97          # pixels: card pictures (256 x 388) drawn at a quarter size
-LISTS = ("warband", "tavern", "spells", "opponent")  # drawn top to bottom
+LISTS = ("order", "warband", "tavern", "spells", "opponent")  # drawn top to bottom
 DETAILS_WIDTH = 260       # pixels: wrap width of the hovered card's text (the card picture is 256 wide)
 FULL_VIEW_EXTRA = 330     # pixels of the full view besides its four rows of pictures: odds lines, status, headings, names
 
 
-def cell_height(screen_height):
-    """Picture height in the full view: CELL_HEIGHT, or less on a screen too short for four rows of it."""
-    room = (screen_height - 120 - FULL_VIEW_EXTRA) // 4
+ORDER_LINES = 3          # lines reserved for the best order's names in the one-line view (seven long names)
+
+
+def cell_height(screen_height, rows=4):
+    """Picture height in the full view: CELL_HEIGHT, or less on a screen too short for `rows` rows of it (five
+    with the best order shown)."""
+    room = (screen_height - 120 - FULL_VIEW_EXTRA) // rows
     return max(48, min(CELL_HEIGHT, room))
 NO_CARD_FILE = ("No card text: the card file is missing. In the main window choose "
                 "File > Import card data from a folder...")
@@ -83,7 +91,7 @@ class Overlay:
 
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
                  saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None,
-                 on_problems=None, beside=open_beside, orderer=BestOrderWindow):
+                 on_problems=None, beside=open_beside, orderer=BestOrderWindow, best_order_on=None, auto_order=None):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
@@ -94,8 +102,12 @@ class Overlay:
         on_problems: called on the window thread with new card-data lines (cards whose base stats in the
             log differ from the card file), for the app's Help > Card data problems list.
         games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are.
-        beside, orderer: open the "Best order" window for the last fight (tests swap both)."""
+        beside, orderer: open the "Best order" window for the last fight (tests swap both).
+        best_order_on: returns whether the setting "show the best order in the overlay" is on (None: off); asked
+            every look. auto_order: the AutoOrder doing the searching (tests pass a fake)."""
         self.beside, self.orderer = beside, orderer
+        self.best_order_on, self.auto_order = best_order_on or (lambda: False), auto_order or AutoOrder()
+        self.order_shown = False   # the best-order lines are drawn (and their room kept)
         self._message_job = None
         self.games_dir, self.recorder = games_dir, None
         self.detailed = detailed
@@ -117,7 +129,8 @@ class Overlay:
         self._job = None
         self.closed, self.on_close, self.on_problems = False, on_close, on_problems
         self._drag = (0, 0)
-        self.cell_height = cell_height(screen_size(window)[1])
+        self.screen_height = screen_size(window)[1]
+        self.cell_height = cell_height(self.screen_height)
         self._build()
         if log_path is not None:
             self.use_log(log_path, follow_newest=False)
@@ -135,8 +148,12 @@ class Overlay:
         self.compact.grid(row=0, column=0, sticky="nw")
         self._ruler = self._label(self.compact_box, "", COLORS["text"], TEXT_FONT)   # never shown: measures texts
         self._ruler.config(wraplength=ODDS_WIDTH)
+        self.order_gain = self._label(self.compact_box, "", COLORS["dim"], TEXT_FONT)   # grid()ed only while the setting is on
+        self.order_gain.config(wraplength=ODDS_WIDTH)
+        self.order_names = self._label(self.compact_box, "", COLORS["tavern"], TEXT_FONT)
+        self.order_names.config(wraplength=ODDS_WIDTH, height=ORDER_LINES, anchor="nw")
         self.order_links = [self._order_link(self.compact_box)]
-        self.order_links[0].grid(row=1, column=0, sticky="w", pady=(2, 0))
+        self.order_links[0].grid(row=3, column=0, sticky="w", pady=(2, 0))
         self.compact_box.pack(anchor="w")
         self.full = tk.Frame(outer, bg=COLORS["bg"])  # the full view, shown only on request
         frame = tk.Frame(self.full, bg=COLORS["bg"])  # its lists; the hovered card sits beside them
@@ -159,13 +176,15 @@ class Overlay:
         self.order_links.append(self._order_link(frame))
         self.order_links[1].pack(anchor="w", pady=(2, 0))
         self.headings, self.lists = {}, {}
-        for which, text, color in (("warband", "Your warband", "text"), ("tavern", "Tavern", "tavern"),
+        for which, text, color in (("order", "Best order, last fight", "tavern"), ("warband", "Your warband", "text"), ("tavern", "Tavern", "tavern"),
                                    ("spells", "Tavern spell", "spell"), ("opponent", "Last opponent", "opponent")):
             self.headings[which] = self._label(frame, text, COLORS[color], HEADING_FONT)
             self.headings[which].pack(anchor="w", pady=(6, 0))
             self.lists[which] = tk.Frame(frame, bg=COLORS["bg"])
             self.lists[which].pack(anchor="w", fill="x")
         self.tavern_heading = self.headings["tavern"]
+        self.headings["order"].pack_forget()   # the best order's row is there only while its setting is on
+        self.lists["order"].pack_forget()
         tk.Frame(frame, bg=COLORS["bg"], width=MIN_WIDTH, height=1).pack()
         # The hovered card: shown beside the lists (not under them: the window would outgrow the screen)
         # only while the mouse is on a row.
@@ -288,8 +307,51 @@ class Overlay:
         """The one line of the default view (tests read the window through this)."""
         return self.compact.cget("text")
 
+    def _follow_order(self):
+        """The best-order search for the newest fight (gui/auto_order.py): started, kept or stopped by the setting."""
+        on = bool(self.best_order_on())
+        key = self.odds.last_fight() if on and self.odds is not None else None
+        path = self.follower.path if self.follower is not None else None
+        self.auto_order.follow(path, key, on, blocked=order_window_open())
+        if on != self.order_shown:
+            self.order_shown = on
+            self.cell_height = cell_height(self.screen_height, 5 if on else 4)
+            self._set_order_section()
+
+    def _set_order_section(self):
+        """Show or hide the best order's lines and cells. Off: nothing drawn, nothing reserved."""
+        if self.order_shown:
+            self.order_gain.grid(row=1, column=0, sticky="nw")
+            self.order_names.grid(row=2, column=0, sticky="nw")
+            self.headings["order"].pack(anchor="w", pady=(6, 0), before=self.headings["warband"])
+            self.lists["order"].pack(anchor="w", fill="x", before=self.headings["warband"])
+        else:
+            self.order_gain.grid_remove()
+            self.order_names.grid_remove()
+            self.headings["order"].pack_forget()
+            self.lists["order"].pack_forget()
+        self.compact_box.columnconfigure(0, minsize=0)   # the width is measured again
+        self._keep_on_screen()
+
+    def shown_order(self):
+        """(the line, the names in the best order as drawn) in the one-line view (tests read the window through this)."""
+        return (self.order_gain.cget("text"), self.order_names.cget("text")) if self.order_shown else ("", "")
+
+    def _render_order(self):
+        line, names = order_lines(self.auto_order.state, self.auto_order.answer)
+        self._set(self.order_gain, line)
+        self._set(self.order_names, " · ".join((order_text.MOVED_MARK if moves else "") + name for name, moves in names))
+        if self.detailed:
+            self._set(self.headings["order"], line)
+            self._fill("order", [SimpleNamespace(name=(order_text.MOVED_MARK if moves else "") + name, card_id=card.card_id)
+                                 for (name, moves), card in zip(names, self.auto_order.answer.cards)] if names else [],
+                       COLORS["tavern"])
+
     def render(self):
+        self._follow_order()
         self._render_order_links()
+        if self.order_shown:
+            self._render_order()
         if not self.detailed:  # only the odds line: nothing else is drawn, no picture is fetched
             self._render_compact(self.odds.entries if self.odds else [])
             return
@@ -313,7 +375,9 @@ class Overlay:
             self._ruler.config(text=text)
             return self._ruler.winfo_reqwidth()
         digit = max("0123456789", key=lambda d: width(d * 10))
-        return max(map(width, [*widest_compacts(entries, digit), *ORDER_TEXTS]))
+        orders = [order_text.better_line(f"+{digit * 3}.{digit * 2} pts win chance"), order_text.IDLE, order_text.WORKING,
+                  order_text.FAILED, order_text.ALREADY_BEST, order_text.NO_MATTER] if self.order_shown else []
+        return max(map(width, [*widest_compacts(entries, digit), *ORDER_TEXTS, *orders]))
 
     def _render_compact(self, entries):
         room = self._compact_room(entries)
@@ -498,6 +562,7 @@ class Overlay:
         if self.closed:
             return
         self.closed = True
+        self.auto_order.stop()
         if self._message_job is not None:
             self.window.after_cancel(self._message_job)
             self._message_job = None

@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest import mock
 from pathlib import Path
 from tkinter import ttk
@@ -13,7 +14,7 @@ from tkinter import ttk
 from autobattle import vocabulary as V
 from autobattle import settings
 from autobattle.gui.app import build_app
-from autobattle.gui.app_shell import AppShell, CLOSE_OVERLAY, OPEN_OVERLAY
+from autobattle.gui.app_shell import AppShell, CLOSE_OVERLAY, OPEN_OVERLAY, ORDER_LABEL, SAVE_EVERY
 from autobattle.gui.battle_tab import BattleTab
 from autobattle.gui.effect_editor import EffectEditor
 from autobattle.gui.minion_editor import MinionEditor
@@ -1329,15 +1330,16 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.addCleanup(lambda: self.top.winfo_exists() and self.top.destroy())
         self.above = ttk.Frame(self.top)
         self.above.pack()
-        self.game, self.made = False, []
+        self.game, self.made, self.saves = False, [], []
         self.preferences = settings.Settings(Path(folder.name) / "settings.json")
 
     def shell(self):
-        def open_overlay(parent, on_close=None, on_problems=None):
+        def open_overlay(parent, on_close=None, on_problems=None, best_order_on=None):
             self.made.append(FakeOverlay(on_close))
             return self.made[-1]
         return AppShell(self.top, FakePrompts(), self.above, backend=False, open_overlay=open_overlay,
-                        missing_text=lambda: None, preferences=self.preferences, game_running=lambda: self.game)
+                        missing_text=lambda: None, preferences=self.preferences, game_running=lambda: self.game,
+                        saver=SimpleNamespace(save=lambda: self.saves.append(1)))
 
     @staticmethod
     def file_labels(shell):
@@ -1361,6 +1363,15 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertEqual(self.file_labels(shell).count(OPEN_OVERLAY), 1)
         self.assertNotIn(CLOSE_OVERLAY, self.file_labels(shell))
         shell.quit()
+
+    def test_games_are_saved_every_few_minutes_even_with_the_overlay_off(self):
+        """Catches: games saved only while the overlay is open (last night's games were never saved)."""
+        self.preferences.set(settings.AUTO_OPEN_OVERLAY, False)
+        shell = self.shell()
+        for _ in range(SAVE_EVERY * 2):
+            shell.watch()
+        shell.quit()
+        self.assertEqual(len(self.saves), 2)
 
     def test_saving_beside_a_changed_library_is_told_once_and_stays_on_screen(self):
         """Catches: a message at every save, or nothing on screen about where the minions now go."""
@@ -1492,6 +1503,22 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell = self.shell()
         self.assertEqual(shell.status.cget("text"), "")
         self.assertIsNone(shell.help_menu.index("end"))  # no updater here, so Help is empty
+        shell.quit()
+
+    def test_best_order_setting_is_saved_and_the_overlay_is_told_how_to_ask_it(self):
+        """Catches: a menu entry that does not save, or an overlay that cannot read the setting live."""
+        asked = []
+        shell = AppShell(self.top, FakePrompts(), self.above, backend=False, missing_text=lambda: None,
+                         open_overlay=lambda parent, **options: asked.append(options["best_order_on"]) or FakeOverlay(None),
+                         preferences=self.preferences, game_running=lambda: False,
+                         saver=SimpleNamespace(save=lambda: None))
+        self.assertIn(ORDER_LABEL, self.file_labels(shell))
+        shell.overlay_clicked()
+        self.assertFalse(asked[0]())
+        shell.show_order.set(True)
+        shell.show_order_clicked()
+        self.assertTrue(asked[0]())
+        self.assertTrue(settings.Settings(self.preferences.path).get(settings.BEST_ORDER_IN_OVERLAY))
         shell.quit()
 
     def test_the_switch_is_saved_and_a_hand_closed_overlay_stays_closed(self):

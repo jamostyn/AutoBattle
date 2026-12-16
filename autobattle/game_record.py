@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+import threading
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -290,7 +291,7 @@ def save_record(record, folder=GAMES_DIR):
             # A tie in size is rewritten (a better reader may have made the new one); less is never.
             if _amount(record) < _amount(old) or record == old:
                 return None
-    temp = target.with_suffix(".tmp")
+    temp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")   # own name: two writers never share one
     try:
         folder.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")

@@ -1,13 +1,17 @@
-"""The Minions tab: a filterable table of the card catalog and the user's own minions, with
-add/edit/copy/delete (catalog minions are read-only; Copy makes an editable one)."""
+"""The Minions tab: the card catalog and the user's own minions as cards (or, by a switch, as a table),
+filterable, with add/edit/copy/delete (catalog minions are read-only; Copy makes an editable one).
+The table always holds the selection and the filtered list; the cards are drawn from the same list."""
 
 import copy
 import tkinter as tk
 from tkinter import ttk
 
 from .. import vocabulary as V
+from ..card_file import load_cards
 from ..custom import load_scripts
-from ..models import describe_effect
+from ..models import DataError, describe_effect
+from ..replay_fight import card_ids_by_name
+from .minion_cards_view import CardsView
 from .minion_editor import MinionEditor
 from .types_editor import TypesEditor
 from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dialog, selected_id
@@ -15,6 +19,7 @@ from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dial
 ALL_TIERS = "All tiers"
 ALL_TYPES = "All types"
 CATALOG, CUSTOM = "Catalog", "Custom"
+CARDS, TABLE = "Cards", "Table"
 COLUMNS = [("source", "Source", 60), ("tier", "Tier", 40), ("name", "Name", 160), ("stats", "Atk/HP", 60),
            ("types", "Types", 100), ("keywords", "Keywords", 140), ("effects", "Effects", 220)]
 
@@ -79,12 +84,22 @@ class MinionFilter(ttk.Frame):
 class MinionsTab(ttk.Frame):
     """on_change() tells the other tabs the library changed."""
 
-    def __init__(self, parent, library, prompts, on_change=None, dialog=open_dialog):
+    def __init__(self, parent, library, prompts, on_change=None, dialog=open_dialog, cards=load_cards, art=None):
         super().__init__(parent, padding=PAD)
         self.library, self.prompts, self.dialog = library, prompts, dialog
         self.on_change = on_change or (lambda: None)
-        self.filter = MinionFilter(self, library, self.refresh)
-        self.filter.pack(fill="x")
+        self._cards_loader, self._cards, self._card_ids = cards, None, None
+        top = ttk.Frame(self)
+        top.pack(fill="x")
+        self.filter = MinionFilter(top, library, self.refresh)
+        self.filter.pack(side="left")
+        self.view = tk.StringVar(value=CARDS)
+        switch = ttk.Frame(top)
+        switch.pack(side="right")
+        ttk.Label(switch, text="Show as").pack(side="left")
+        for label in (CARDS, TABLE):
+            ttk.Radiobutton(switch, text=label, value=label, variable=self.view,
+                            command=self._show_view).pack(side="left", padx=(PAD, 0))
         buttons = ttk.Frame(self)   # packed before the table: the buttons never shrink away
         buttons.pack(side="bottom", fill="x")
         chosen = ttk.LabelFrame(buttons, text="Selected minion", padding=PAD)
@@ -97,15 +112,57 @@ class MinionsTab(ttk.Frame):
         button_row(everything, [("Add minion...", self.add),
                                 ("Minion types...", self.edit_types),
                                 ("Reload effect files", guarded(prompts, self.reload_scripts))]).pack()
-        frame, self.table = make_table(self, COLUMNS)
-        frame.pack(fill="both", expand=True, pady=PAD)
+        self.table_frame, self.table = make_table(self, COLUMNS)
         self.table.bind("<Double-1>", guarded(prompts, self.edit))
+        self.table.bind("<<TreeviewSelect>>", lambda _: self._table_picked())
+        self.cards_view = CardsView(self, self._info_of, self._pick, guarded(prompts, self._open), art=art)
         self.refresh()
+        self._show_view()
+
+    def _show_view(self):
+        """Cards or table below the buttons; only the shown one is packed."""
+        shown, hidden = ((self.cards_view, self.table_frame) if self.view.get() == CARDS
+                         else (self.table_frame, self.cards_view))
+        hidden.pack_forget()
+        shown.pack(fill="both", expand=True, pady=PAD)
+
+    # --- the cards' side ---------------------------------------------------------
+    def _info_of(self, minion):
+        """(the minion's card in the card file, its card id) for the card view; (None, None) for your own
+        minions. The card file is read once, the first time a catalog minion is drawn."""
+        if minion.name not in self.library.catalog:
+            return None, None
+        if self._cards is None:
+            try:
+                self._cards = self._cards_loader() or {}
+            except DataError:
+                self._cards = {}
+            self._card_ids = card_ids_by_name(self.library, self._cards)
+        card_id = self._card_ids.get(minion.name)
+        return self._cards.get(card_id), card_id
+
+    def _pick(self, name):
+        """A card was clicked (or reached by a key): the table holds the selection."""
+        if self.table.exists(name):
+            self.table.selection_set(name)
+            self.table.see(name)
+        self.cards_view.set_selected(name)
+
+    def _table_picked(self):
+        """The selection changed (a click, Back/Forward): the card view follows."""
+        chosen = self.table.selection()
+        self.cards_view.set_selected(chosen[0] if chosen else None, show=True)
+
+    def _open(self):
+        self.edit()
 
     def refresh(self):
         self.filter.refresh_types()
         keep = self.table.selection()[0] if self.table.selection() else None
-        fill_table(self.table, [(m.name, minion_row(m, self.library)) for m in self.filter.matches()], keep)
+        found = self.filter.matches()
+        fill_table(self.table, [(m.name, minion_row(m, self.library)) for m in found], keep)
+        kept = self.table.selection()[0] if self.table.selection() else None
+        self.cards_view.set_items(found, kept, "No minions match." if self.library.minions else "No minions loaded.")
 
     def selected(self):
         return self.library.minions[selected_id(self.table, "a minion")]
