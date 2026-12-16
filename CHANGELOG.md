@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.14] - 2026-12-15
+- The overlay opens again: since 0.1.12 it failed to open every time (by itself and from the File menu), which also stopped the app's automatic game saving until a restart. If the overlay ever can't open, the app now says why in a message you can copy. Error and info pop-ups can now be selected and copied, with a Copy button.
+
 ## [0.1.13] - 2026-12-15
 - Card pictures: many minions showed only their name because their saved picture had been cut short when it was downloaded. The app now treats a damaged picture as missing and downloads it again, a download that stops early is refused instead of saved, and File > Import card data no longer copies damaged pictures (it says how many it left out).
 - Minions tab cards show the minion's artwork instead of the whole card shrunk to an unreadable size.

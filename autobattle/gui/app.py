@@ -6,7 +6,7 @@ import tkinter as tk
 import traceback
 from contextlib import contextmanager
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from .. import card_data_check, compat, old_names, paths
 from ..card_file import BUILDS_DIR
@@ -17,6 +17,7 @@ from ..models import DataError
 from . import app_identity
 from .app_shell import AppShell
 from .battle_tab import BattleTab
+from .copyable import copy_everywhere, show_message
 from .log_saver import LogSaver
 from .minions_tab import MinionsTab
 from .navigation import Navigator, main_spots
@@ -100,7 +101,7 @@ def main(path=DEFAULT_PATH):
             return run(path)
     root = tk.Tk()
     root.withdraw()
-    messagebox.showinfo(app_identity.APP_NAME, ALREADY_OPEN, parent=root)
+    show_message(root, app_identity.APP_NAME, ALREADY_OPEN)
     root.destroy()
     return 0
 
@@ -109,23 +110,24 @@ def run(path):
     app_identity.set_name()  # before Tk exists
     root = tk.Tk()
     app_identity.set_icon(root, app_identity.APP_NAME)
+    copy_everywhere(root)   # right-click Copy on every label of every window
     prompts = Prompts(root)
 
     def unexpected(kind, value, trace):
         # Any error that is not a DataError is a bug: show it instead of dying silently.
-        messagebox.showerror("Unexpected error", "".join(traceback.format_exception(kind, value, trace)),
-                             parent=root)
+        show_message(root, "Unexpected error", "Something went wrong inside Autobattler Helper. The details below "
+                     "can be copied (Copy) and sent.\n\n" + "".join(traceback.format_exception(kind, value, trace)))
     root.report_callback_exception = unexpected
     try:
         library = Library.load(path)
     except DataError as problem:
-        messagebox.showerror("Problem", str(problem), parent=root)
+        show_message(root, "Problem", str(problem))
         root.destroy()
         return 1
     try:
         library.scripts = load_scripts()
     except DataError as problem:  # a broken effect file should not stop the app
-        messagebox.showerror("Problem with an effect file", str(problem), parent=root)
+        show_message(root, "Problem with an effect file", str(problem))
     try:
         # the card catalog's minions, in memory (never saved)
         problems = add_from_card_data(library, paths.state_path(old_names.FILE_NAME))
