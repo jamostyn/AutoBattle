@@ -26,6 +26,10 @@ SOURCES = {
     CARD: "https://art.hearthstonejson.com/v1/bgs/latest/enUS/256x/{card}.png",  # the whole card, 256 wide
 }
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"   # the last 12 bytes of every whole PNG (its empty end chunk)
+# The art oval on a whole-card picture (256 x 388): left, top, right, bottom. The Minions cards show
+# only this part (a whole card shrunk to a small tile is unreadable); measured on the saved pictures.
+PORTRAIT = (70, 32, 186, 184)
 GOLDEN_SUFFIX = "_G"
 # Every id in the card file matches this (36,802 of 36,802, 2026-12-10). It
 # also keeps an id read from the log from naming a path outside the folder.
@@ -93,16 +97,48 @@ def build_golden_map(cards):
     return found
 
 
+def complete_png(data):
+    """True for a whole PNG: its signature first and its end chunk last. A download that was cut short
+    has no end, and no window can draw it."""
+    return data.startswith(PNG_SIGNATURE) and data.endswith(PNG_END)
+
+
+def saved_whole(path):
+    """True if the file at ``path`` is a whole PNG (reads only its first and last bytes)."""
+    try:
+        with open(path, "rb") as file:
+            start = file.read(len(PNG_SIGNATURE))
+            file.seek(0, 2)
+            if file.tell() < len(PNG_SIGNATURE) + len(PNG_END):
+                return False
+            file.seek(-len(PNG_END), 2)
+            return complete_png(start + file.read())
+    except OSError:
+        return False
+
+
 def cached(card_id, kind, folder=ART_DIR):
-    """The saved picture's path, or None if it has not been fetched yet."""
+    """The saved picture's path, or None if it has not been fetched yet or the saved file is damaged
+    (it is then fetched again over it)."""
     path = art_path(card_id, kind, folder)
-    return path if path.is_file() else None
+    return path if saved_whole(path) else None
 
 
 def _fetch(url):
+    """The file's bytes, read to the end. A connection that closes early raises (a single
+    read(n) would silently hand back the part that arrived: how the damaged pictures were saved)."""
     request = urllib.request.Request(url, headers={"User-Agent": "AutoBattle card art"})
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S, context=tls_context()) as response:
-        return response.read(MAX_BYTES + 1)
+        data = b""
+        while len(data) <= MAX_BYTES:
+            part = response.read(64 << 10)
+            if not part:
+                break
+            data += part
+        expected = response.headers.get("Content-Length")
+        if expected and expected.isdigit() and len(data) < int(expected):
+            raise OSError(f"the download was cut short ({len(data)} of {expected} bytes)")
+        return data
 
 
 def fetch_art(card_id, kind, folder=ART_DIR, fetch=_fetch):
@@ -110,7 +146,7 @@ def fetch_art(card_id, kind, folder=ART_DIR, fetch=_fetch):
     path. Raises DataError if it can't be had (offline, no such picture, not
     a PNG). fetch(url) -> bytes is swappable so tests never use the network."""
     path = art_path(card_id, kind, folder)
-    if path.is_file():
+    if saved_whole(path):
         return path
     card_id = path.stem  # a golden id was mapped to its normal card by art_path
     url = SOURCES[kind].format(card=card_id)
@@ -120,6 +156,8 @@ def fetch_art(card_id, kind, folder=ART_DIR, fetch=_fetch):
         raise DataError(f"Could not fetch the picture {url}: {err}") from err
     if not data.startswith(PNG_SIGNATURE) or len(data) > MAX_BYTES:
         raise DataError(f"Not a PNG picture: {url}")
+    if not complete_png(data):
+        raise DataError(f"The picture arrived cut short: {url}")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_suffix(".part")

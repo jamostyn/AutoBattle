@@ -2,8 +2,9 @@
 keywords, attack and health) on ONE canvas that draws only the cards in view, so a list of
 thousands scrolls as cheaply as a short one. Sizes and text fitting: `minion_cards.py` (no window).
 
-Pictures come from the ArtLoader (a background thread); until one arrives, or if it never does,
-the card shows a grey tile with the name. This view only draws and reports clicks: the tab owns
+Pictures come from the ArtLoader (a background thread), cut to the card's art oval
+(card_art.PORTRAIT); until one arrives, or if it never does, the card shows a grey tile with the name,
+and a row under the cards counts the minions whose picture could not be had, with "Retry now". This view only draws and reports clicks: the tab owns
 the minions and the selection.
 """
 
@@ -12,10 +13,11 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import minion_cards as mc
-from ..card_art import CARD
-from .art_loader import ArtLoader
+from ..card_art import CARD, PORTRAIT
+from .art_loader import ArtLoader, unavailable_note
 
 ART_POLL_MS = 250
+ART_NOTE_WRAP = 420   # pixels the missing-pictures note wraps at: a fixed wrap keeps the row's height steady
 TILE_FILL = "#e8e8e8"
 CARD_FILL, CARD_LINE = "#ffffff", "#c8c8c8"
 SELECT_FILL, SELECT_LINE = "#eaf2ff", "#1a73e8"
@@ -42,6 +44,14 @@ class CardsView(ttk.Frame):
                                 background="#f4f4f4")
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self._scrolled)
+        # Pictures that could not be had: one row under the cards, shown only while there are any.
+        self.art_row = ttk.Frame(self)
+        self.art_note = tk.StringVar()
+        self.retry_button = ttk.Button(self.art_row, text="Retry now", command=self.retry_pictures)
+        self.retry_button.pack(side="right", anchor="n")
+        ttk.Label(self.art_row, textvariable=self.art_note, wraplength=ART_NOTE_WRAP).pack(
+            side="left", fill="x", expand=True)
+        self._retrying = False
         self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.fonts = {
@@ -151,7 +161,32 @@ class CardsView(ttk.Frame):
     def _art_poll(self):
         if self.art.collect(self):
             self._draw()
+        self._show_art_note()
         self._art_job = self.after(ART_POLL_MS, self._art_poll)
+
+    def _show_art_note(self):
+        """The missing-pictures row: its text set only when it changes, shown only while there is one."""
+        if self._retrying:
+            if self.art.pending:
+                return
+            self._retrying = False
+            self.retry_button.state(["!disabled"])
+        text = unavailable_note(self.art.failed)
+        if text == self.art_note.get():
+            return
+        self.art_note.set(text)
+        if text and not self.art_row.winfo_manager():
+            self.art_row.pack(side="bottom", fill="x", pady=(4, 0), before=self.bar)
+        elif not text:
+            self.art_row.pack_forget()
+
+    def retry_pictures(self):
+        """Ask again now for every picture that failed; the row says so until the answers are in."""
+        self.art.retry_now()
+        self._retrying = True
+        self.retry_button.state(["disabled"])
+        self.art_note.set("Trying now...")
+        self._draw()   # drawing asks for the pictures again
 
     def _on_destroy(self, event):
         if event.widget is self:
@@ -198,7 +233,7 @@ class CardsView(ttk.Frame):
         canvas.create_rectangle(x, y, x + mc.CARD_W, y + mc.CARD_H, fill=SELECT_FILL if chosen else CARD_FILL,
                                 outline=SELECT_LINE if chosen else CARD_LINE, width=3 if chosen else 1)
         px, py, pw, ph = mc.PICTURE_BOX
-        picture = self.art.image(card_id, CARD, self, height=ph) if card_id else None
+        picture = self.art.image(card_id, CARD, self, height=ph, crop=PORTRAIT) if card_id else None
         if picture is not None:
             canvas.create_image(x + px + pw // 2, y + py, anchor="n", image=picture)
         else:

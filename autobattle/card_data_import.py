@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import paths
+from .card_art import saved_whole
 from .card_data_files import CARDS, RULES
 from .models import DataError
 
@@ -37,6 +38,7 @@ class Summary:
     bytes_copied: int = 0
     scripts_left: int = 0        # effect scripts in the folder, not taken
     library_left: bool = False   # the folder holds a saved library, not taken
+    damaged: int = 0             # pictures cut short in the folder, not taken (never over a good one)
 
     def text(self):
         mb = self.bytes_copied / 1e6
@@ -48,6 +50,11 @@ class Summary:
         if self.scripts_left:
             lines.append(f"{self.scripts_left} effect script{'s were' if self.scripts_left != 1 else ' was'} "
                          "not copied: scripts are programs, and the card effects don't need any.")
+        if self.damaged:
+            many = self.damaged != 1
+            lines.append(f"{self.damaged} picture{'s' if many else ''} in that folder {'are' if many else 'is'} "
+                         f"damaged (cut short when downloaded) and {'were' if many else 'was'} not copied. "
+                         "The app downloads them itself when it shows them.")
         if paths.SYNCED:
             lines.append(f"This app uses synced card data (version {paths.SYNCED[0]}), so of this folder only the "
                          "pictures and the card files of other game versions are used.")
@@ -98,7 +105,9 @@ def import_card_data(chosen, dest=None, progress=None):
                       library_left=(source / LIBRARY).is_file())
     for number, (item, name) in enumerate(_files(source), 1):
         target = dest / name
-        if _same(item, target):
+        if item.suffix == ".png" and not saved_whole(item):
+            summary.damaged += 1
+        elif _same(item, target):
             summary.skipped += 1
         else:
             try:

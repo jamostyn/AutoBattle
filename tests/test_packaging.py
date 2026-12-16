@@ -12,7 +12,7 @@ from autobattle import card_data_import as cdi
 from autobattle import entry, paths, selftest
 from autobattle.models import DataError
 from autobattle.order_crew import CHECK_FLAG
-from tests.helpers import PROJECT_ROOT, TempFolderCase
+from tests.helpers import PROJECT_ROOT, TempFolderCase, png
 
 
 def make_source(root):
@@ -22,7 +22,10 @@ def make_source(root):
              "tavern_rules.json": "{}", "library.json": "{}", "tests/test_x.py": "x", "demo_warbands.json": "{}"}
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text, encoding="utf-8")
+        if name.endswith(".png"):
+            (root / name).write_bytes(png(2, 2))   # a whole picture: damaged ones are not copied
+        else:
+            (root / name).write_text(text, encoding="utf-8")
     return root
 
 
@@ -72,12 +75,26 @@ class ImportingCardData(TempFolderCase):
         source, dest = make_source(self.tmp / "src"), self.tmp / "dest"
         cdi.import_card_data(source, dest)
         (dest / "extra.json").write_text("mine", encoding="utf-8")
-        (source / "card_art/card/B.png").write_text("new picture", encoding="utf-8")
+        (source / "card_art/card/B.png").write_bytes(png(3, 3))
         (source / "tavern_rules.json").write_text('{"changed": true}', encoding="utf-8")
         again = cdi.import_card_data(source, dest)
         self.assertEqual((again.copied, again.skipped), (2, 5))
         self.assertTrue((dest / "extra.json").exists())
         self.assertIn("changed", (dest / "tavern_rules.json").read_text(encoding="utf-8"))
+
+    def test_a_damaged_picture_is_never_copied_and_is_counted(self):
+        """Catches: pictures cut short when downloaded being copied onto a device (no window can
+        draw them), or one replacing a good picture the device already has, silently."""
+        source, dest = make_source(self.tmp / "src"), self.tmp / "dest"
+        cdi.import_card_data(source, dest)
+        good = (dest / "card_art/card/A.png").read_bytes()
+        (source / "card_art/card/A.png").write_bytes(png(4, 4)[:30])
+        (source / "card_art/card/C.png").write_bytes(png(4, 4)[:-12])
+        again = cdi.import_card_data(source, dest)
+        self.assertEqual(again.damaged, 2)
+        self.assertEqual((dest / "card_art/card/A.png").read_bytes(), good)
+        self.assertFalse((dest / "card_art/card/C.png").exists())
+        self.assertIn("2 pictures in that folder are damaged", again.text())
 
     def test_the_users_own_library_is_never_touched_and_what_is_left_out_is_said(self):
         """Catches: an import replacing the user's own minions and warbands with the folder's, a

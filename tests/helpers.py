@@ -6,10 +6,12 @@ import gc
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from autobattle.combat import Battle
@@ -178,3 +180,12 @@ class TempFolderCase(unittest.TestCase):
         base.mkdir(parents=True, exist_ok=True)
         self.tmp = Path(tempfile.mkdtemp(prefix="ab-test-", dir=base))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+
+def png(width, height):
+    """A whole, plain grey PNG made by hand (no network, no picture files in the repo)."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\x80" * width for _ in range(height))  # filter 0, grey pixels
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))

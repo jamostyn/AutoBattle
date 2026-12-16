@@ -24,6 +24,7 @@ class Library:
         # warbands and battles use them, but read-only and never saved.
         self.catalog = set()
         self.catalog_golden = set()   # the golden ones among them (the Minions list hides these by default)
+        self.catalog_copies = set()   # older sets' copies of a Battlegrounds card (hidden by default too)
         self.warbands = {}    # name -> Warband
         # Custom effect files (custom.load_scripts). Loaded by the window, not saved here.
         self.scripts = {}

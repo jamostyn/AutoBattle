@@ -42,6 +42,7 @@ class MinionFilter(ttk.Frame):
         self.tier = tk.StringVar(value=ALL_TIERS)
         self.kind = tk.StringVar(value=ALL_TYPES)
         self.golden = tk.BooleanVar(value=False)
+        self.copies = tk.BooleanVar(value=False)
         first, second = ttk.Frame(self), ttk.Frame(self) if compact else None
         first.pack(fill="x")
         if compact:
@@ -55,8 +56,15 @@ class MinionFilter(ttk.Frame):
                      width=8).pack(side="left", padx=0 if compact else PAD)
         self.kind_box = ttk.Combobox(second, textvariable=self.kind, state="readonly", width=12)
         self.kind_box.pack(side="left")
-        ttk.Checkbutton(second, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
-        for var in (self.search, self.tier, self.kind, self.golden):
+        boxes = second
+        if compact:   # a narrow column: the two checkboxes get their own row
+            boxes = ttk.Frame(self)
+            boxes.pack(fill="x", pady=(PAD, 0))
+        ttk.Checkbutton(boxes, text="Show golden", variable=self.golden).pack(
+            side="left", padx=0 if compact else PAD)
+        ttk.Checkbutton(boxes, text="Show old copies", variable=self.copies).pack(
+            side="left", padx=PAD if compact else 0)
+        for var in (self.search, self.tier, self.kind, self.golden, self.copies):
             var.trace_add("write", lambda *_: on_change())
         self.refresh_types()
 
@@ -72,6 +80,8 @@ class MinionFilter(ttk.Frame):
         found = sorted(self.library.minions.values(), key=lambda m: (m.tier, m.name.lower()))
         if not self.golden.get():  # only catalog minions are hidden: the user's own always show
             found = [m for m in found if m.name not in self.library.catalog_golden]
+        if not self.copies.get():  # older sets' copies of a Battlegrounds card
+            found = [m for m in found if m.name not in self.library.catalog_copies]
         if text:
             found = [m for m in found if text in m.name.lower()]
         if self.tier.get() != ALL_TIERS:

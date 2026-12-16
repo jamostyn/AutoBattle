@@ -75,9 +75,22 @@ class ArtLoader:
         self._done = queue.Queue()
         self._worker = None
 
-    def image(self, card_id, kind, master, height=None):
-        """height: draw it at most this tall (default MAX_HEIGHT of the kind);
-        the same file can be drawn at two sizes."""
+    def image(self, card_id, kind, master, height=None, crop=None):
+        """height: draw it at most this tall (default MAX_HEIGHT of the kind); the same file can be
+        drawn at two sizes. crop: (left, top, right, bottom) of the saved file: draw only that part
+        (card_art.PORTRAIT), shrunk to height."""
+        if crop is not None:
+            part = (card_id, kind, height, crop)
+            if part not in self.images:
+                path = self._ready(card_id, kind, master)
+                if path is None:
+                    return None
+                image = _cut(master, path, crop, height or MAX_HEIGHT[kind])
+                if image is None:
+                    self._failed((card_id, kind), UNREADABLE, "cut")
+                    return None
+                self.images[part] = image
+            return self.images[part]
         if height is not None:
             small = (card_id, kind, height)
             if small not in self.images:
@@ -107,6 +120,12 @@ class ArtLoader:
             self._get(key)
             self.collect(master)
         return self.images.get(key)
+
+    def _ready(self, card_id, kind, master):
+        """The saved file's path once the whole picture is loaded (asking for it if need be), else None."""
+        if self.image(card_id, kind, master) is None:
+            return None
+        return cached(card_id, kind, self.folder)
 
     def collect(self, master):
         """Make images for pictures the worker finished. True if any arrived
@@ -165,6 +184,21 @@ class ArtLoader:
 
     def _get(self, key):
         self._done.put((key, *_download(key, self.folder, self.fetch)))
+
+
+def _cut(master, path, box, height):
+    """A new picture of the part ``box`` of the file at ``path``, shrunk by a whole factor to at most
+    ``height`` tall (Tk's own copy: no extra packages). None if Tk can't read it."""
+    left, top, right, bottom = box
+    factor = max(1, math.ceil((bottom - top) / height))
+    try:
+        whole = tk.PhotoImage(master=master, file=str(path))
+        part = tk.PhotoImage(master=master)
+        part.tk.call(part.name, "copy", whole.name, "-from", left, top, min(right, whole.width()),
+                     min(bottom, whole.height()), "-subsample", factor, factor)
+    except tk.TclError:
+        return None
+    return part
 
 
 def _download_loop(asks, done, folder, fetch):

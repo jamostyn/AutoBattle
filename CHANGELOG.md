@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased]
+- Card pictures: many minions showed only their name because their saved picture had been cut short when it was downloaded. The app now treats a damaged picture as missing and downloads it again, a download that stops early is refused instead of saved, and File > Import card data no longer copies damaged pictures (it says how many it left out).
+- Minions tab cards show the minion's artwork instead of the whole card shrunk to an unreadable size.
+- Minions tab cards: a line under the cards says how many minions have no picture, with "Retry now".
+- Minions tab: older sets' copies of a Battlegrounds minion with the same name are hidden unless "Show old copies" is ticked.
+
+## [0.1.12] - 2026-12-15
 - The Minions tab now shows minions as cards (picture, name, tier, types, rules text, keywords, attack and health) instead of a table. Cards fill the window's width and scroll smoothly; search, tier, type and golden filters work as before; click selects, double-click edits, arrow keys move. "Show as: Table" brings back the old table.
 - New setting, off by default: File > "Show the best order in the overlay". When on, after each fight the overlay works out the best order of your minions in the background and shows it inside itself (the minions in that order, the ones to move marked, and how many points of win chance it gains over the order you played; or that yours was already the best). No extra window.
 - Every game is now saved by itself. Before, games were only saved while the overlay was open and following the log, so games played with the app or overlay closed were never saved. Now the app saves every game from every game log when it starts and every few minutes after, whether or not the overlay is open. Nothing is saved twice, and a game cut short is saved as unfinished and completed later.

@@ -3,8 +3,8 @@ made-up log (game's line format, invented card ids and names), and the overlay
 window drawing it inside the shared hidden window. Card pictures use a fake
 fetcher and hand-made PNGs: no network."""
 
+import io
 import json
-import struct
 import tempfile
 import threading
 import time
@@ -12,7 +12,6 @@ import tkinter as tk
 import unittest
 from unittest import mock
 import urllib.error
-import zlib
 from pathlib import Path
 
 from autobattle import card_art
@@ -29,7 +28,7 @@ from autobattle.live import LogFollower
 from autobattle.live_odds import OddsBoard, OddsEntry
 from autobattle.simulate import Stats
 from autobattle.models import DataError
-from tests.helpers import FakePrompts, FreedOn, hidden_root
+from tests.helpers import FakePrompts, FreedOn, hidden_root, png
 from tests.test_import import P, SHADOW, entity
 
 ME, INNKEEPER = 7, 15
@@ -371,15 +370,6 @@ class OverlayWindowTests(unittest.TestCase):
 
 
 # ---- card pictures and text -------------------------------------------------
-def png(width, height):
-    """A plain grey PNG made by hand (no network, no picture files in the repo)."""
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    rows = b"".join(b"\x00" + b"\x80" * width for _ in range(height))  # filter 0, grey pixels
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
-
-
 def card_png():
     """A made-up whole-card picture, the size of the real ones (256 x 388)."""
     return png(256, 388)
@@ -433,11 +423,39 @@ class CardArtTests(FolderCase):
                 fetch_art("FAKE_A", CARD, self.folder, fetch)
         self.assertEqual(list(self.folder.rglob("*")), [])
 
+    def test_a_damaged_saved_picture_is_fetched_again_and_a_cut_short_one_is_refused(self):
+        # Catches (owner: "look at how many images are still missing"): 1,033 saved pictures were cut
+        # short; the lookup took any file as found, so no window could draw them and none was fetched again.
+        path = art_path("FAKE_A", CARD, self.folder)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(card_png()[:400])
+        self.assertIsNone(cached("FAKE_A", CARD, self.folder))
+        with self.assertRaises(DataError):
+            fetch_art("FAKE_A", CARD, self.folder, lambda url: card_png()[:-12])
+        self.assertEqual(path.read_bytes(), card_png()[:400])        # a cut download never replaces it
+        self.assertEqual(fetch_art("FAKE_A", CARD, self.folder, FakeFetch()).read_bytes(), card_png())
+        self.assertEqual(cached("FAKE_A", CARD, self.folder), path)
+
+    def test_a_download_that_stops_early_raises(self):
+        # Catches: the cause of the damaged pictures: reading a fixed amount hands back whatever part
+        # arrived when the connection closes early, with no error.
+        class Response(io.BytesIO):
+            headers = {"Content-Length": "5000"}
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: Response(card_png()[:100])):
+            with self.assertRaises(OSError):
+                card_art._fetch("https://example.invalid/a.png")
+        whole = card_png()
+
+        class Whole(io.BytesIO):
+            headers = {"Content-Length": str(len(whole))}
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: Whole(whole)):
+            self.assertEqual(card_art._fetch("https://example.invalid/a.png"), whole)
+
     def test_golden_card_uses_its_normal_cards_file(self):
         # Catches: the owner's missing pictures — the art site has none for golden
         # ids ("_G": 404). A golden id must use the normal file: no download
         # of "_G", no second copy.
-        png = b"\x89PNG\r\n\x1a\nnormal"
+        png = card_png()
         asked = []
 
         def fetch(url):
@@ -462,7 +480,7 @@ class CardArtTests(FolderCase):
             asked.append(url)
             if "GONE" in url:
                 raise OSError("HTTP Error 404: Not Found")
-            return b"\x89PNG\r\n\x1a\nx"
+            return card_png()
         fetch_art("HAVE", CARD, self.folder, fetch)
         asked.clear()
         saved, there, missing = fetch_all(["HAVE", "NEW", "GONE"], 2, 0, self.folder, fetch)
@@ -502,13 +520,24 @@ class CardArtTests(FolderCase):
             return CardInfo(cid, cid, kind, 1, 1, 1, [], [], "", golden, battlegrounds=bg)
         cards = {"FAKE_N": card("FAKE_N"), "FAKE_N_G": card("FAKE_N_G", True), "FAKE_GONE": card("FAKE_GONE"),
                  "FAKE_SPELL": card("FAKE_SPELL", kind="SPELL"), "FAKE_OTHER": card("FAKE_OTHER", bg=False)}
+        cards["FAKE_CUT"] = card("FAKE_CUT")
         source, target = self.folder / "src", self.folder / "app"
         (source / "card_art" / "card").mkdir(parents=True)
-        (source / "card_art" / "card" / "FAKE_N.png").write_bytes(b"\x89PNG\r\n\x1a\nx")
+        (source / "card_art" / "card" / "FAKE_N.png").write_bytes(card_png())
+        (source / "card_art" / "card" / "FAKE_CUT.png").write_bytes(card_png()[:300])   # cut short
         (source / "tavern_rules.json").write_text("{}")
-        self.assertEqual(coverage(cards, source / "card_art"), (2, ["FAKE_GONE"]))
+        self.assertEqual(coverage(cards, source / "card_art"), (2, ["FAKE_CUT", "FAKE_GONE"]))
         card_data_import.import_card_data(source, dest=target)
-        self.assertEqual(coverage(cards, target / "card_art"), (2, ["FAKE_GONE"]))
+        self.assertEqual(coverage(cards, target / "card_art"), (2, ["FAKE_CUT", "FAKE_GONE"]))
+        # the Minions card view's own lookup: catalog names -> card ids -> the saved picture
+        from autobattle.catalog_minions import add_catalog_minions
+        from autobattle.library import Library
+        from autobattle.replay_fight import card_ids_by_name
+        library = Library(self.folder / "library.json")
+        add_catalog_minions(library, cards, {})
+        ids = card_ids_by_name(library, cards)
+        drawn = sorted(ids[n] for n in library.catalog if cached(ids[n], CARD, target / "card_art"))
+        self.assertEqual(drawn, ["FAKE_N", "FAKE_N_G"])
         self.assertEqual(card_art.ART_DIR, paths.CARD_DATA_DIR / "card_art")
         self.assertEqual(ArtLoader().folder, card_art.ART_DIR)   # every window's pictures come from there
 

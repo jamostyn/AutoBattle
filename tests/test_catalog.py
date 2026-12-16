@@ -65,6 +65,17 @@ class CatalogMinionTests(CatalogCase):
         self.assertEqual((self.library.minions["Made Up Cat"].tier, self.library.minions["Made Up Cat"].types),
                          (1, ["Beast"]))
 
+    def test_older_sets_copies_of_a_battlegrounds_card_are_marked_to_hide(self):
+        """Catches (owner's screenshot): the Minions list showing an old set's copy next to the
+        Battlegrounds card of the same name; or hiding a card that has no Battlegrounds-set twin."""
+        cards = [dict(c, set="BATTLEGROUNDS") for c in CARDS]
+        cards[3]["set"] = "OLD_SET"                                   # Twin FAKE_B2: an old copy of FAKE_B1
+        cards.append({"id": "FAKE_SOLO", "name": "Only Old", "type": "MINION", "techLevel": 1, "set": "OLD_SET"})
+        (self.folder / "cards.json").write_text(json.dumps(cards))
+        add_catalog_minions(self.library, load_cards(self.folder / "cards.json"), self.effects({}))
+        self.assertEqual(self.library.catalog_copies, {"Twin (FAKE_B2)"})
+        self.assertIn("Only Old", self.library.catalog)
+
     def test_catalog_minions_get_their_effects_and_a_bad_entry_only_costs_its_own(self):
         """Catches: effects missing from catalog minions, or one broken catalog entry
         stopping the rest (and leaving unmarked minions that would be saved)."""
