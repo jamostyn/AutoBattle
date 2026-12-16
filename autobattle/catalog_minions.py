@@ -8,7 +8,9 @@ editable custom minion. No window here; ``gui/app.py`` calls it after the librar
 
 Names: the card's name (golden: " (golden)" added). When two catalog cards share a name, or a
 custom minion already has it, the card id is added so every name stays one minion and stays the
-same from run to run. A card already matched to a library minion (a custom one made earlier by an
+same from run to run. Older sets' copies of a card the Battlegrounds set also has (same name,
+same golden-ness) are marked in ``library.catalog_copies``: the Minions list hides them by default,
+like golden ones; warbands and logs still use them. A card already matched to a library minion (a custom one made earlier by an
 import) is not added again.
 """
 
@@ -29,6 +31,12 @@ def is_golden(info):
 def catalog_cards(cards):
     """The Battlegrounds minion cards of a card file, by id."""
     return {i: c for i, c in sorted(cards.items()) if c.battlegrounds and c.card_type == "MINION"}
+
+
+def other_copies(wanted):
+    """Card ids outside the Battlegrounds set whose name (golden or not) a Battlegrounds-set card also has."""
+    in_set = {(c.name, is_golden(c)) for c in wanted.values() if c.bg_set}
+    return {i for i, c in wanted.items() if not c.bg_set and (c.name, is_golden(c)) in in_set}
 
 
 def add_catalog_minions(library, cards, effects):
@@ -60,6 +68,8 @@ def add_catalog_minions(library, cards, effects):
         library.catalog = set(library.minions) - before
         library.catalog_golden = {library.card_ids[i] for i, c in wanted.items()
                                   if is_golden(c) and library.card_ids.get(i) in library.catalog}
+        library.catalog_copies = {library.card_ids[i] for i in other_copies(wanted)
+                                  if library.card_ids.get(i) in library.catalog}
     return problems
 
 

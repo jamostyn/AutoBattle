@@ -33,7 +33,7 @@ def minion_row(minion, library=None):
 
 class MinionFilter(ttk.Frame):
     """Search box + tier + type pickers. on_change() runs on every change.
-    compact: two rows instead of one, for a narrow column."""
+    compact: two rows instead of one, for a narrow column (without the old-copies box)."""
 
     def __init__(self, parent, library, on_change, compact=False):
         super().__init__(parent)
@@ -42,6 +42,7 @@ class MinionFilter(ttk.Frame):
         self.tier = tk.StringVar(value=ALL_TIERS)
         self.kind = tk.StringVar(value=ALL_TYPES)
         self.golden = tk.BooleanVar(value=False)
+        self.copies = tk.BooleanVar(value=False)
         first, second = ttk.Frame(self), ttk.Frame(self) if compact else None
         first.pack(fill="x")
         if compact:
@@ -56,7 +57,9 @@ class MinionFilter(ttk.Frame):
         self.kind_box = ttk.Combobox(second, textvariable=self.kind, state="readonly", width=12)
         self.kind_box.pack(side="left")
         ttk.Checkbutton(second, text="Show golden", variable=self.golden).pack(side="left", padx=PAD)
-        for var in (self.search, self.tier, self.kind, self.golden):
+        if not compact:   # a narrow column (the warband picker) keeps its old two rows: copies stay hidden there
+            ttk.Checkbutton(second, text="Show old copies", variable=self.copies).pack(side="left")
+        for var in (self.search, self.tier, self.kind, self.golden, self.copies):
             var.trace_add("write", lambda *_: on_change())
         self.refresh_types()
 
@@ -72,6 +75,8 @@ class MinionFilter(ttk.Frame):
         found = sorted(self.library.minions.values(), key=lambda m: (m.tier, m.name.lower()))
         if not self.golden.get():  # only catalog minions are hidden: the user's own always show
             found = [m for m in found if m.name not in self.library.catalog_golden]
+        if not self.copies.get():  # older sets' copies of a Battlegrounds card
+            found = [m for m in found if m.name not in self.library.catalog_copies]
         if text:
             found = [m for m in found if text in m.name.lower()]
         if self.tier.get() != ALL_TIERS:

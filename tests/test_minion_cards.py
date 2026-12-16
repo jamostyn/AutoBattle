@@ -97,7 +97,7 @@ class FakeArt:
     def __init__(self):
         self.asked = []
 
-    def image(self, card_id, kind, master, height=None):
+    def image(self, card_id, kind, master, height=None, crop=None):
         self.asked.append(card_id)
 
     def collect(self, master):
