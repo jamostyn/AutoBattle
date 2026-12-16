@@ -7,6 +7,7 @@ from tkinter import ttk
 
 from autobattle import compat, copy_text
 from autobattle.gui import copyable
+from .helpers import make_real
 from .test_gui import WindowCase
 
 CHARS = lambda text: len(text) * 7
@@ -91,6 +92,7 @@ class CopyableWindowTests(WindowCase):
         copyable.copyable_table(table)
         table.insert("", "end", iid="r1", values=("Ant", "1"))
         table.pack()
+        make_real(table)         # else Tk 9 drops the copy event it sends to a never-shown table
         table.selection_set("r1")
         self.root.update()           # shown and selected, as when a person presses the copy key
         table.event_generate("<<Copy>>")

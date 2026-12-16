@@ -311,6 +311,7 @@ class MinionsTabTests(WindowCase):
         self.seed(mk("Rat", 1, 1), warbands=[Warband("Left", 1, [Slot("Rat")])])
         prompts = FakePrompts(confirms=[True])
         tab = self.make_tab(prompts)
+        make_real(tab.table)         # else Tk 9 drops the selection event it sends to a never-shown table
         tab.table.selection_set("Rat")
         tab.update()                 # the selection event a click makes (it ungreys Delete)
         find_button(tab, "Delete").invoke()
