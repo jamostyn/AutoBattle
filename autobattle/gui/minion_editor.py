@@ -6,6 +6,7 @@ from tkinter import ttk
 
 from .. import vocabulary as V
 from ..models import DataError, Minion, describe_effect
+from .copyable import copyable_list
 from .effect_editor import EffectEditor
 from .widgets import PAD, button_row, guarded, number_box, open_dialog, read_int
 
@@ -84,6 +85,7 @@ class MinionEditor(ttk.Frame):
     def _effects(self, parent):
         box = ttk.LabelFrame(parent, text="Effects", padding=PAD)
         self.effect_list = tk.Listbox(box, height=3, width=40, exportselection=False)
+        copyable_list(self.effect_list)
         self.effect_list.pack(fill="both", expand=True)
         button_row(box, [("Add effect...", self.open_effect_dialog),
                          ("Remove selected", guarded(self.prompts, self.remove_effect))]

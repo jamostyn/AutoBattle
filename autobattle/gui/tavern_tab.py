@@ -15,6 +15,7 @@ from tkinter import ttk
 from .. import tavern, tavern_odds, tavern_scroll as ts
 from ..card_art import CARD
 from ..models import DataError
+from .copyable import CopyableStatus, copyable_canvas
 from .art_loader import ArtLoader
 from .tavern_odds_panel import OddsPanel
 from .widgets import PAD, guarded, in_background, number_box
@@ -109,7 +110,7 @@ class TavernTab(ttk.Frame):
         self.pages.bind("<<NotebookTabChanged>>", lambda _: self._page_changed())
         for var in (self.tier, self.duos, self.hidden):   # the Odds page follows the boxes at once
             var.trace_add("write", lambda *_: self.odds_panel.refresh())
-        ttk.Label(shops, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
+        CopyableStatus(shops, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
         ttk.Label(shops, text="SIMULATED: shops drawn by the simulator's own rules (docs/TAVERN_RULES.md), "
                               "not real games. Click a minion to watch it.",
                   wraplength=800, justify="left").pack(anchor="w")
@@ -124,6 +125,7 @@ class TavernTab(ttk.Frame):
         self.canvas.pack(side="left", fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda _: self._after_move())
         self.canvas.bind("<Button-1>", self._clicked)
+        copyable_canvas(self.canvas)
         for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.canvas.bind(name, self._wheel)
 

@@ -13,6 +13,7 @@ from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
 from . import card_data_window, update_button
+from .copyable import SelectableText, read_only_text, set_text
 from .log_saver import LogSaver
 from .widgets import PAD, open_dialog
 
@@ -64,13 +65,12 @@ def show_problems(parent, problems):
         ttk.Button(frame, text="Close", command=close).pack(side="bottom", anchor="e")   # before the text: never cut off
         box = ttk.Frame(frame)
         box.pack(fill="both", expand=True, pady=PAD)
-        text = tk.Text(box, width=70, height=8, wrap="word")
+        text = read_only_text(box, width=70, height=8, wrap="word")
         bar = ttk.Scrollbar(box, command=text.yview)
         text.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         text.pack(side="left", fill="both", expand=True)
-        text.insert("1.0", "\n".join(problems))
-        text.configure(state="disabled")
+        set_text(text, "\n".join(problems))
         return frame
     return open_dialog(parent, "Card data problems", content)
 
@@ -122,9 +122,9 @@ class AppShell:
         self.update_button = None
         self.bottom = ttk.Frame(root)
         self.bottom.pack(side="bottom", fill="x", before=above)
-        self.notice = ttk.Label(root, foreground="#a33", wraplength=700, justify="left")
+        self.notice = SelectableText(root, foreground="#a33", wraplength=700, justify="left")
         self.notice.pack(side="top", fill="x", padx=PAD, before=above)
-        self.status = ttk.Label(self.bottom, text="", wraplength=640, justify="left")   # beside the update button
+        self.status = SelectableText(self.bottom, text="", wraplength=640, justify="left")   # beside the update button
         self.status.pack(side="left", padx=PAD)
         if self.backend:
             self.update_button = update_button.UpdateButton(self.bottom, self._restart, self.backend, self._busy)

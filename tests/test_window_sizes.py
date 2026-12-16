@@ -552,7 +552,7 @@ class OverlayWindowTests(SizeCase):
         self.assertGreater(overlay.details.winfo_rootx(), overlay.lists["warband"].winfo_rootx())
         menu = overlay.menu
         labels = [menu.entrycget(i, "label") if menu.type(i) != "separator" else "-" for i in range(menu.index("end") + 1)]
-        self.assertEqual(labels, ["Hide details", "-", "Choose log file...", "Follow the newest log", "-",
+        self.assertEqual(labels, ["Hide details", "Copy text", "-", "Choose log file...", "Follow the newest log", "-",
                                   "See-through", "Close"])
         overlay.close()
 

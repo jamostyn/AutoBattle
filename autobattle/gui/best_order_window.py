@@ -13,6 +13,7 @@ from ..order_text import TITLE
 from ..best_order import Search, your_cards
 from ..card_art import CARD
 from ..order_search import Row, Tally
+from .copyable import SelectableText, copyable_canvas
 from .art_loader import ArtLoader
 from .widgets import PAD, in_background
 
@@ -78,14 +79,14 @@ class BestOrderWindow(ttk.Frame):
         self.stop_button = ttk.Button(buttons, text="Stop", command=self.stop)
         self.stop_button.pack(side="left", padx=(0, PAD))
         ttk.Button(buttons, text="Close", command=close).pack(side="left")
-        ttk.Label(self, textvariable=self.notes, foreground=FAINT, wraplength=900, justify="left"
+        SelectableText(self, textvariable=self.notes, foreground=FAINT, wraplength=900, justify="left"
                   ).pack(side="bottom", fill="x", pady=(PAD, 0))
         self.heading = ttk.Label(self, font=("TkDefaultFont", 12, "bold"))
         self.heading.pack(anchor="w")
-        ttk.Label(self, textvariable=self.progress).pack(anchor="w", pady=(PAD, 0))
+        SelectableText(self, textvariable=self.progress).pack(anchor="w", pady=(PAD, 0))
         self.bar = ttk.Progressbar(self, mode="determinate", maximum=1.0)
         self.bar.pack(fill="x", pady=(2, PAD))
-        ttk.Label(self, textvariable=self.verdict, wraplength=900, justify="left", font=("TkDefaultFont", 11, "bold")
+        SelectableText(self, textvariable=self.verdict, wraplength=900, justify="left", font=("TkDefaultFont", 11, "bold")
                   ).pack(fill="x")
         self.width = PLACE_W + MOST_MINIONS * CELL_W + sum(width for _, width in NUMBERS)
         self.top = tk.Canvas(self, width=self.width, height=HEAD_H + LINE_H + ROW_H, background="#eef1f6", highlightthickness=0)
@@ -97,6 +98,8 @@ class BestOrderWindow(ttk.Frame):
         self.list.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.list.pack(side="left", fill="both", expand=True)
+        copyable_canvas(self.top)
+        copyable_canvas(self.list)
         for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.list.bind(name, self._wheel)
 

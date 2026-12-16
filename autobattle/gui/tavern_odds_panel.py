@@ -12,6 +12,7 @@ from tkinter import ttk
 
 from .. import tavern, tavern_odds as odds
 from ..models import DataError
+from .copyable import CopyableStatus, SelectableText
 from .widgets import PAD, fill_table, make_table, number_box
 
 MAIN_COLUMNS = [("name", "Minion", 180), ("tier", "Tier", 45), ("types", "Types", 150),
@@ -56,14 +57,14 @@ class OddsPanel(ttk.Frame):
         ttk.Label(bar, text="Refreshes (N)").pack(side="left")
         number_box(bar, self.within, 1, MAX_ROLLS, width=5).pack(side="left", padx=PAD)
         ttk.Button(bar, text="Update", command=self.refresh).pack(side="left")
-        ttk.Label(self, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
+        CopyableStatus(self, textvariable=self.status, wraplength=800, justify="left").pack(anchor="w")
         self.within.trace_add("write", lambda *_: self.refresh())
         frame, self.table = make_table(self, MAIN_COLUMNS, height=4)
         frame.pack(fill="both", expand=True, pady=(PAD, 0))
         for key in odds.ROW_FIELDS:       # the column keys are the engine's sort fields
             self.table.heading(key, command=lambda f=key: self._sort_by(f))
         self.table.bind("<<TreeviewSelect>>", lambda _: self.refresh_picked())
-        ttk.Label(self, textvariable=self.picked, font=("TkDefaultFont", 10, "bold")).pack(anchor="w", pady=(PAD, 0))
+        SelectableText(self, textvariable=self.picked, font=("TkDefaultFont", 10, "bold")).pack(anchor="w", pady=(PAD, 0))
         # The three views of the picked minion are pages of one notebook: only the tallest sets the size.
         lower = self.lower = ttk.Notebook(self)
         lower.pack(fill="both", expand=True)
@@ -81,7 +82,7 @@ class OddsPanel(ttk.Frame):
         ttk.Entry(fields, textvariable=self.tiers_text, width=22).grid(row=0, column=3, sticky="we", padx=PAD)
         ttk.Label(fields, text="Gold on refreshes").grid(row=0, column=4, sticky="w")
         ttk.Entry(fields, textvariable=self.spend_text, width=22).grid(row=0, column=5, sticky="we", padx=PAD)
-        ttk.Label(turn_box, textvariable=self.gold_text, wraplength=800, justify="left").pack(anchor="w")
+        SelectableText(turn_box, textvariable=self.gold_text, wraplength=800, justify="left").pack(anchor="w")
         ttk.Label(turn_box, text="Comma lists, one number per turn; the last repeats. Blank tiers = the rules' default; "
                                  "blank gold = ALL of each turn's gold on refreshes. Each turn also has the free shop.",
                   wraplength=800, justify="left").pack(anchor="w")

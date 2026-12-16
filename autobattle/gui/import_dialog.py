@@ -11,6 +11,7 @@ from ..importer import import_combat, minion_from_log, unmapped_cards
 from ..log_archive import all_logs
 from ..live import prepare
 from ..models import DataError
+from .copyable import CopyableStatus
 from .widgets import PAD, in_background, button_row, fill_table, guarded, make_table, selected_id
 
 COMBAT_COLUMNS = [("game", "Game", 50), ("combat", "Combat", 60), ("time", "Time", 80),
@@ -53,7 +54,7 @@ class ImportDialog(ttk.Frame):
         ttk.Combobox(top, textvariable=self.log_path, values=self.logs, width=40).pack(side="left", padx=PAD)
         ttk.Button(top, text="Browse...", command=self.browse).pack(side="left")
         ttk.Button(top, text="Read log", command=g(self.read_in_background)).pack(side="left", padx=PAD)
-        ttk.Label(self, textvariable=self.status, foreground="gray", wraplength=600,
+        CopyableStatus(self, textvariable=self.status, foreground="gray", wraplength=600,
                   justify="left").pack(anchor="w", pady=PAD)
         bottom = ttk.Frame(self)   # packed before the tables: when space is short they shrink, the buttons stay
         bottom.pack(side="bottom", fill="x")

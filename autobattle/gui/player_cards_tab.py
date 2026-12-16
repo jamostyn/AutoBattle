@@ -7,6 +7,7 @@ from tkinter import ttk
 
 from .. import vocabulary as V
 from ..models import DataError, PlayerCard, describe_effect
+from .copyable import copyable_list
 from .effect_editor import EffectEditor, key_for
 from .widgets import PAD, button_row, fill_table, guarded, make_table, open_dialog, selected_id
 
@@ -43,6 +44,7 @@ class PlayerCardEditor(ttk.Frame):
         box = ttk.LabelFrame(self, text="Effects in combat", padding=PAD)
         box.grid(row=2, column=0, columnspan=2, sticky="nsew")
         self.effect_list = tk.Listbox(box, height=4, width=50, exportselection=False)
+        copyable_list(self.effect_list)
         self.effect_list.pack(fill="both", expand=True)
         button_row(box, [("Add effect...", self.open_effect_dialog),
                          ("Remove selected", guarded(self.prompts, self.remove_effect))]

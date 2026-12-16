@@ -17,7 +17,7 @@ import tkinter as tk
 import traceback
 import urllib.error
 
-from ..card_art import ART_DIR, CARD, cached, fetch_art
+from ..card_art import ART_DIR, CARD, cached, fetch_art, scale_fraction
 from ..models import DataError
 
 # Tallest a picture is drawn, by kind, in pixels; bigger ones are shrunk by a
@@ -187,15 +187,20 @@ class ArtLoader:
 
 
 def _cut(master, path, box, height):
-    """A new picture of the part ``box`` of the file at ``path``, shrunk by a whole factor to at most
-    ``height`` tall (Tk's own copy: no extra packages). None if Tk can't read it."""
+    """A new picture of the part ``box`` of the file at ``path``, scaled to (just under) ``height`` tall by
+    whole zoom and shrink factors (card_art.scale_fraction; Tk's own copy: no extra packages). None if Tk
+    can't read it."""
     left, top, right, bottom = box
-    factor = max(1, math.ceil((bottom - top) / height))
+    zoom, shrink = scale_fraction(bottom - top, height)
     try:
         whole = tk.PhotoImage(master=master, file=str(path))
         part = tk.PhotoImage(master=master)
         part.tk.call(part.name, "copy", whole.name, "-from", left, top, min(right, whole.width()),
-                     min(bottom, whole.height()), "-subsample", factor, factor)
+                     min(bottom, whole.height()), "-zoom", zoom, zoom)
+        if shrink > 1:
+            small = tk.PhotoImage(master=master)
+            small.tk.call(small.name, "copy", part.name, "-subsample", shrink, shrink)
+            part = small
     except tk.TclError:
         return None
     return part

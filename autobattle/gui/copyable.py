@@ -5,6 +5,9 @@ home of the window's copy behaviour; every tab, dialog and the overlay use these
   Cmd/Ctrl+A, right-click Copy / Select all).
 - `add_copy_menu`: right-click Copy for widgets that can't select text themselves (labels, a card on a
   canvas, a table row); `copy_everywhere` gives every label of the app that menu at once.
+- `SelectableText`: stands in for a label whose text matters (status lines, results, notes, errors): it
+  looks like the label but can be drag-selected and copied.
+- `copyable_table` / `copyable_list`: Cmd/Ctrl+C and right-click Copy for tables and lists.
 - `show_message`: a pop-up whose text is a copyable read-only text area with a Copy button (errors,
   notes, questions); never a plain message box.
 
@@ -12,13 +15,13 @@ Copying never makes read-only text editable. Nothing here decides WHAT is copied
 """
 
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import compat
+from ..copy_text import MESSAGE_LINES, MESSAGE_WIDTH, canvas_texts, message_lines, table_text, wrapped_line_count
 
 COPY, SELECT_ALL = "Copy", "Select all"
-MESSAGE_WIDTH = 72        # characters: a message window's text area
-MESSAGE_LINES = (3, 18)   # fewest and most lines it shows at once (longer texts scroll)
 
 
 def put_on_clipboard(widget, text):
@@ -118,13 +121,261 @@ def set_text(text, value):
     text.configure(state="disabled")
 
 
+# --- labels that can be selected --------------------------------------------------------
+
+
+def container_background(widget):
+    """The colour behind a widget, for a text area that must look like the label it replaces. On a Mac
+    each notebook page or labelled box inside another is drawn a shade darker (Tk's
+    systemWindowBackgroundColor1..7); elsewhere the theme's frame colour."""
+    try:
+        if widget.tk.call("tk", "windowingsystem") == "aqua":
+            depth, parent = 0, widget
+            while parent is not None:
+                if parent.winfo_class() in ("TNotebook", "TLabelframe"):
+                    depth += 1
+                parent = parent.master
+            return "systemWindowBackgroundColor" + (str(min(depth, 7)) if depth else "")
+        return ttk.Style(widget).lookup("TFrame", "background") or "SystemButtonFace"
+    except tk.TclError:
+        return "white"
+
+
+class SelectableText(tk.Text):
+    """A label's look (no border, the container's colour, the label font) with a text area's selection:
+    drag to select, Cmd/Ctrl+C, Cmd/Ctrl+A, right-click Copy. Read-only. Takes a label's options: text or
+    textvariable, wraplength (pixels; 0 = one line per text line), foreground, font, justify; `cget("text")`
+    and `configure(text=...)` work as on a label. Its height follows the wrapped text."""
+
+    OWN = ("text", "textvariable", "wraplength", "justify", "anchor")
+
+    def __init__(self, parent, text="", textvariable=None, wraplength=0, foreground=None, font="TkDefaultFont",
+                 justify="left", anchor=None, **options):
+        self._font = tkfont.Font(root=parent, font=font) if not isinstance(font, tkfont.Font) else font
+        self._wrap, self._value, self._var, self._trace = int(wraplength or 0), "", None, None
+        options.setdefault("background", container_background(parent))
+        super().__init__(parent, height=1, width=1, wrap="word" if wraplength else "none", font=self._font,
+                         borderwidth=0, highlightthickness=0, relief="flat", padx=0, pady=0, takefocus=0,
+                         cursor="xterm", **options)
+        if foreground is not None:
+            super().configure(foreground=foreground)
+        make_read_only(self)
+        super().configure(takefocus=0)
+        self.tag_configure("all", justify=justify)
+        self.bind("<Configure>", lambda _: self._fit(), add="+")
+        self.bind("<Destroy>", self._forget_var, add="+")
+        if textvariable is not None:
+            self._follow(textvariable)
+        else:
+            self._show(text)
+
+    def _follow(self, var):
+        self._forget_var()
+        self._var = var
+        self._trace = var.trace_add("write", lambda *_: self._show(var.get()))
+        self._show(var.get())
+
+    def _forget_var(self, event=None):
+        if self._var is not None and self._trace is not None and (event is None or event.widget is self):
+            try:
+                self._var.trace_remove("write", self._trace)
+            except tk.TclError:
+                pass
+            self._var = self._trace = None
+
+    def _show(self, value):
+        self._value = "" if value is None else str(value)
+        super().configure(state="normal")
+        self.delete("1.0", "end")
+        self.insert("1.0", self._value, "all")
+        super().configure(state="disabled")
+        self._fit()
+
+    def _fit(self):
+        """Width from the wrap length (or the longest line), height from the lines the text takes."""
+        zero = max(1, self._font.measure("0"))
+        if self._wrap:
+            chars = max(1, self._wrap // zero)
+            shown = self.winfo_width() if self.winfo_ismapped() and self.winfo_width() > 1 else chars * zero
+            lines = wrapped_line_count(self._value, self._font.measure, shown)
+        else:
+            longest = max((self._font.measure(line) for line in self._value.split("\n")), default=0)
+            chars, lines = max(1, -(-longest // zero)), max(1, self._value.count("\n") + 1)
+        if int(super().cget("width")) != chars or int(super().cget("height")) != lines:
+            super().configure(width=chars, height=lines)
+
+    def cget(self, key):
+        if key == "text":
+            return self._value
+        if key == "wraplength":
+            return self._wrap
+        return super().cget(key)
+
+    def configure(self, cnf=None, **options):
+        if isinstance(cnf, dict):
+            options = {**cnf, **options}
+            cnf = None
+        if "textvariable" in options:
+            self._follow(options.pop("textvariable"))
+        if "wraplength" in options:
+            self._wrap = int(options.pop("wraplength") or 0)
+            super().configure(wrap="word" if self._wrap else "none")
+        if "justify" in options:
+            self.tag_configure("all", justify=options.pop("justify"))
+        options.pop("anchor", None)
+        text = options.pop("text", None)
+        result = super().configure(cnf, **options) if (options or cnf) else None
+        if text is not None:
+            self._show(text)
+        elif "wraplength" not in options:
+            self._fit()
+        return result
+
+    config = configure
+
+
+class CopyableStatus(ttk.Frame):
+    """A status line that can hold an error: SelectableText with a Copy button beside it, the button
+    shown only while there is text. Takes SelectableText's options; pack or grid the frame."""
+
+    def __init__(self, parent, textvariable, **options):
+        super().__init__(parent)
+        self.var = textvariable
+        self.button = ttk.Button(self, text="Copy", width=5, command=lambda: put_on_clipboard(self, self.var.get()))
+        self.text = SelectableText(self, textvariable=textvariable, **options)
+        self.text.pack(side="left", fill="x", expand=True)
+        self._trace = textvariable.trace_add("write", lambda *_: self._show_button())
+        self.bind("<Destroy>", self._forget, add="+")
+        self._show_button()
+
+    def _show_button(self):
+        wanted = bool(self.var.get().strip())
+        if wanted and not self.button.winfo_manager():
+            self.button.pack(side="right", anchor="n", padx=(6, 0), before=self.text)
+        elif not wanted and self.button.winfo_manager():
+            self.button.pack_forget()
+
+    def _forget(self, event):
+        if event.widget is self:
+            try:
+                self.var.trace_remove("write", self._trace)
+            except tk.TclError:
+                pass
+
+    def cget(self, key):
+        return self.text.cget(key) if key == "text" else super().cget(key)
+
+
+# --- tables and lists ---------------------------------------------------------------------
+
+
+def copyable_table(table):
+    """A ttk Treeview: Cmd/Ctrl+C copies the selected rows; right-click offers Copy row (the row under the
+    pointer, selected or not) and Copy whole table (with its headings)."""
+    def values(item):   # a tree table's first column is the item's own text
+        own = [table.item(item, "text")] if "tree" in str(table.cget("show")) else []
+        return own + list(table.item(item, "values"))
+
+    def headings():
+        return [table.heading(column, "text") for column in table["columns"]]
+
+    def copy_selected(_=None):
+        chosen = table.selection()
+        if chosen:
+            put_on_clipboard(table, table_text(None, [values(i) for i in chosen]))
+        return "break"
+
+    table.bind("<<Copy>>", copy_selected, add="+")
+    menu = tk.Menu(table, tearoff=False)
+    under = {}
+    menu.add_command(label="Copy row", command=lambda: under.get("row") and put_on_clipboard(
+        table, table_text(None, [values(under["row"])])))
+    menu.add_command(label="Copy whole table", command=lambda: put_on_clipboard(
+        table, table_text(headings(), [values(i) for i in _all_rows(table)])))
+
+    def show(event):
+        under["row"] = table.identify_row(event.y) or (table.selection() or [None])[0]
+        menu.entryconfigure(0, state="normal" if under["row"] else "disabled")
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+    for click in compat.context_clicks():
+        table.bind(click, show, add="+")
+    return table
+
+
+def _all_rows(table, parent=""):
+    for item in table.get_children(parent):
+        yield item
+        yield from _all_rows(table, item)
+
+
+def copyable_list(listbox):
+    """A Listbox: Cmd/Ctrl+C and right-click Copy give the selected entries, one per line."""
+    def chosen(_=None):
+        return "\n".join(listbox.get(i) for i in listbox.curselection())
+
+    def copy(_=None):
+        text = chosen()
+        if text:
+            put_on_clipboard(listbox, text)
+        return "break"
+    listbox.bind("<<Copy>>", copy, add="+")
+    add_copy_menu(listbox, chosen)
+    return listbox
+
+
+# --- canvases -------------------------------------------------------------------------------
+
+
+def _drawn_texts(canvas, items):
+    found = []
+    for item in items:
+        if canvas.type(item) == "text":
+            x, y = canvas.coords(item)[:2]
+            found.append((x, y, canvas.itemcget(item, "text")))
+    return canvas_texts(found)
+
+
+def copyable_canvas(canvas, text_at=None):
+    """A canvas's drawn text can be copied: right-click offers Copy (what is under the pointer:
+    text_at(x, y) in canvas coordinates if given, else the texts drawn there) and Copy all text (every
+    text in view); Cmd/Ctrl+C copies what text_at(None, None) gives (the selected thing), else all."""
+    def under(event):
+        x, y = canvas.canvasx(event.x), canvas.canvasy(event.y)
+        if text_at is not None:
+            return text_at(x, y)
+        return _drawn_texts(canvas, canvas.find_overlapping(x - 2, y - 2, x + 2, y + 2))
+
+    def everything():
+        x, y = canvas.canvasx(0), canvas.canvasy(0)
+        return _drawn_texts(canvas, canvas.find_overlapping(x, y, x + canvas.winfo_width(), y + canvas.winfo_height()))
+
+    menu = tk.Menu(canvas, tearoff=False)
+    picked = {}
+    menu.add_command(label=COPY, command=lambda: picked.get("text") and put_on_clipboard(canvas, picked["text"]))
+    menu.add_command(label="Copy all text", command=lambda: put_on_clipboard(canvas, everything()))
+
+    def show(event):
+        picked["text"] = under(event)
+        menu.entryconfigure(0, state="normal" if picked["text"] else "disabled")
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+    def copy(_=None):
+        text = (text_at(None, None) if text_at is not None else "") or everything()
+        if text:
+            put_on_clipboard(canvas, text)
+        return "break"
+
+    for click in compat.context_clicks():
+        canvas.bind(click, show, add="+")
+    canvas.bind("<<Copy>>", copy, add="+")
+    canvas.bind("<Button-1>", lambda _: canvas.focus_set(), add="+")   # the copy key goes to the clicked canvas
+    return canvas
+
+
 # --- message windows --------------------------------------------------------------------
-def message_lines(value, width=MESSAGE_WIDTH):
-    """How many lines tall a message window's text area is: the text's lines (long ones wrap), kept
-    within MESSAGE_LINES."""
-    rows = sum(max(1, -(-len(line) // width)) for line in value.split("\n"))
-    low, high = MESSAGE_LINES
-    return max(low, min(high, rows))
 
 
 class MessageWindow(ttk.Frame):

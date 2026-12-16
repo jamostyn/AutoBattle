@@ -76,6 +76,23 @@ class CatalogMinionTests(CatalogCase):
         self.assertEqual(self.library.catalog_copies, {"Twin (FAKE_B2)"})
         self.assertIn("Only Old", self.library.catalog)
 
+    def test_reprints_of_an_old_card_show_once(self):
+        """Catches (owner's screenshot: two identical cards side by side): an old card and its reprint
+        both shown when no Battlegrounds-set card has the name; the kept one must be the one the game links;
+        two linked cards of one name are different cards and both stay."""
+        cards = [{"id": "CORE_FAKE_R", "name": "Reprinted", "type": "MINION", "techLevel": 1, "set": "CORE"},
+                 {"id": "FAKE_R", "name": "Reprinted", "type": "MINION", "techLevel": 1, "set": "OLD_SET",
+                  "battlegroundsPremiumDbfId": 7},
+                 {"id": "FAKE_S", "name": "Unlinked", "type": "MINION", "techLevel": 1, "set": "OLD_SET"},
+                 {"id": "VAN_FAKE_S", "name": "Unlinked", "type": "MINION", "techLevel": 1, "set": "VANILLA"},
+                 {"id": "FAKE_T1", "name": "Two Kinds", "type": "MINION", "techLevel": 2, "set": "OLD_SET",
+                  "battlegroundsPremiumDbfId": 8},
+                 {"id": "FAKE_T2", "name": "Two Kinds", "type": "MINION", "techLevel": 5, "set": "OLD_SET",
+                  "battlegroundsPremiumDbfId": 9}]
+        (self.folder / "cards.json").write_text(json.dumps(cards))
+        add_catalog_minions(self.library, load_cards(self.folder / "cards.json"), self.effects({}))
+        self.assertEqual(self.library.catalog_copies, {"Reprinted (CORE_FAKE_R)", "Unlinked (VAN_FAKE_S)"})
+
     def test_catalog_minions_get_their_effects_and_a_bad_entry_only_costs_its_own(self):
         """Catches: effects missing from catalog minions, or one broken catalog entry
         stopping the rest (and leaving unmarked minions that would be saved)."""

@@ -58,6 +58,7 @@ class CardInfo:
     dbf_id: int = 0              # the card's number, used where the game log names a card by number
     pool: bool = False           # a minion the shop offers (not a token or golden copy)
     bg_set: bool = False         # in the Battlegrounds set itself (not an older set's card with a tier)
+    bg_linked: bool = False      # has a Battlegrounds golden (or normal) twin: the copy Battlegrounds uses
 
 
 def _info(raw):
@@ -70,7 +71,8 @@ def _info(raw):
         text=raw.get("text", ""), golden="battlegroundsNormalDbfId" in raw,
         battlegrounds="techLevel" in raw or raw.get("set") == "BATTLEGROUNDS",
         dbf_id=int(raw.get("dbfId", 0) or 0), pool=bool(raw.get("isBattlegroundsPoolMinion")),
-        bg_set=raw.get("set") == "BATTLEGROUNDS")
+        bg_set=raw.get("set") == "BATTLEGROUNDS",
+        bg_linked="battlegroundsPremiumDbfId" in raw or "battlegroundsNormalDbfId" in raw)
 
 
 _read = {}   # path -> ((modified time, size), cards): the card file is read again only when it changed

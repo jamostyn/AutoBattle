@@ -6,6 +6,7 @@ from tkinter import ttk
 
 from .. import vocabulary as V
 from ..models import DataError, Slot, Warband
+from .copyable import SelectableText, copyable_list
 from .import_dialog import ImportDialog
 from .minions_tab import MinionFilter
 from .window_fit import mirror_text
@@ -91,6 +92,7 @@ class WarbandsTab(ttk.Frame):
             # buttons first, from the bottom up: they stay when the list shrinks
             ttk.Button(box, text=label, command=g(action)).pack(side="bottom", fill="x", pady=(PAD, 0))
         self.names = tk.Listbox(box, width=22, height=5, exportselection=False)
+        copyable_list(self.names)
         self.names.pack(fill="both", expand=True)
         self.names.bind("<<ListboxSelect>>", lambda _: self._choose_from_list())
         return box
@@ -103,7 +105,7 @@ class WarbandsTab(ttk.Frame):
         tier_box = number_box(top, self.tier, V.MIN_TIER, V.MAX_TIER, width=4, command=g(self.set_tier))
         tier_box.pack(side="left", padx=PAD)
         tier_box.bind("<Return>", g(self.set_tier))
-        ttk.Label(top, textvariable=self.count_label).pack(side="right")
+        SelectableText(top, textvariable=self.count_label).pack(side="right")
         # Everything under the board is packed from the bottom up, before the board: when the window is
         # short the board shrinks (it scrolls), the controls stay.
         stats = ttk.LabelFrame(box, text="Selected minion's stats in this warband", padding=PAD)
@@ -126,6 +128,7 @@ class WarbandsTab(ttk.Frame):
     def _player_cards(self, parent, g):
         box = ttk.LabelFrame(parent, text="Player cards (hero power, trinkets, ...)", padding=PAD)
         self.player_list = tk.Listbox(box, height=3, exportselection=False)
+        copyable_list(self.player_list)
         self.player_list.pack(fill="x")
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(PAD, 0))

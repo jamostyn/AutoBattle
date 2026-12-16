@@ -34,6 +34,7 @@ from ..live import LogFollower
 from ..live_odds import KEEP, WAITING, OddsBoard, compact_text, widest_compacts
 from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
+from .copyable import put_on_clipboard
 from . import app_identity
 from .art_loader import ArtLoader
 from types import SimpleNamespace
@@ -245,10 +246,30 @@ class Overlay:
             if link.cget("fg") != COLORS["text" if ready else "dim"]:
                 link.config(fg=COLORS["text" if ready else "dim"])
 
+    def all_text(self):
+        """Every text the overlay shows now, top to bottom (what "Copy text" copies)."""
+        lines = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if not child.winfo_ismapped():
+                    continue
+                if child.winfo_class() == "Label" and child is not self._ruler:
+                    text = str(child.cget("text")).strip()
+                    if text:
+                        lines.append(text)
+                walk(child)
+        walk(self.window)
+        return "\n".join(lines)
+
+    def copy_text(self):
+        put_on_clipboard(self.window, self.all_text())
+
     def _make_menu(self):
         menu = tk.Menu(self.window, tearoff=False)
         # Three groups: the view, the log it follows, the window itself.
         menu.add_command(label="Show details", command=self.toggle_details)
+        menu.add_command(label="Copy text", command=self.copy_text)   # dragging moves the window: copy is here
         menu.add_separator()
         menu.add_command(label="Choose log file...", command=self.choose_log)
         menu.add_command(label="Follow the newest log", command=self.follow_newest_log)
@@ -285,6 +306,7 @@ class Overlay:
 
     def _show_menu(self, event):
         self.menu.tk_popup(event.x_root, event.y_root)
+        return "break"   # the app's own right-click Copy on labels (copyable.copy_everywhere) stays out
 
     def _draggable(self, widget):
         widget.bind("<ButtonPress-1>", self._drag_start)

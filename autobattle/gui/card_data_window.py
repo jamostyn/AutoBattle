@@ -13,6 +13,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from .. import card_data_source, card_data_sync, compat, github_sign_in, paths, secret_store
+from .copyable import read_only_text
 from .widgets import PAD, in_background, open_beside
 
 MENU_LABEL = "Card data updates..."
@@ -232,7 +233,7 @@ class CardDataWindow(ttk.Frame):
         self.rowconfigure(1, minsize=self.code.winfo_reqheight() + 2 * PAD)
         box = ttk.Frame(self)
         box.grid(row=0, column=0, columnspan=3, sticky="nsew")
-        self.text = tk.Text(box, width=66, height=11, wrap="word", takefocus=False)
+        self.text = read_only_text(box, width=66, height=11, wrap="word")
         bar = ttk.Scrollbar(box, command=self.text.yview)
         self.text.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")

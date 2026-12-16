@@ -298,7 +298,8 @@ Elsewhere only in memory. `app-state/card_data_check.json`: `last` = when GitHub
 ## Old minion names: `card_names.json` (user data folder, `app-state/`, made by the program)
 Every catalog name seen so far -> `card` (`CardInfo` fields, rules text left empty) and `effects` (its effect catalog
 entry or null). Names are only ever added or brought up to date (`old_names.py`); fields this app doesn't know are passed
-over. Damaged: set aside as `.bad`, `.bad2`, ... and begun again.
+over. `CardInfo` gained `bg_set` and `bg_linked` (R118: a card in the Battlegrounds set, or one the game links to a
+Battlegrounds or golden copy); older files lack them and read as false. Damaged: set aside as `.bad`, `.bad2`, ... and begun again.
 
 ## App settings: `settings.json` (user data folder, `app-state/`, made by the program)
 One small JSON object of the app's on / off choices, written by `autobattle/settings.py` (whole file

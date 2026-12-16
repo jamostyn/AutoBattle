@@ -14,6 +14,7 @@ from ..game_story import describe_game, describe_turn, read_stories, turn_summar
 from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, delete_dropped,
                            load_decisions, session_of, set_decision, still_there)
 from ..models import DataError
+from .copyable import CopyableStatus, copyable_table, read_only_text
 from .battle_view import BattleViewer
 from .best_order_window import BestOrderWindow, open_order_window
 from .widgets import PAD, in_background, button_row, guarded, open_beside, open_dialog
@@ -113,7 +114,7 @@ class ReplayTab(ttk.Frame):
                             ("Save a test copy", guarded(self.prompts, self.export_chosen)),
                             ("Save game records", guarded(self.prompts, self.convert_chosen))
                             ]).pack(anchor="w")
-        ttk.Label(self, textvariable=self.status, foreground="gray", wraplength=700,
+        CopyableStatus(self, textvariable=self.status, foreground="gray", wraplength=700,
                   justify="left").pack(fill="x", pady=(PAD, 0))
         body = self.body = tk.PanedWindow(self, orient="horizontal", sashwidth=6, sashrelief="raised")
         body.pack(fill="both", expand=True, pady=PAD)
@@ -130,8 +131,9 @@ class ReplayTab(ttk.Frame):
         bar.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.show_selected())
+        copyable_table(self.tree)
         right = ttk.Frame(body)
-        self.text = tk.Text(right, wrap="word", width=40, height=8, state="disabled")
+        self.text = read_only_text(right, wrap="word", width=40, height=8)
         text_bar = ttk.Scrollbar(right, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=text_bar.set)
         text_bar.pack(side="right", fill="y")

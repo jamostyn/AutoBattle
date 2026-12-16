@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from .. import vocabulary as V
 from ..card_file import load_cards
+from ..minion_cards import listed
 from ..custom import load_scripts
 from ..models import DataError, describe_effect
 from ..replay_fight import card_ids_by_name
@@ -70,20 +71,11 @@ class MinionFilter(ttk.Frame):
             self.kind.set(ALL_TYPES)
 
     def matches(self):
-        """Library minions passing the filter, by tier then name."""
-        text = self.search.get().strip().lower()
-        found = sorted(self.library.minions.values(), key=lambda m: (m.tier, m.name.lower()))
-        if not self.golden.get():  # only catalog minions are hidden: the user's own always show
-            found = [m for m in found if m.name not in self.library.catalog_golden]
-        if not self.copies.get():  # older sets' copies of a Battlegrounds card
-            found = [m for m in found if m.name not in self.library.catalog_copies]
-        if text:
-            found = [m for m in found if text in m.name.lower()]
-        if self.tier.get() != ALL_TIERS:
-            found = [m for m in found if m.tier == int(self.tier.get())]
-        if self.kind.get() != ALL_TYPES:
-            found = [m for m in found if self.kind.get() in m.types]
-        return found
+        """Library minions passing the filter, by tier then name (minion_cards.listed)."""
+        return listed(self.library, self.search.get(),
+                      None if self.tier.get() == ALL_TIERS else int(self.tier.get()),
+                      None if self.kind.get() == ALL_TYPES else self.kind.get(),
+                      self.golden.get(), self.copies.get())
 
 
 class MinionsTab(ttk.Frame):
@@ -109,9 +101,11 @@ class MinionsTab(ttk.Frame):
         buttons.pack(side="bottom", fill="x")
         chosen = ttk.LabelFrame(buttons, text="Selected minion", padding=PAD)
         chosen.pack(side="left")
-        button_row(chosen, [("Edit...", guarded(prompts, self.edit)),
-                            ("Copy...", guarded(prompts, self.copy)),
-                            ("Delete", guarded(prompts, self.delete))]).pack()
+        row = button_row(chosen, [("Edit...", guarded(prompts, self.edit)),
+                                  ("Copy...", guarded(prompts, self.copy)),
+                                  ("Delete", guarded(prompts, self.delete))])
+        row.pack()
+        self.chosen_buttons = row.winfo_children()   # usable only while a minion is selected
         everything = ttk.LabelFrame(buttons, text="All minions", padding=PAD)
         everything.pack(side="left", padx=PAD)
         button_row(everything, [("Add minion...", self.add),
@@ -152,11 +146,18 @@ class MinionsTab(ttk.Frame):
             self.table.selection_set(name)
             self.table.see(name)
         self.cards_view.set_selected(name)
+        self._buttons_follow()
 
     def _table_picked(self):
-        """The selection changed (a click, Back/Forward): the card view follows."""
+        """The selection changed (a click, Back/Forward): the card view and the buttons follow."""
         chosen = self.table.selection()
         self.cards_view.set_selected(chosen[0] if chosen else None, show=True)
+        self._buttons_follow()
+
+    def _buttons_follow(self):
+        state = ["!disabled"] if self.table.selection() else ["disabled"]
+        for button in self.chosen_buttons:
+            button.state(state)
 
     def _open(self):
         self.edit()
@@ -168,6 +169,7 @@ class MinionsTab(ttk.Frame):
         fill_table(self.table, [(m.name, minion_row(m, self.library)) for m in found], keep)
         kept = self.table.selection()[0] if self.table.selection() else None
         self.cards_view.set_items(found, kept, "No minions match." if self.library.minions else "No minions loaded.")
+        self._buttons_follow()
 
     def selected(self):
         return self.library.minions[selected_id(self.table, "a minion")]

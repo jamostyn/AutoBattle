@@ -30,6 +30,20 @@ PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"   # the last 12 bytes of every whole
 # The art oval on a whole-card picture (256 x 388): left, top, right, bottom. The Minions cards show
 # only this part (a whole card shrunk to a small tile is unreadable); measured on the saved pictures.
 PORTRAIT = (70, 32, 186, 184)
+SCALE_STEPS = 8   # the largest zoom and shrink factors a picture is scaled by (Tk's copy: whole factors only)
+
+
+def scale_fraction(source, target, most=SCALE_STEPS):
+    """(zoom, shrink): whole factors, each at most `most`, whose ratio zoom / shrink brings `source` pixels
+    to `target` or just over (the smallest such size: the edge past the target is hidden by the frame)."""
+    best = (most, 1)
+    for shrink in range(1, most + 1):
+        zoom = -(-target * shrink // max(1, source))   # the least zoom reaching the target
+        if zoom <= most and zoom * best[1] < best[0] * shrink:
+            best = (zoom, shrink)
+    return best
+
+
 GOLDEN_SUFFIX = "_G"
 # Every id in the card file matches this (36,802 of 36,802, 2026-12-10). It
 # also keeps an id read from the log from naming a path outside the folder.
