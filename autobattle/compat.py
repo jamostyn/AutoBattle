@@ -209,6 +209,14 @@ def list_programs() -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def context_clicks(mac: bool | None = None) -> tuple[str, ...]:
+    """The Tk events of a right-click: on a Mac Button-2 (older Tk), Button-3 (Tk 9) and Ctrl-click;
+    elsewhere Button-3 (Button-2 is the middle button there)."""
+    if IS_MAC if mac is None else mac:
+        return "<Button-2>", "<Button-3>", "<Control-Button-1>"
+    return ("<Button-3>",)
+
+
 def navigation_keys(mac: bool | None = None) -> tuple[str, str]:
     """The Tk key sequences for Back and Forward: Cmd+[ and Cmd+] on a Mac, Alt+Left and Alt+Right elsewhere."""
     if IS_MAC if mac is None else mac:

@@ -619,9 +619,9 @@ def _no_activate_on_windows(window):
         pass  # not fatal: the overlay may take focus when clicked
 
 
-def open_overlay(parent, log_path=None, on_close=None, on_problems=None):
+def open_overlay(parent, log_path=None, on_close=None, on_problems=None, best_order_on=None):
     """Open the overlay as a window of the running app (`parent`: the main window). Returns the
-    Overlay; its `is_open` says whether it is still there."""
+    Overlay; its `is_open` says whether it is still there. best_order_on: Overlay's (the setting)."""
     window = tk.Toplevel(parent)
     app_identity.set_icon(window, app_identity.APP_NAME + " — Overlay")
     float_window(window)
@@ -639,4 +639,4 @@ def open_overlay(parent, log_path=None, on_close=None, on_problems=None):
     worker = OddsWorker(cards, catalog)
     return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(),
                    saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
-                   games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems)
+                   games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems, best_order_on=best_order_on)

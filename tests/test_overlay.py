@@ -180,6 +180,61 @@ class FollowerPieceTests(unittest.TestCase):
         self.assertEqual(board_now(follower.reader), board_now(read(recruit_log())))
 
 
+class OverlayOpeningTests(unittest.TestCase):
+    """No window: the app's real way of opening the overlay, with every window part stood in."""
+
+    def shell(self, open_overlay):
+        from types import SimpleNamespace
+        return SimpleNamespace(overlay=None, overlay_is_open=lambda: False, open_overlay=open_overlay, root=object(),
+                               _overlay_closed=lambda: None, add_card_problems=lambda lines: None,
+                               preferences=SimpleNamespace(get=lambda key: True), prompts=FakePrompts(),
+                               file_menu=mock.Mock())
+
+    def test_the_app_opens_the_real_overlay(self):
+        # Catches: 0.1.12-0.1.13 never showed the overlay: the app passed best_order_on, which open_overlay
+        # did not take (a TypeError at every opening; the tests' stand-in openers took it, so none failed).
+        from autobattle.gui import app_shell, overlay
+        made = mock.Mock(return_value="the overlay")
+        with mock.patch.object(overlay.tk, "Toplevel"), mock.patch.object(overlay.app_identity, "set_icon"), \
+                mock.patch.object(overlay, "float_window"), mock.patch.object(overlay, "load_cards", return_value={}), \
+                mock.patch.object(overlay, "load_catalog", return_value={}), \
+                mock.patch.object(overlay, "load_status", return_value={}), \
+                mock.patch.object(overlay, "OddsWorker"), mock.patch.object(overlay, "OddsBoard"), \
+                mock.patch.object(overlay, "ArtLoader"), mock.patch.object(overlay, "LogSaver"), \
+                mock.patch.object(overlay, "Prompts"), mock.patch.object(overlay, "Overlay", made):
+            shell = self.shell(overlay.open_overlay)
+            app_shell.AppShell._open_overlay(shell)
+        self.assertEqual(shell.prompts.errors, [])
+        self.assertEqual(shell.overlay, "the overlay")
+        self.assertTrue(made.call_args.kwargs["best_order_on"]())   # the setting reaches the overlay
+
+    def test_a_failure_to_open_is_said_with_its_details(self):
+        # Catches: an unexpected error at opening swallowed or shown without what went wrong.
+        from autobattle.gui import app_shell
+
+        def broken(parent, **options):
+            raise TypeError("made-up failure")
+        shell = self.shell(broken)
+        app_shell.AppShell._open_overlay(shell)
+        self.assertIsNone(shell.overlay)
+        self.assertEqual(len(shell.prompts.errors), 1)
+        self.assertIn("couldn't be opened (TypeError: made-up failure)", shell.prompts.errors[0])
+        self.assertIn("Traceback", shell.prompts.errors[0])
+
+    def test_one_failed_look_does_not_stop_the_watch(self):
+        # Catches: an error in one look ended the game watch (no overlay and no game saving until restart).
+        from types import SimpleNamespace
+        from autobattle.gui import app_shell
+        later = []
+        shell = SimpleNamespace(_job=None, looks=0, saver=None,
+                                root=SimpleNamespace(after=lambda ms, f: later.append(f) or "job", after_cancel=None),
+                                watcher=SimpleNamespace(check=mock.Mock(side_effect=TypeError("made up"))))
+        shell.watch = lambda: None
+        with self.assertRaises(TypeError):
+            app_shell.AppShell.watch(shell)
+        self.assertEqual((len(later), shell._job), (1, "job"))
+
+
 class OverlayWindowTests(unittest.TestCase):
     """Drawn inside the shared hidden window: nothing appears on screen."""
 

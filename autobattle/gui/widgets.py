@@ -2,9 +2,10 @@
 
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, simpledialog, ttk
 
 from ..models import DataError
+from .copyable import show_message
 from .window_fit import fit_window
 
 PAD = 6  # space in pixels around and between widgets
@@ -46,19 +47,20 @@ def in_background(widget, work, done):
 
 
 class Prompts:
-    """Pop-up questions. Tests swap in a fake so no pop-up ever appears."""
+    """Pop-up questions, every text copyable (copyable.show_message). Tests swap in a fake so no pop-up
+    ever appears."""
 
     def __init__(self, parent):
         self.parent = parent
 
     def error(self, text):
-        messagebox.showerror("Problem", text, parent=self.parent)
+        show_message(self.parent, "Problem", text)
 
     def info(self, text):
-        messagebox.showinfo("Autobattler Helper", text, parent=self.parent)
+        show_message(self.parent, "Autobattler Helper", text)
 
     def confirm(self, text):
-        return messagebox.askyesno("Please confirm", text, parent=self.parent)
+        return show_message(self.parent, "Please confirm", text, buttons=("Yes", "No")) == "Yes"
 
     def open_file(self, title):
         """A file path the user picks, or '' if they cancel."""

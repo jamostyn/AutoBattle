@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.13] - 2026-12-15
 - Card pictures: many minions showed only their name because their saved picture had been cut short when it was downloaded. The app now treats a damaged picture as missing and downloads it again, a download that stops early is refused instead of saved, and File > Import card data no longer copies damaged pictures (it says how many it left out).
 - Minions tab cards show the minion's artwork instead of the whole card shrunk to an unreadable size.
 - Minions tab cards: a line under the cards says how many minions have no picture, with "Retry now".

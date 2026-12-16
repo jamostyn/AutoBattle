@@ -4,6 +4,7 @@ when card data is missing, and a bottom bar with the update button. It also owns
 few seconds it asks ``hearthstone_watch.AutoOverlay`` whether the game started or quit. ``main`` in
 app.py builds it once; tests give fakes for every outside action."""
 
+import traceback
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -37,6 +38,13 @@ RESTART_NOTE = "Close and open Autobattler Helper again so everything uses the n
 def problems_note(count):
     """The status line when there are card-data problems (skipped effects, stats the log corrects)."""
     return f"{count} card data problem{'s' if count != 1 else ''} (Help > {PROBLEMS_LABEL})"
+
+
+def overlay_failed_text(problem):
+    """What the user is told when the overlay can't open: the reason, then the details to copy and send."""
+    details = "".join(traceback.format_exception(type(problem), problem, problem.__traceback__)).strip()
+    return (f"The overlay couldn't be opened ({type(problem).__name__}: {problem}).\n\n"
+            f"Details (select and copy, or press Copy):\n{details}")
 
 
 def merge_problems(problems, new):
@@ -284,9 +292,9 @@ class AppShell:
             self.overlay = self.open_overlay(self.root, on_close=self._overlay_closed,
                                              on_problems=self.add_card_problems,
                                              best_order_on=lambda: self.preferences.get(settings.BEST_ORDER_IN_OVERLAY))
-        except (OSError, tk.TclError) as problem:
+        except Exception as problem:   # any failure is said (copyable, with its details), never swallowed
             self.overlay = None
-            self.prompts.error(f"The overlay couldn't be opened ({problem}).")
+            self.prompts.error(overlay_failed_text(problem))
             return
         self.file_menu.entryconfigure(OPEN_OVERLAY, label=CLOSE_OVERLAY)
 
@@ -313,11 +321,13 @@ class AppShell:
         """One look at whether the game started or quit, then the next look in a few seconds."""
         if self._job is not None:
             self.root.after_cancel(self._job)
-        self.watcher.check()
-        self.looks += 1
-        if self.looks % SAVE_EVERY == 0:
-            self.saver.save()   # games get saved with the overlay closed or off, and after the game quit
-        self._job = self.root.after(hearthstone_watch.CHECK_SECONDS * 1000, self.watch)
+        try:
+            self.watcher.check()
+            self.looks += 1
+            if self.looks % SAVE_EVERY == 0:
+                self.saver.save()   # games get saved with the overlay closed or off, and after the game quit
+        finally:   # a failure in one look (shown by the app) never stops the looks that follow
+            self._job = self.root.after(hearthstone_watch.CHECK_SECONDS * 1000, self.watch)
 
     def quit(self):
         """Close the overlay properly (its last game record and log copy), then the app."""
