@@ -367,8 +367,8 @@ class OverlayWindowTests(unittest.TestCase):
         overlay.order_last()
         self.assertEqual(made[1:], ["lifted"])
         self.assertEqual(overlay.order_link_text(), ALREADY_OPEN_TEXT)
-        for link in overlay.order_links:
-            self.assertFalse(link.bind("<B1-Motion>"))
+        for link in overlay.order_links:   # grabbing the overlay by the link drags it; only a press let go in place opens (OverlayPressTests)
+            self.assertTrue(link.bind("<B1-Motion>") and link.bind("<ButtonRelease-1>"))
         overlay.toggle_details()
         self.assertTrue(overlay.order_links[1].winfo_manager())
 
