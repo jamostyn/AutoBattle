@@ -145,6 +145,8 @@ class CardsInTheTabTests(WindowCase):
         self.library.card_ids["X_1"] = "Cat"
         tab = self.make_tab({"X_1": CardInfo("X_1", "Cat", "MINION", 1, 2, 2, [], [], "Hello.", False)})
         tab.cards_view.canvas.configure(width=600, height=400)
+        tab.update()                 # a real screen draws once by itself when the size is set (the loader caches)
+        self.art.asked.clear()
         tab.cards_view._draw()
         self.assertEqual(self.art.asked, ["X_1"])
         self.assertEqual(tab.cards_view._lines["Cat"][4], ["Hello."])

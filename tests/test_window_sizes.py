@@ -252,7 +252,8 @@ class MainWindowTests(SizeCase):
         split = labels.index("-")
         self.assertEqual(labels[:split], ["Import card data from a folder...", app_shell.DATA_FOLDER_LABEL,
                                           app_shell.DATA_RESET, app_shell.TEST_COPY_LABEL, app_shell.TEST_COPY_RESET])
-        self.assertEqual(labels[split + 1:], [app_shell.OPEN_OVERLAY, app_shell.AUTO_LABEL])
+        self.assertEqual(labels[split + 1:], [app_shell.OPEN_OVERLAY, app_shell.AUTO_LABEL,
+                                          app_shell.ORDER_LABEL])
         # The card-data updates show nowhere until they are set up; then one entry, which opens their window.
         other, updates = self.window(), mock.Mock()
         above = ttk.Frame(other)

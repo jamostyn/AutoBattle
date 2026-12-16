@@ -1509,7 +1509,7 @@ class OverlayInTheAppTests(unittest.TestCase):
         """Catches: a menu entry that does not save, or an overlay that cannot read the setting live."""
         asked = []
         shell = AppShell(self.top, FakePrompts(), self.above, backend=False, missing_text=lambda: None,
-                         open_overlay=lambda parent, **options: asked.append(options["best_order_on"]) or FakeOverlay(None),
+                         open_overlay=lambda parent, **options: asked.append(options["best_order_on"]) or FakeOverlay(lambda: None),
                          preferences=self.preferences, game_running=lambda: False,
                          saver=SimpleNamespace(save=lambda: None))
         self.assertIn(ORDER_LABEL, self.file_labels(shell))
