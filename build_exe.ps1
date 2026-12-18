@@ -30,6 +30,7 @@ $env:PYINSTALLER_CONFIG_DIR = Join-Path $root "build\.pyinstaller-cache"
     --add-data "assets;assets" `
     --add-data "autobattle/example_effects;autobattle/example_effects" `
     --collect-submodules autobattle `
+    --collect-submodules workspace_shared `
     run.py
 if ($LASTEXITCODE -ne 0) { throw "The build failed." }
 

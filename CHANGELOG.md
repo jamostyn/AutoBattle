@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.21] - 2026-12-18
+- Tables now copy as real tables that paste into Word, Excel and email.
+
 ## [0.1.20] - 2026-12-17
 - The overlay's best order shows its card pictures as soon as it appears, instead of seconds later. Updating no longer waits forever on a hidden pop-up.
 

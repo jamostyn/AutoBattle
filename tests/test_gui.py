@@ -2,6 +2,7 @@
 FakePrompts answers questions and dialogs are built straight into the hidden window."""
 
 import gc
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -12,7 +13,8 @@ from pathlib import Path
 from tkinter import ttk
 
 from autobattle import vocabulary as V
-from autobattle import settings
+from autobattle import copy_text, settings
+from autobattle.gui import app, copyable
 from autobattle.gui.app import build_app
 from autobattle.gui.app_shell import AppShell, CLOSE_OVERLAY, OPEN_OVERLAY, ORDER_LABEL, SAVE_EVERY
 from autobattle.gui.battle_tab import BattleTab
@@ -1365,6 +1367,37 @@ class OverlayInTheAppTests(unittest.TestCase):
         self.assertFalse(self.made[0].is_open)
         self.assertEqual(self.file_labels(shell).count(OPEN_OVERLAY), 1)
         self.assertNotIn(CLOSE_OVERLAY, self.file_labels(shell))
+        shell.quit()
+
+    def test_a_table_copy_says_copied_in_the_status_line_for_a_moment(self):
+        """Catches: no sign that a table copy reached the clipboard, or "Copied" staying in the status line."""
+        shell = self.shell()
+        self.addCleanup(copyable.tell_copies_to, None)
+        copyable._copied_note[0](copy_text.COPIED)            # what a finished table copy calls
+        self.assertEqual(shell.status.cget("text"), copy_text.COPIED)
+        shell.root.after_cancel(shell._copied_job)
+        shell._copied_over()                                   # what runs NOTE_MS later
+        self.assertEqual(shell.status.cget("text"), "")
+        shell.quit()
+
+    @unittest.skipUnless(importlib.util.find_spec(app.DEV_PART), "a released copy has no dev features")
+    def test_dev_mode_adds_the_table_copy_format_and_released_mode_does_not(self):
+        """Catches: the format choice reachable without --dev, put in the overlay group, not saved, or saved
+        but not used by table copies."""
+        from autobattle.gui.dev_only import table_format
+        shell = self.shell()
+        self.addCleanup(copyable.use_table_format, lambda: copy_text.DEFAULT_TABLE_FORMAT)
+        self.assertNotIn(table_format.MENU_LABEL, self.file_labels(shell))
+        self.assertTrue(app.add_dev_features(shell))
+        menu = shell.file_menu
+        types = [menu.type(i) for i in range(menu.index("end") + 1)]
+        self.assertEqual(menu.entrycget(types.index("separator") - 1, "label"), table_format.MENU_LABEL)
+        formats = menu.nametowidget(menu.entrycget(table_format.MENU_LABEL, "menu"))
+        self.assertEqual([formats.entrycget(i, "label") for i in range(formats.index("end") + 1)],
+                         [label for _, label in copy_text.TABLE_FORMATS])
+        formats.invoke("Email (Gmail, Outlook)")
+        self.assertEqual(settings.Settings(self.preferences.path).get(settings.TABLE_COPY_FORMAT), "email")
+        self.assertEqual(copyable._table_format[0](), "email")
         shell.quit()
 
     def test_games_are_saved_every_few_minutes_even_with_the_overlay_off(self):

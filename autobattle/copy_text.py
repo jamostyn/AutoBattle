@@ -1,8 +1,19 @@
 """The text a copy action puts on the clipboard, and the line counts copyable text areas need: no
-window here (gui/copyable.py does the copying; this decides the words and the measuring)."""
+window here (gui/copyable.py does the copying; this decides the words and the measuring).
+
+Tables are copied with formatted versions beside the plain text (the shared `tables` part decides them),
+so a pasted table stays a table in a document, a spreadsheet or an email."""
+
+from workspace_shared import use_part
+
+tables = use_part("tables", "autobattle")
 
 MESSAGE_WIDTH = 72        # characters: a message window's text area
 MESSAGE_LINES = (3, 18)   # fewest and most lines it shows at once (longer texts scroll)
+TABLE_FORMATS = tables.FORMATS          # (key, label): where a copied table is meant to be pasted
+DEFAULT_TABLE_FORMAT = "document"
+COPIED, COPIED_PLAIN = "Copied", "Copied as plain text"
+NOTE_MS = 1500            # how long the note stays on the table
 
 
 def wrapped_line_count(text, measure, width):
@@ -28,10 +39,22 @@ def wrapped_line_count(text, measure, width):
     return max(1, total)
 
 
-def table_text(headings, rows):
-    """Rows as tab-separated lines (pastes into a spreadsheet), headings first when given."""
-    lines = (["\t".join(map(str, headings))] if headings else []) + ["\t".join(map(str, row)) for row in rows]
-    return "\n".join(lines)
+def table_of(headings, rows):
+    """Rows (headings first, bold, when given) as the shared table model."""
+    head = [[tables.Cell(str(h), True) for h in headings]] if headings else []
+    body = [[tables.Cell(str(value)) for value in row] for row in rows]
+    return tables.Table(head + body, len(head))
+
+
+def table_copy(headings, rows, fmt=DEFAULT_TABLE_FORMAT):
+    """What copying these rows puts on the clipboard in format `fmt` (a key of TABLE_FORMATS): a dict of
+    plain (tab-separated, pastes into a spreadsheet), html and rtf (None = left out)."""
+    return tables.flavours(table_of(headings, rows), fmt)
+
+
+def copied_note(ok):
+    """The short note a table shows once its copy is on the clipboard; ok False: only the plain text made it."""
+    return COPIED if ok else COPIED_PLAIN
 
 
 def canvas_texts(items):

@@ -22,5 +22,8 @@ def run(argv=None):
     if flag in ("--order-battles", "--check-helpers"):  # a best-order search's helper; the builds' check of helpers
         from . import order_crew
         return order_crew.helper_main() if flag == order_crew.HELPER_FLAG else order_crew.check_main(rest)
+    if flag == "--dev":            # the window with the experimental features (gui/dev_only)
+        from .gui import app
+        return app.main(dev=True)
     from .gui import app
     return app.main()

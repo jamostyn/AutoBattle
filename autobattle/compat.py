@@ -1,8 +1,8 @@
 """What differs between Windows, macOS and Linux for the packaged app, its updater and the
 game-running check.
 
-Only the packaging, update and game-watching code asks the system questions; the rest of the program stays
-free of ``sys.platform`` checks. (Window look and the app name/icon are ``gui/app_identity.py``.)
+Only the packaging, update, game-watching and clipboard code asks the system questions; the rest of the program
+stays free of ``sys.platform`` checks. (Window look and the app name/icon are ``gui/app_identity.py``.)
 """
 
 from __future__ import annotations
@@ -14,6 +14,10 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+from workspace_shared import use_part
+
+_clipboard = use_part("clipboard", "autobattle")   # the shared part does the per-system work
 
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
@@ -231,3 +235,9 @@ def navigation_keys(mac: bool | None = None) -> tuple[str, str]:
     if IS_MAC if mac is None else mac:
         return "<Command-bracketleft>", "<Command-bracketright>"
     return "<Alt-Left>", "<Alt-Right>"
+
+
+def write_clipboard(widget, plain: str, html: str | None = None, rtf: str | None = None, on_done=None) -> None:
+    """Put `plain` and the formatted versions given (HTML, RTF) on the system clipboard; on_done(ok) is called
+    from the window loop when it is there (a Mac: a moment later, off the window thread; elsewhere at once)."""
+    _clipboard.write(widget, plain, html=html, rtf=rtf, on_done=on_done)
