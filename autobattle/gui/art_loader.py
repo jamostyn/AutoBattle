@@ -1,6 +1,6 @@
 """Card pictures for a window, fetched without making it wait.
 
-One worker thread downloads pictures (`card_art.fetch_art`) one after another.
+Worker threads (one by default; the overlay uses several) download pictures (`card_art.fetch_art`).
 It never touches tkinter (not thread-safe) and never holds the loader or its
 pictures; the window's own timer calls `collect()` and makes the images on the
 main thread. A picture that could not be had is said once on stderr with its
@@ -66,9 +66,11 @@ class _Asks:
         self._more = threading.Condition()
 
     def put(self, key):
+        """Ask for `key`; one already waiting moves to the front (asked again: it is wanted now)."""
         with self._more:
-            if key not in self._waiting:
-                self._waiting.append(key)
+            if key in self._waiting:
+                self._waiting.remove(key)
+            self._waiting.append(key)
             self._more.notify()
 
     def stop(self):
@@ -98,8 +100,10 @@ class ArtLoader:
     threaded=False fetches at once on the caller's thread (tests). clock and say
     (key, reason, detail) are swappable for tests."""
 
-    def __init__(self, folder=ART_DIR, fetch=None, threaded=True, clock=time.monotonic, say=_say):
+    def __init__(self, folder=ART_DIR, fetch=None, threaded=True, clock=time.monotonic, say=_say, workers=1):
+        """workers: download threads (the overlay asks for a whole warband at once: several at a time)."""
         self.folder = folder
+        self.workers = max(1, workers)
         self.fetch = fetch
         self.threaded = threaded
         self.clock, self.say = clock, say
@@ -112,7 +116,14 @@ class ArtLoader:
         self.pending = set()
         self._asks = _Asks()
         self._done = queue.Queue()
-        self._worker = None
+        self._threads = []
+
+    def want(self, card_id, kind):
+        """Make sure the picture will be on disk soon, without drawing it (no window needed): True if it is
+        saved already, else it is asked for (as image() would) and False."""
+        if (card_id, kind) in self.images:
+            return True
+        return self._saved_or_ask((card_id, kind), None) is not None
 
     def image(self, card_id, kind, master, height=None, scale=None):
         """height: draw it at most this tall (default MAX_HEIGHT of the kind); the same file can be
@@ -158,6 +169,9 @@ class ArtLoader:
         is asked for again only after RETRY_S)."""
         if key in self.failed and self.clock() - self.failed[key][0] >= RETRY_S:
             del self.failed[key]   # long enough: ask again
+        if key in self.pending and self.threaded:
+            self._asks.put(key)   # still waiting: it is wanted now, so it goes to the front
+            return None
         if key in self.failed or key in self.pending or key in self.not_cards:
             return None
         try:
@@ -222,7 +236,7 @@ class ArtLoader:
         self.say(key, reason, detail)
 
     def stop(self):
-        if self._worker is not None:
+        for _ in self._threads:
             self._asks.stop()
 
     def _load(self, key, path, master):
@@ -238,13 +252,14 @@ class ArtLoader:
         return image
 
     def _start(self):
-        if self._worker is None:
+        while len(self._threads) < self.workers:
             # daemon: a download in progress never keeps the program open after closing.
             # The thread gets the queues, never the loader: the loader holds the pictures, and a
             # thread that freed them last would touch Tk off the window's thread (Tk fails then).
-            self._worker = threading.Thread(target=_download_loop, name="card-art", daemon=True,
-                                            args=(self._asks, self._done, self.folder, self.fetch))
-            self._worker.start()
+            worker = threading.Thread(target=_download_loop, name="card-art", daemon=True,
+                                      args=(self._asks, self._done, self.folder, self.fetch))
+            worker.start()
+            self._threads.append(worker)
 
     def _get(self, key):
         self._done.put((key, *_download(key, self.folder, self.fetch)))
