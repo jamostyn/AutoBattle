@@ -266,9 +266,9 @@ class ArtQueueTests(unittest.TestCase):
         asks = _Asks()
         for key in ("a", "b", "c", "d"):
             asks.put(key)
-        asks.put("b")                                   # asked twice: still one ask
+        asks.put("b")                                   # asked twice: still one ask, now the newest
         self.assertEqual(asks.keep_only({"b", "d"}), ["a", "c"])
-        self.assertEqual((asks.take(), asks.take()), ("d", "b"))
+        self.assertEqual((asks.take(), asks.take()), ("b", "d"))
         loader = ArtLoader(threaded=False)
         for key in (("A_1", "card"), ("B_1", "card"), ("C_1", "card")):
             loader.pending.add(key)

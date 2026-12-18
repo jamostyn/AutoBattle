@@ -1,6 +1,7 @@
 """How fast the Minions page really is, written as plain lines to a small file in the user data folder
 (`minion-page-timing.log`, next to the settings), so a person's own computer can say whether it feels slow:
-no window code here, and nothing leaves the computer.
+no window code here, and nothing leaves the computer. The overlay's best-order pictures get one line per
+answer in `overlay-timing.log` (OrderPictureTimer).
 
 One line each time the page is opened or its size changes ("first screenful") and one every SCROLL_EVERY
 scroll redraws. The numbers are milliseconds measured around the work the window's own thread does.
@@ -12,14 +13,16 @@ from datetime import datetime
 from . import paths
 
 FILE_NAME = "minion-page-timing.log"
+OVERLAY_FILE = "overlay-timing.log"
+GIVE_UP_S = 30              # a best-order picture still missing this long after the order showed is reported as such
 SCROLL_EVERY = 100          # scroll redraws between two lines
 KEEP_BYTES = 60_000         # the file is started again when it is longer than this
 
 
-def write_to_file(line):
-    """Append one line to the log file (never raises: a log that can't be written is skipped)."""
+def write_to_file(line, name=FILE_NAME):
+    """Append one line to the log file `name` (never raises: a log that can't be written is skipped)."""
     try:
-        path = paths.state_path(FILE_NAME)
+        path = paths.state_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists() and path.stat().st_size > KEEP_BYTES:
             path.unlink()
@@ -91,3 +94,29 @@ class PageTimer:
 
     def _say(self, text):
         self.write(f"{self.now():%Y-%m-%d %H:%M:%S} minions page: {text}")
+
+
+class OrderPictureTimer:
+    """One line per best order the overlay shows: how many of its pictures were there the moment it showed and,
+    if not all, how long until the last one arrived (or how many were still missing after GIVE_UP_S)."""
+
+    def __init__(self, write=lambda line: write_to_file(line, OVERLAY_FILE), clock=time.perf_counter, now=datetime.now):
+        self.write, self.clock, self.now = write, clock, now
+        self._key, self._started, self._at_once, self._done = None, 0.0, 0, True
+
+    def shown(self, key, total, ready):
+        """The order `key` is drawn with `ready` of its `total` pictures (called at every redraw)."""
+        if key != self._key:
+            self._key, self._started, self._at_once, self._done = key, self.clock(), ready, False
+        if self._done:
+            return
+        waited = self.clock() - self._started
+        head = f"best order: {total} pictures, {self._at_once} ready when it showed"
+        if ready >= total:
+            self._say(head if self._at_once >= total else f"{head}, the last arrived after {waited * 1000:.0f} ms")
+        elif waited >= GIVE_UP_S:
+            self._say(f"{head}, {total - ready} still missing after {GIVE_UP_S} s")
+
+    def _say(self, text):
+        self._done = True
+        self.write(f"{self.now():%Y-%m-%d %H:%M:%S} overlay: {text}")

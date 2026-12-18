@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.19] - 2026-12-17
+- The overlay's best order now shows card pictures in its normal one-line view too, not only in Show details.
+
 ## [0.1.18] - 2026-12-17
 - (0.1.17 was built but never published; this release includes it.) The Minions page shows many more minions at once, with a Card size slider (and Cmd/Ctrl + and −) and a box with the selected card's details; it loads faster. The overlay's best order now shows minion pictures, clears when a new game starts, and marks the stronger of two copies of the same minion. Battle replay: 'Show me a win / loss / tie' finds and plays a battle of that fight that ended that way.
 

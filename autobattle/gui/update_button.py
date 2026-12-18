@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import tkinter as tk
 from tkinter import ttk
 
 from ..updates import UpdateError
@@ -72,7 +73,7 @@ class UpdateButton(ttk.Button):
 
         def look():
             # A form opened meanwhile holds the grab: a restart would lose what's typed in it.
-            if outcome.empty() or self.tk.call("grab", "current"):
+            if outcome.empty() or form_open(self):
                 self.after(POLL_MS, look)
                 return
             result, error = outcome.get()
@@ -89,3 +90,16 @@ class UpdateButton(ttk.Button):
 
         threading.Thread(target=job, daemon=True).start()
         self.after(POLL_MS, look)
+
+
+def form_open(widget) -> bool:
+    """True while a window the person can see holds the grab (a form or question being answered). A grab
+    left on a window nobody can see (hidden, or already gone) never holds the work back: the person cannot
+    close what they cannot see, so "Updating…" would wait forever."""
+    for name in widget.tk.splitlist(widget.tk.call("grab", "current")):
+        try:
+            if widget.tk.getboolean(widget.tk.call("winfo", "viewable", name)):
+                return True
+        except tk.TclError:   # the window is gone
+            continue
+    return False

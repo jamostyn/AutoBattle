@@ -34,6 +34,7 @@ from ..live import LogFollower
 from ..live_odds import KEEP, WAITING, OddsBoard, compact_text, widest_compacts
 from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
+from ..page_timing import OrderPictureTimer
 from .copyable import put_on_clipboard
 from . import app_identity
 from .art_loader import ArtLoader
@@ -47,6 +48,8 @@ from .widgets import Prompts, open_beside
 from .window_fit import nudge_onto_screen, screen_size
 
 TICK_MS = 1000            # one look at the log a second, as asked
+PICTURE_CHECK_MS = 150    # while pictures are downloading: how often arrivals are looked for (drawn at once, not at the next tick)
+DOWNLOADS = 3             # pictures downloaded at a time (a whole warband is asked for at once)
 CATCH_UP_MS = 10          # while a log's backlog is being read: next piece almost at once
 PIECE_BYTES = 4 << 20     # read per look: ~0.05 s of reading (75 MB/s measured, 2026-12-10)
 NEW_LOG_TICKS = 10        # following the newest log: look for a newer one every ~10 s
@@ -75,6 +78,14 @@ FULL_VIEW_EXTRA = 330     # pixels of the full view besides its four rows of pic
 ORDER_TEXT_ROOM = 30     # pixels kept under the best order's pictures in the one-line view (a "▲ extra effects" mark on two lines)
 
 
+def ask_ahead(art, warband, draw):
+    """Ask `art` (an ArtLoader) for the picture of every minion in `warband` (Seen entries); draw(seen) makes each
+    one already saved (no window needed for the asking: tests use it headless with real ids)."""
+    for seen in warband:
+        if art.want(seen.card_id, CARD):
+            draw(seen)
+
+
 def cell_height(screen_height, rows=4):
     """Picture height in the full view: CELL_HEIGHT, or less on a screen too short for `rows` rows of it (five
     with the best order shown)."""
@@ -92,7 +103,8 @@ class Overlay:
 
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
                  saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None,
-                 on_problems=None, beside=open_beside, orderer=BestOrderWindow, best_order_on=None, auto_order=None):
+                 on_problems=None, beside=open_beside, orderer=BestOrderWindow, best_order_on=None, auto_order=None,
+                 order_timer=None):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
@@ -105,7 +117,8 @@ class Overlay:
         games_dir: the folder where each finished game is saved as a record (game_record.py); None: none are.
         beside, orderer: open the "Best order" window for the last fight (tests swap both).
         best_order_on: returns whether the setting "show the best order in the overlay" is on (None: off); asked
-            every look. auto_order: the AutoOrder doing the searching (tests pass a fake)."""
+            every look. auto_order: the AutoOrder doing the searching (tests pass a fake).
+        order_timer: an OrderPictureTimer (default: lines in overlay-timing.log while running, none in tests)."""
         self.beside, self.orderer = beside, orderer
         self.best_order_on, self.auto_order = best_order_on or (lambda: False), auto_order or AutoOrder()
         self.order_shown = False   # the best-order lines are drawn (and their room kept)
@@ -127,7 +140,9 @@ class Overlay:
         self.ticks = 0
         self.problem = ""
         self.alpha = DEFAULT_ALPHA
-        self._job = None
+        self._job = self._picture_job = None
+        self._live = start   # a running overlay (not a test calling tick() itself): arrivals are watched for
+        self.order_timer = order_timer or (OrderPictureTimer() if start else OrderPictureTimer(write=lambda line: None))
         self.closed, self.on_close, self.on_problems = False, on_close, on_problems
         self._drag = (0, 0)
         self.screen_height = screen_size(window)[1]
@@ -399,9 +414,10 @@ class Overlay:
                             wraplength=CELL_WIDTH, justify="center", padx=1)
             self._draggable(cell)
             self.order_cells.append(cell)
-        shown = 0
+        shown = ready = 0
         for cell, (name, moves), card, copy in zip(self.order_cells, names, cards, marks):
             image = self._picture(SimpleNamespace(card_id=card.card_id), CARD, self.cell_height)
+            ready += image is not None
             text = " ".join(part for part in ((order_text.MOVED_MARK.strip() if moves else ""), ("" if image else name)) if part)
             self._set(cell, "\n".join(part for part in (text, f"{order_text.COPY_MARK} {copy}" if copy else "") if part))
             if str(cell.cget("image")) != str(image or ""):
@@ -411,6 +427,8 @@ class Overlay:
             shown += 1
         for cell in self.order_cells[shown:]:
             cell.pack_forget()
+        if shown:
+            self.order_timer.shown(tuple(id(card) for card in cards), shown, ready)
         key = (shown, tuple(str(c.cget("image")) for c in self.order_cells[:shown]))
         if key != getattr(self, "_order_key", None):   # the row grew or a picture arrived: stay on the screen
             self._order_key = key
@@ -430,12 +448,20 @@ class Overlay:
                                  for (name, moves), card, copy in zip(names, answer.cards, marks)] if names else [],
                        COLORS["tavern"])
 
+    def _ask_ahead(self):
+        """With the best order on, your warband's pictures are asked for (and saved ones made at the cells' size) as
+        soon as the minions are in the log, even in the one-line view: the order's row then has them the moment
+        it shows, instead of starting the downloads only then. The full view draws them anyway."""
+        if self.order_shown and not self.detailed and self.art is not None:
+            ask_ahead(self.art, self.board.warband, lambda seen: self._picture(seen, CARD, self.cell_height))
+
     def render(self):
         self._follow_order()
         self._render_order_links()
+        self._ask_ahead()
         if self.order_shown:
             self._render_order()
-        if not self.detailed:  # only the odds line: nothing else is drawn, no picture is fetched
+        if not self.detailed:  # only the odds line (and the best order): no other picture is fetched
             self._render_compact(self.odds.entries if self.odds else [])
             return
         board = self.board
@@ -627,7 +653,21 @@ class Overlay:
             except DataError as err:  # e.g. the file is locked: say so, try again next tick
                 self.problem = str(err)
         self.render()
+        self._watch_pictures()
         return CATCH_UP_MS if self._catching_up() else TICK_MS
+
+    def _watch_pictures(self):
+        """While pictures are downloading, look for arrivals every PICTURE_CHECK_MS and redraw when one came."""
+        if self._live and not self.closed and self.art is not None and self.art.pending and self._picture_job is None:
+            self._picture_job = self.window.after(PICTURE_CHECK_MS, self._pictures_arrived)
+
+    def _pictures_arrived(self):
+        self._picture_job = None
+        if self.closed:
+            return
+        if self.art.collect(self.window):
+            self.render()
+        self._watch_pictures()
 
     def _catching_up(self):
         return self.follower is not None and self.follower.behind > 0
@@ -652,9 +692,10 @@ class Overlay:
         if self._message_job is not None:
             self.window.after_cancel(self._message_job)
             self._message_job = None
-        if self._job is not None:
-            self.window.after_cancel(self._job)
-            self._job = None
+        for job in (self._job, self._picture_job):
+            if job is not None:
+                self.window.after_cancel(job)
+        self._job = self._picture_job = None
         if self.art is not None:
             self.art.stop()
         if self.odds_worker is not None:
@@ -720,6 +761,6 @@ def open_overlay(parent, log_path=None, on_close=None, on_problems=None, best_or
         print(err, file=sys.stderr)
         catalog, status = {}, {}
     worker = OddsWorker(cards, catalog)
-    return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(),
+    return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(workers=DOWNLOADS),
                    saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
                    games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems, best_order_on=best_order_on)
