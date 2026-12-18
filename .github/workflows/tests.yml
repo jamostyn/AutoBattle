@@ -50,7 +50,8 @@ jobs:
         shell: bash
         run: |
           if [ -f .probe-tests ]; then
-            python -X faulthandler -m unittest -v $(cat .probe-tests) 2>&1 | tee tests.log
+            # Windows checks the file out with CRLF line ends: strip the \r or each id ends in one
+            python -X faulthandler -m unittest -v $(tr -d '\r' < .probe-tests) 2>&1 | tee tests.log
           else
             python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
           fi
