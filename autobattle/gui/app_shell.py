@@ -8,12 +8,12 @@ import traceback
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from .. import card_data_import, card_data_source, compat, data_folder, export_folder, hearthstone_watch, paths, settings
+from .. import card_data_import, card_data_source, compat, copy_text, data_folder, export_folder, hearthstone_watch, paths, settings
 from ..models import DataError
 from ..updates import current
 from . import overlay as overlay_window
 from . import card_data_window, update_button
-from .copyable import SelectableText, read_only_text, set_text
+from .copyable import SelectableText, read_only_text, set_text, tell_copies_to
 from .log_saver import LogSaver
 from .widgets import PAD, open_dialog
 
@@ -113,6 +113,7 @@ class AppShell:
         self._job = None
         self.saver, self.looks = saver or LogSaver(), 0
         self.update_text = self.card_data_text = ""   # what the bottom-left line says besides the card problems
+        self.copied_text, self._copied_job = "", None   # "Copied" for a moment after a table copy
         if card_updates is None and card_data_source.set_up():
             card_updates = card_data_window.CardDataUpdates(root, self.say_card_data)
         self.card_updates = card_updates
@@ -132,6 +133,7 @@ class AppShell:
         self._menus()
         self.refresh_notice()
         self._show_status()
+        tell_copies_to(self.say_copied)
 
     def _menus(self):
         bar = tk.Menu(self.root)
@@ -181,9 +183,25 @@ class AppShell:
         self._show_status()
 
     def _show_status(self):
-        """The bottom-left line: the update message while updating, else the card data's news and problems."""
+        """The bottom-left line: the update message while updating, else "Copied" for a moment after a table
+        copy, else the card data's news and problems."""
         notes = [self.card_data_text, problems_note(len(self.card_problems)) if self.card_problems else ""]
-        self.status.configure(text=self.update_text or "  ·  ".join(filter(None, notes)))
+        self.status.configure(text=self.update_text or self.copied_text or "  ·  ".join(filter(None, notes)))
+
+    def say_copied(self, text):
+        """A table copy is on the clipboard: the status line says `text` for copy_text.NOTE_MS."""
+        try:
+            if self._copied_job is not None:
+                self.root.after_cancel(self._copied_job)
+            self.copied_text = text
+            self._show_status()
+            self._copied_job = self.root.after(copy_text.NOTE_MS, self._copied_over)
+        except tk.TclError:   # the window is closing
+            pass
+
+    def _copied_over(self):
+        self.copied_text, self._copied_job = "", None
+        self._show_status()
 
     def saved_aside(self, path):
         """Library.on_aside: a message once, and a line that stays. The message waits until the save's caller is done."""
@@ -331,9 +349,10 @@ class AppShell:
 
     def quit(self):
         """Close the overlay properly (its last game record and log copy), then the app."""
-        if self._job is not None:
-            self.root.after_cancel(self._job)
-            self._job = None
+        for job in (self._job, self._copied_job):
+            if job is not None:
+                self.root.after_cancel(job)
+        self._job = self._copied_job = None
         self.close_overlay()
         self.root.destroy()
 

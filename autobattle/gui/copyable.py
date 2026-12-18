@@ -7,7 +7,9 @@ home of the window's copy behaviour; every tab, dialog and the overlay use these
   canvas, a table row); `copy_everywhere` gives every label of the app that menu at once.
 - `SelectableText`: stands in for a label whose text matters (status lines, results, notes, errors): it
   looks like the label but can be drag-selected and copied.
-- `copyable_table` / `copyable_list`: Cmd/Ctrl+C and right-click Copy for tables and lists.
+- `copyable_table` / `copyable_list`: Cmd/Ctrl+C and right-click Copy for tables and lists. A table is copied
+  with formatted versions (HTML, RTF) beside its tab-separated text, so it pastes as a table, and the main
+  window's status line says "Copied" for a moment (`tell_copies_to`); everything else is copied as plain text.
 - `show_message`: a pop-up whose text is a copyable read-only text area with a Copy button (errors,
   notes, questions); never a plain message box.
 
@@ -19,7 +21,8 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import compat
-from ..copy_text import MESSAGE_LINES, MESSAGE_WIDTH, canvas_texts, message_lines, table_text, wrapped_line_count
+from ..copy_text import (DEFAULT_TABLE_FORMAT, MESSAGE_LINES, MESSAGE_WIDTH, canvas_texts, copied_note,
+                         message_lines, table_copy, wrapped_line_count)
 
 COPY, SELECT_ALL = "Copy", "Select all"
 
@@ -273,9 +276,44 @@ class CopyableStatus(ttk.Frame):
 # --- tables and lists ---------------------------------------------------------------------
 
 
+_table_format = [lambda: DEFAULT_TABLE_FORMAT]   # where copied tables go; dev mode replaces it (use_table_format)
+
+
+def use_table_format(get_format):
+    """Copied tables follow get_format() (a key of copy_text.TABLE_FORMATS) from now on."""
+    _table_format[0] = get_format
+
+
+_copied_note = [None]   # say(text): where "Copied" is shown (the main window's status line); None: nowhere
+
+
+def tell_copies_to(say):
+    """Table copies call say(text) once the clipboard has them (AppShell: its status line)."""
+    _copied_note[0] = say
+
+
+def put_table(table, headings, rows):
+    """Copy rows (and headings, when given) from `table` as a table: plain, HTML and RTF as the format
+    asks. When the clipboard has it, the status line says so; if the formatted copy fails, the plain text
+    is put there instead and the note says that."""
+    copy = table_copy(headings, rows, _table_format[0]())
+
+    def done(ok):
+        if not ok:
+            try:
+                put_on_clipboard(table, copy["plain"])
+            except tk.TclError:
+                return     # the table is gone (the app is closing)
+        if _copied_note[0] is not None:
+            _copied_note[0](copied_note(ok))
+
+    compat.write_clipboard(table, copy["plain"], html=copy["html"], rtf=copy["rtf"], on_done=done)
+
+
 def copyable_table(table):
     """A ttk Treeview: Cmd/Ctrl+C copies the selected rows; right-click offers Copy row (the row under the
-    pointer, selected or not) and Copy whole table (with its headings)."""
+    pointer, selected or not) and Copy whole table (with its headings). Copies go through put_table. The
+    right-click menu is `table.copy_menu`."""
     def values(item):   # a tree table's first column is the item's own text
         own = [table.item(item, "text")] if "tree" in str(table.cget("show")) else []
         return own + list(table.item(item, "values"))
@@ -286,16 +324,17 @@ def copyable_table(table):
     def copy_selected(*_):
         chosen = table.selection()
         if chosen:
-            put_on_clipboard(table, table_text(None, [values(i) for i in chosen]))
+            put_table(table, None, [values(i) for i in chosen])
         return "break"
 
     table.bind("<<Copy>>", copy_selected, add="+")
     menu = tk.Menu(table, tearoff=False)
     under = {}
-    menu.add_command(label="Copy row", command=lambda: under.get("row") and put_on_clipboard(
-        table, table_text(None, [values(under["row"])])))
-    menu.add_command(label="Copy whole table", command=lambda: put_on_clipboard(
-        table, table_text(headings(), [values(i) for i in _all_rows(table)])))
+    menu.add_command(label="Copy row", command=lambda: under.get("row") and put_table(
+        table, None, [values(under["row"])]))
+    menu.add_command(label="Copy whole table", command=lambda: put_table(
+        table, headings(), [values(i) for i in _all_rows(table)]))
+    table.copy_menu = menu
 
     def show(event):
         under["row"] = table.identify_row(event.y) or (table.selection() or [None])[0]

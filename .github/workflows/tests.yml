@@ -55,6 +55,13 @@ jobs:
           else
             python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
           fi
+      # The shared clipboard part's real write-then-read test (tests/test_clipboard.py, copied with the part by
+      # tools/sync_shared.py): it writes the system clipboard and reads it back, so it runs only here, on the
+      # Mac and Windows jobs (probe runs too), never in the agent sandbox.
+      - name: Real clipboard write-then-read
+        env:
+          WS_REAL_CLIPBOARD: "1"
+        run: python -m unittest tests.test_clipboard -v
       # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
       - name: Name the failing tests
         if: failure()

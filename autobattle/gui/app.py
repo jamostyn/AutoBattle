@@ -2,6 +2,9 @@
 Game replay) and program start."""
 
 import hashlib
+import importlib
+import importlib.util
+import sys
 import tkinter as tk
 import traceback
 from contextlib import contextmanager
@@ -28,6 +31,18 @@ from .versions_tab import VersionsTab
 from .warbands_tab import WarbandsTab
 from .widgets import PAD, Prompts
 from .window_fit import fit_window
+
+DEV_PART = "autobattle.gui.dev_only"   # experimental features: never in a released copy
+
+
+def add_dev_features(shell):
+    """Dev mode: the dev-only part adds its features to the open app. A copy without that part (released)
+    says so and runs as released. Returns True when the features were added."""
+    if importlib.util.find_spec(DEV_PART) is None:
+        print("This copy has no dev features (a released copy): running as released.", file=sys.stderr)
+        return False
+    importlib.import_module(DEV_PART).install(shell)
+    return True
 
 START_SIZE = (1100, 680)  # the size the window opens at, cut to the screen; its smallest size comes from its content
 
@@ -97,10 +112,11 @@ def only_copy(path, wait_s=CLOSING_S):
         lock.__exit__(None, None, None)
 
 
-def main(path=DEFAULT_PATH):
+def main(path=DEFAULT_PATH, dev=False):
+    """dev: also the experimental features (`--dev`; gui/dev_only, left out of released copies)."""
     with only_copy(path) as alone:
         if alone:
-            return run(path)
+            return run(path, dev)
     root = tk.Tk()
     root.withdraw()
     show_message(root, app_identity.APP_NAME, ALREADY_OPEN)
@@ -108,7 +124,7 @@ def main(path=DEFAULT_PATH):
     return 0
 
 
-def run(path):
+def run(path, dev=False):
     app_identity.set_name()  # before Tk exists
     root = tk.Tk()
     app_identity.set_icon(root, app_identity.APP_NAME)
@@ -145,6 +161,8 @@ def run(path):
     notebook = build_app(root, library, prompts, preferences=preferences)
     shell = AppShell(root, prompts, notebook, card_problems=problems, preferences=preferences)
     library.on_aside = shell.saved_aside
+    if dev:
+        add_dev_features(shell)
     fit_window(root, START_SIZE)   # smallest size = what the tabs and bars ask for, re-measured while it runs
     root.after(500, shell.start)
     root.mainloop()

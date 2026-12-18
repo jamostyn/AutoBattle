@@ -47,6 +47,7 @@ export PYINSTALLER_CONFIG_DIR="$PWD/build/.pyinstaller-cache"
     --add-data "assets:assets" \
     --add-data "autobattle/example_effects:autobattle/example_effects" \
     --collect-submodules autobattle \
+    --collect-submodules workspace_shared \
     --osx-bundle-identifier local.autobattlerhelper.app \
     run.py
 

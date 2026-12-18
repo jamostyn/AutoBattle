@@ -206,11 +206,12 @@ class SelfTest(TempFolderCase):
 
 class BuildFilesAgree(unittest.TestCase):
     def test_both_builds_bundle_the_icons_and_example_effects_and_run_the_self_test(self):
-        """Catches: a build that leaves out a bundled folder (the built app then fails its own
+        """Catches: a build that leaves out a bundled folder or the shared code (the built app then fails its own
         check only on the owner's computer), or skips the self-test."""
         for name in ("build_mac.sh", "build_exe.ps1"):
             text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
-            for needle in ("example_effects", "assets", "--self-test", CHECK_FLAG, "run.py"):
+            for needle in ("example_effects", "assets", "--self-test", CHECK_FLAG, "run.py",
+                           "--collect-submodules workspace_shared"):   # shared parts are loaded by name
                 self.assertIn(needle, text, f"{name} lacks {needle}")
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("autobattle.__version__", workflow)

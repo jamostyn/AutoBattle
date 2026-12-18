@@ -1,3 +1,4 @@
-tests.test_overlay.OverlayWindowTests
-tests.test_overlay.ArtLoaderTests
-tests.test_update_button
+tests.test_copyable.CopyableWindowTests
+tests.test_gui.OverlayInTheAppTests
+tests.test_dev_mode
+tests.test_clipboard
