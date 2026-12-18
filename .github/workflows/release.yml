@@ -46,8 +46,10 @@ jobs:
   # A release does not test again what dev-tests already passed: when a successful dev-tests run
   # (tests.yml) was on a commit with exactly this commit's files, the tests below are skipped and only the
   # build runs. "Exactly": every file the same, except that the release writes its own version number into
-  # autobattle/__init__.py (the one __version__ line), which is left out of the comparison. (A plain
-  # tree hash never matched for that reason.) The commits themselves differ, the tag's is made by the release tool.
+  # autobattle/__init__.py (the one __version__ line) and adds its CHANGELOG.md section; both are left out of the
+  # comparison. (A plain tree hash never matched for that reason.) The commits themselves differ, the tag's is
+  # made by the release tool. Sound only because dev-tests runs the same Python and system matrix as the
+  # "matrix" job below (tests.yml): a skipped matrix was already green on these files.
   tested:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,9 +66,10 @@ jobs:
       - name: Did dev-tests already pass exactly these files?
         id: same
         run: |
-          # One hash of a commit's files with the version line of autobattle/__init__.py replaced by a fixed one.
+          # One hash of a commit's files with the version line of autobattle/__init__.py replaced by a fixed one
+          # and CHANGELOG.md left out (the release adds its own section there).
           norm() {
-            { git ls-tree -r "$1" | grep -v "[[:space:]]autobattle/__init__.py$"
+            { git ls-tree -r "$1" | grep -v -e "[[:space:]]autobattle/__init__.py$" -e "[[:space:]]CHANGELOG.md$"
               git show "$1:autobattle/__init__.py" | sed -E 's/^__version__ = "[^"]*"/__version__ = "X"/' | git hash-object --stdin | sed 's/^/init /'
             } | LC_ALL=C sort | git hash-object --stdin
           }
@@ -84,30 +87,11 @@ jobs:
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   # The full Python-version matrix: only on a release tag, and only when dev-tests has not passed these files.
+  # It is the same workflow dev-tests runs (tests.yml), so the two can never differ.
   matrix:
     needs: tested
     if: needs.tested.outputs.skip != 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-        python-version: ['3.10', '3.12', '3.x']
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - name: Get the source
-        uses: actions/checkout@v4
-      - name: Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Tests
-        shell: bash
-        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
-      - name: Name the failing tests
-        if: failure()
-        shell: bash
-        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
+    uses: ./.github/workflows/tests.yml
 
   build:
     needs: draft

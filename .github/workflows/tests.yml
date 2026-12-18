@@ -1,7 +1,8 @@
 name: Tests
 
-# Runs the test suite on Windows and a Mac (newest Python) for every pull request and every
-# push to main or to dev-tests. (Pushes to other branches are covered by their pull request;
+# Runs the test suite on Windows and a Mac, on Python 3.10, 3.12 and the newest, for every pull request and every
+# push to main or to dev-tests. The release (release.yml) skips its own tests when dev-tests passed the same files,
+# and runs this same workflow when it did not; so a red setup shows here, before a version is tagged. (Pushes to other branches are covered by their pull request;
 # testing both would run everything twice.) dev-tests is where the workspace pushes its
 # in-progress files to be tested between releases; users' copies never update from it.
 # Tests only: nothing is built or released. Uses made-up data only.
@@ -12,6 +13,7 @@ on:
     branches: [main, dev-tests]
   pull_request:
   workflow_dispatch:
+  workflow_call:   # release.yml runs it when dev-tests has not passed the release's files
 
 permissions:
   contents: read
@@ -22,9 +24,8 @@ jobs:
       fail-fast: false   # one system failing should not hide the other's result
       matrix:
         os: [windows-latest, macos-latest]
-        # Every push tests the newest Python only; the other Pythons the README supports (3.10, 3.12)
-        # are tested by release.yml, once, when a version tag is pushed.
-        python-version: ['3.x']
+        # The Pythons the README supports (3.10 and up) and the newest; Tk 8.6 (3.10, 3.12) draws wider than Tk 9.
+        python-version: ['3.10', '3.12', '3.x']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
