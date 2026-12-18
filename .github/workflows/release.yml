@@ -48,8 +48,8 @@ jobs:
   # build runs. "Exactly": every file the same, except that the release writes its own version number into
   # autobattle/__init__.py (the one __version__ line) and adds its CHANGELOG.md section; both are left out of the
   # comparison. (A plain tree hash never matched for that reason.) The commits themselves differ, the tag's is
-  # made by the release tool. dev-tests runs only the newest Python
-  # on each system, so a skipped matrix has not covered 3.10 and 3.12 (Tk 8.6) for these files.
+  # made by the release tool. dev-tests runs only Python 3.12 (the build's)
+  # on each system, so a skipped matrix has not covered 3.10 and the newest Python for these files.
   tested:
     runs-on: ubuntu-latest
     timeout-minutes: 5

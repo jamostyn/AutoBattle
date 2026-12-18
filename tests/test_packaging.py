@@ -265,7 +265,9 @@ class BuildFilesAgree(unittest.TestCase):
         """Catches: dev-tests runs 6 jobs per push again, or the release stops passing all three Pythons."""
         tests = (PROJECT_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         release = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertIn("""inputs.pythons || '["3.x"]'""", tests)
+        self.assertIn("""inputs.pythons || '["3.12"]'""", tests)   # the Python the app is built with
+        self.assertIn("branches: [dev-tests, dev-probe]", tests)
+        self.assertIn(".probe-tests", tests)
         self.assertNotIn("'3.10'", tests)
         self.assertIn("""pythons: '["3.10", "3.12", "3.x"]'""", release)
 

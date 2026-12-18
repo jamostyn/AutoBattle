@@ -415,13 +415,13 @@ class OverlayWindowTests(unittest.TestCase):
                                best_order_on=lambda: on[0])
         board.entries = [OddsEntry(1, 1, "H", time="21:30:05.1")]
         overlay.tick()
-        self.assertEqual((overlay.shown_order(), overlay.order_gain.winfo_manager(), auto.calls[-1][2]), (("", ""), "", False))
+        self.assertEqual((overlay.shown_order(), overlay.order_gain.winfo_manager(), auto.calls[-1][2]), (("", []), "", False))
         on[0] = True
         auto.state = auto_order.DONE
         auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Alpha", "A", 2, 2)], (0,), "+4.00 pts win chance")
         overlay.tick()
         self.assertEqual(auto.calls[-1], (self.log, (1, 1, "21:30:05.1"), True))
-        self.assertEqual(overlay.shown_order(), ("Best order: +4.00 pts win chance (simulated)", "↔ Beta · Alpha"))
+        self.assertEqual(overlay.shown_order(), ("Best order: +4.00 pts win chance (simulated)", ["↔ Beta", "Alpha"]))   # no picture yet: names
         overlay.toggle_details()
         self.assertEqual(overlay.shown("order"), ["↔ Beta", "Alpha"])
         auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Beta", "B", 4, 4)], (), "+4.00 pts win chance",
@@ -429,14 +429,38 @@ class OverlayWindowTests(unittest.TestCase):
         overlay.tick()
         self.assertEqual(overlay.shown("order"), ["Beta", "Beta\n▲ stronger"])      # no stats; only where the strong one goes
         overlay.toggle_details()
-        self.assertEqual(overlay.shown_order()[1], "Beta · Beta ▲  (▲ stronger)")
+        self.assertEqual(overlay.shown_order()[1], ["Beta", "Beta\n▲ stronger"])
         overlay.toggle_details()
         auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Alpha", "A", 2, 2)], (0,), "+4.00 pts win chance")
         overlay.tick()
         self.assertEqual(overlay.headings["order"].cget("text"), "Best order: +4.00 pts win chance (simulated)")
         on[0] = False
         overlay.tick()
-        self.assertEqual((overlay.shown_order(), overlay.headings["order"].winfo_manager()), (("", ""), ""))
+        self.assertEqual((overlay.shown_order(), overlay.headings["order"].winfo_manager()), (("", []), ""))
+
+    def test_one_line_view_draws_the_best_order_as_pictures_and_names_only_while_missing(self):
+        # Catches: the one-line view still writing names, a mark on the wrong copy, a name kept under a
+        # picture that has arrived, pictures fetched while the setting is off.
+        from autobattle.gui import auto_order
+        from autobattle.best_order import Answer, BETTER, Card
+        from types import SimpleNamespace
+        picture = tk.PhotoImage(master=self.frame, width=4, height=6)
+        have = {"B": picture}
+        art = mock.Mock()
+        art.image.side_effect = lambda card_id, kind, master, height=None: have.get(card_id)
+        auto = SimpleNamespace(state=auto_order.DONE, follow=lambda *args, **kw: None, stop=lambda: None,
+                               answer=Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Beta", "B2", 4, 4)], (), "+4.00 pts win chance",
+                                             ("", "stronger")))
+        on = [False]
+        board = OddsBoard({}, {}, lambda *args: None)
+        overlay = self.overlay(odds=board, detailed=False, art=art, log_path=self.log, auto_order=auto, best_order_on=lambda: on[0])
+        board.entries = [OddsEntry(1, 1, "H", time="21:30:05.1")]
+        overlay.tick()
+        art.image.assert_not_called()
+        on[0] = True
+        overlay.tick()
+        self.assertEqual(overlay.shown_order()[1], ["", "Beta\n▲ stronger"])   # first copy's picture is there, the second's is not
+        self.assertEqual(overlay.order_cells[0].cget("image"), str(picture))
 
     def test_default_view_is_one_odds_line_and_details_toggle(self):
         # Catches: anything but the odds line shown by default, pictures fetched while compact,

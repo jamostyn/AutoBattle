@@ -72,7 +72,7 @@ DETAILS_WIDTH = 260       # pixels: wrap width of the hovered card's text (the c
 FULL_VIEW_EXTRA = 330     # pixels of the full view besides its four rows of pictures: odds lines, status, headings, names
 
 
-ORDER_LINES = 3          # lines reserved for the best order's names in the one-line view (seven long names)
+ORDER_TEXT_ROOM = 30     # pixels kept under the best order's pictures in the one-line view (a "▲ extra effects" mark on two lines)
 
 
 def cell_height(screen_height, rows=4):
@@ -151,8 +151,10 @@ class Overlay:
         self._ruler.config(wraplength=ODDS_WIDTH)
         self.order_gain = self._label(self.compact_box, "", COLORS["dim"], TEXT_FONT)   # grid()ed only while the setting is on
         self.order_gain.config(wraplength=ODDS_WIDTH)
-        self.order_names = self._label(self.compact_box, "", COLORS["tavern"], TEXT_FONT)
-        self.order_names.config(wraplength=ODDS_WIDTH, height=ORDER_LINES, anchor="nw")
+        self.order_row = tk.Frame(self.compact_box, bg=COLORS["bg"])   # the best order as card pictures, grid()ed with the setting
+        self.order_strut = tk.Frame(self.order_row, bg=COLORS["bg"], width=1)   # keeps the row's height, so the window never jumps
+        self.order_strut.pack(side="left")
+        self.order_cells = []
         self.order_links = [self._order_link(self.compact_box)]
         self.order_links[0].grid(row=3, column=0, sticky="w", pady=(2, 0))
         self.compact_box.pack(anchor="w")
@@ -370,20 +372,49 @@ class Overlay:
         """Show or hide the best order's lines and cells. Off: nothing drawn, nothing reserved."""
         if self.order_shown:
             self.order_gain.grid(row=1, column=0, sticky="nw")
-            self.order_names.grid(row=2, column=0, sticky="nw")
+            self.order_strut.config(height=self.cell_height + ORDER_TEXT_ROOM)
+            self.order_row.grid(row=2, column=0, sticky="nw")
             self.headings["order"].pack(anchor="w", pady=(6, 0), before=self.headings["warband"])
             self.lists["order"].pack(anchor="w", fill="x", before=self.headings["warband"])
         else:
             self.order_gain.grid_remove()
-            self.order_names.grid_remove()
+            self.order_row.grid_remove()
             self.headings["order"].pack_forget()
             self.lists["order"].pack_forget()
         self.compact_box.columnconfigure(0, minsize=0)   # the width is measured again
         self._keep_on_screen()
 
     def shown_order(self):
-        """(the line, the names in the best order as drawn) in the one-line view (tests read the window through this)."""
-        return (self.order_gain.cget("text"), self.order_names.cget("text")) if self.order_shown else ("", "")
+        """(the line, the text under each picture in the best order as drawn) in the one-line view (tests read the
+        window through this)."""
+        if not self.order_shown:
+            return "", []
+        return self.order_gain.cget("text"), [cell.cget("text") for cell in self.order_cells if cell.winfo_manager()]
+
+    def _render_order_row(self, names, cards, marks):
+        """The one-line view's best order: a row of small card pictures (the full view's size), the "moved" and
+        "stronger" marks under the right ones. A name appears only while its picture has not arrived."""
+        while len(self.order_cells) < len(names):
+            cell = tk.Label(self.order_row, fg=COLORS["tavern"], bg=COLORS["bg"], font=NAME_FONT, compound="top",
+                            wraplength=CELL_WIDTH, justify="center", padx=1)
+            self._draggable(cell)
+            self.order_cells.append(cell)
+        shown = 0
+        for cell, (name, moves), card, copy in zip(self.order_cells, names, cards, marks):
+            image = self._picture(SimpleNamespace(card_id=card.card_id), CARD, self.cell_height)
+            text = " ".join(part for part in ((order_text.MOVED_MARK if moves else ""), ("" if image else name)) if part)
+            self._set(cell, "\n".join(part for part in (text, f"{order_text.COPY_MARK} {copy}" if copy else "") if part))
+            if str(cell.cget("image")) != str(image or ""):
+                cell.config(image=image or "")
+            if not cell.winfo_manager():
+                cell.pack(side="left", anchor="n")
+            shown += 1
+        for cell in self.order_cells[shown:]:
+            cell.pack_forget()
+        key = (shown, tuple(str(c.cget("image")) for c in self.order_cells[:shown]))
+        if key != getattr(self, "_order_key", None):   # the row grew or a picture arrived: stay on the screen
+            self._order_key = key
+            self._keep_on_screen()
 
     def _render_order(self):
         line, names = order_lines(self.auto_order.state, self.auto_order.answer)
@@ -391,9 +422,7 @@ class Overlay:
         marks = list(getattr(answer, "marks", ()) or ()) + [""] * len(names)    # one per minion, "" for none
         mark = order_text.COPY_MARK
         self._set(self.order_gain, line)
-        legend = "  (" + mark + " " + " / ".join(dict.fromkeys(m for m in marks if m)) + ")" if any(marks) else ""
-        self._set(self.order_names, " · ".join((order_text.MOVED_MARK if moves else "") + name + (f" {mark}" if copy else "")
-                                               for (name, moves), copy in zip(names, marks)) + legend)
+        self._render_order_row(names, answer.cards if names else [], marks)
         if self.detailed:
             self._set(self.headings["order"], line)
             self._fill("order", [SimpleNamespace(name=(order_text.MOVED_MARK if moves else "") + name
@@ -431,9 +460,9 @@ class Overlay:
         digit = max("0123456789", key=lambda d: width(d * 10))
         orders = [order_text.better_line(f"+{digit * 3}.{digit * 2} pts win chance"), order_text.IDLE, order_text.WORKING,
                   order_text.FAILED, order_text.ALREADY_BEST, order_text.NO_MATTER] if self.order_shown else []
-        # Seven long names wrap at up to ODDS_WIDTH (plus the label's edges): exactly that room is kept while the
-        # setting is on, so the answer arriving never widens the window (a measured wrapped line falls short).
-        names = [ODDS_WIDTH + width("")] if self.order_shown else []
+        # Seven cells (pictures, or long names wrapped at CELL_WIDTH) take up to MIN_WIDTH, as in the full view: exactly
+        # that room is kept while the setting is on, so the answer arriving never widens the window.
+        names = [MIN_WIDTH] if self.order_shown else []
         return max([*map(width, [*widest_compacts(entries, digit), *ORDER_TEXTS, *orders]), *names])
 
     def _render_compact(self, entries):
