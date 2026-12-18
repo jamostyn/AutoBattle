@@ -6,12 +6,15 @@ never raises (a choice that could not be saved lasts until the app closes)."""
 import json
 import os
 
-from . import minion_cards, paths
+from . import copy_text, minion_cards, paths
 
 AUTO_OPEN_OVERLAY = "auto_open_overlay"  # open the overlay when Hearthstone starts, close it when it quits
 BEST_ORDER_IN_OVERLAY = "best_order_in_overlay"  # after each fight, work out its best order and show it in the overlay
 MINION_SIZE = "minion_tile_size"  # the Minions page's tile size: a number in minion_cards.SIZES (default minion_cards.DEFAULT_SIZE)
-DEFAULTS = {AUTO_OPEN_OVERLAY: True, BEST_ORDER_IN_OVERLAY: False, MINION_SIZE: minion_cards.DEFAULT_SIZE}
+TABLE_COPY_FORMAT = "table_copy_format"  # where copied tables are meant to be pasted: a key of copy_text.TABLE_FORMATS (dev only)
+DEFAULTS = {AUTO_OPEN_OVERLAY: True, BEST_ORDER_IN_OVERLAY: False, MINION_SIZE: minion_cards.DEFAULT_SIZE,
+            TABLE_COPY_FORMAT: copy_text.DEFAULT_TABLE_FORMAT}
+CHOICES = {TABLE_COPY_FORMAT: tuple(key for key, _ in copy_text.TABLE_FORMATS)}   # settings with a fixed set of values
 FILE_NAME = "settings.json"
 
 
@@ -35,7 +38,7 @@ class Settings:
             return
         if isinstance(saved, dict):
             for name, default in DEFAULTS.items():
-                if type(saved.get(name)) is type(default):
+                if type(saved.get(name)) is type(default) and saved[name] in CHOICES.get(name, (saved[name],)):
                     self.values[name] = saved[name]
 
     def get(self, name):
@@ -44,6 +47,8 @@ class Settings:
     def set(self, name, value):
         if name not in DEFAULTS:
             raise KeyError(name)
+        if value not in CHOICES.get(name, (value,)):
+            raise ValueError(f"{name}: {value!r} is not one of {CHOICES[name]}")
         self.values[name] = value
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)

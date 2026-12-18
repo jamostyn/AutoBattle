@@ -1,8 +1,10 @@
 """Every shown text can be copied: the words copy actions give and the line counts (no window), and the
 copyable pieces themselves (window; skipped in the sandbox). Made-up text only."""
 
+import inspect
 import tkinter as tk
 import unittest
+from unittest import mock
 from tkinter import ttk
 
 from autobattle import compat, copy_text
@@ -14,10 +16,18 @@ CHARS = lambda text: len(text) * 7
 
 
 class CopyTextTests(unittest.TestCase):
-    def test_tables_copy_as_tab_separated_lines_with_headings_when_asked(self):
-        """Catches: copied rows that don't paste into a spreadsheet, or headings lost on Copy whole table."""
-        self.assertEqual(copy_text.table_text(["Name", "Tier"], [("Ant", 1), ("Bee", 2)]), "Name\tTier\nAnt\t1\nBee\t2")
-        self.assertEqual(copy_text.table_text(None, [("Ant", 1)]), "Ant\t1")
+    def test_tables_copy_as_a_table_with_tab_separated_text_beside_it(self):
+        """Catches: copied rows that don't paste into a spreadsheet, headings lost on Copy whole table, or a table
+        that pastes into a document as loose text (no HTML / RTF version), or a format choice ignored."""
+        copy = copy_text.table_copy(["Name", "Tier"], [("Ant", 1), ("Bee", 2)])
+        self.assertEqual(copy["plain"], "Name\tTier\nAnt\t1\nBee\t2")
+        self.assertIn("<th", copy["html"])
+        self.assertIn("Bee", copy["html"])
+        self.assertIn("\\trowd", copy["rtf"])
+        self.assertEqual(copy_text.table_copy(None, [("Ant", 1)])["plain"], "Ant\t1")
+        self.assertNotIn("<th", copy_text.table_copy(None, [("Ant", 1)])["html"])
+        plain = copy_text.table_copy(["Name"], [("Ant",)], "plain")
+        self.assertEqual((plain["html"], plain["rtf"]), (None, None))
 
     def test_wrapped_lines_are_counted_like_a_text_area_wraps(self):
         """Catches: a selectable status line one line too short (its last line hidden) or too tall."""
@@ -86,9 +96,25 @@ class CopyableWindowTests(WindowCase):
         content.copy()
         self.assertEqual(self.root.clipboard_get(), "made-up failure\nline two")
 
-    def test_a_table_copies_its_selected_row(self):
-        """Catches: Cmd/Ctrl+C on a table copying nothing."""
+    def test_a_table_copies_as_a_table_and_says_so(self):
+        """Catches: Cmd/Ctrl+C or Copy whole table copying nothing, a table copied without its formatted
+        versions, no "Copied" note, or nothing on the clipboard when the formatted copy fails. The system
+        clipboard itself is the edge (stood in for here; tests.test_clipboard writes the real one on GitHub)."""
+        written, notes = [], []
+        real = inspect.signature(compat.write_clipboard)
+
+        def write(*args, **options):
+            real.bind(*args, **options)            # the stand-in takes exactly the real call
+            written.append(real.bind(*args, **options).arguments)
+            options["on_done"](self.ok)
+        self.ok = True
+        patcher = mock.patch.object(compat, "write_clipboard", write)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        copyable.tell_copies_to(notes.append)
+        self.addCleanup(copyable.tell_copies_to, None)
         table = ttk.Treeview(self.holder, columns=("a", "b"), show="headings")
+        table.heading("a", text="Name")
         copyable.copyable_table(table)
         table.insert("", "end", iid="r1", values=("Ant", "1"))
         table.pack()
@@ -97,4 +123,11 @@ class CopyableWindowTests(WindowCase):
         self.root.update()           # shown and selected, as when a person presses the copy key
         table.event_generate("<<Copy>>")
         self.root.update()
-        self.assertEqual(self.root.clipboard_get(), "Ant\t1")
+        self.assertEqual(written[-1]["plain"], "Ant\t1")
+        self.assertIn("<table", written[-1]["html"])
+        table.copy_menu.invoke("Copy whole table")
+        self.assertTrue(written[-1]["plain"].startswith("Name\t"))
+        self.ok = False
+        table.copy_menu.invoke("Copy whole table")
+        self.assertEqual(self.root.clipboard_get(), written[-1]["plain"])
+        self.assertEqual(notes, [copy_text.COPIED, copy_text.COPIED, copy_text.COPIED_PLAIN])

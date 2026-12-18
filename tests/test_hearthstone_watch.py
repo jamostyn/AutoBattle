@@ -112,6 +112,17 @@ class SavedSettings(TempFolderCase):
         self.assertTrue(again.get(settings.BEST_ORDER_IN_OVERLAY))
         self.assertTrue(again.get(settings.AUTO_OPEN_OVERLAY))
 
+    def test_the_table_copy_format_is_one_of_its_choices(self):
+        """Catches: a format no copy knows (an old or hand-edited file) breaking every table copy, or a choice
+        not kept."""
+        self.assertEqual(settings.Settings(self.path()).get(settings.TABLE_COPY_FORMAT), "document")
+        settings.Settings(self.path()).set(settings.TABLE_COPY_FORMAT, "email")
+        self.assertEqual(settings.Settings(self.path()).get(settings.TABLE_COPY_FORMAT), "email")
+        self.path().write_text('{"table_copy_format": "fax"}')
+        self.assertEqual(settings.Settings(self.path()).get(settings.TABLE_COPY_FORMAT), "document")
+        with self.assertRaises(ValueError):
+            settings.Settings(self.path()).set(settings.TABLE_COPY_FORMAT, "fax")
+
     def test_an_unwritable_place_does_not_raise(self):
         """Catches: a read-only data folder crashing the menu click."""
         blocked = self.tmp / "file"
