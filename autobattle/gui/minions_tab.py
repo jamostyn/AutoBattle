@@ -116,7 +116,7 @@ class MinionsTab(ttk.Frame):
         size = mc.clamp_size(preferences.get(settings.MINION_SIZE) if preferences else mc.DEFAULT_SIZE)
         self.size_frame = ttk.LabelFrame(buttons, text="Card size", padding=PAD)
         self.size_var, self.size_name = tk.IntVar(value=size), tk.StringVar(value=mc.size_name(size))
-        self.size_scale = ttk.Scale(self.size_frame, from_=0, to=len(mc.SIZES) - 1, orient="horizontal", length=120,
+        self.size_scale = ttk.Scale(self.size_frame, from_=0, to=len(mc.SIZES) - 1, orient="horizontal", length=70,
                                     command=self._scale_moved)
         self.size_scale.set(size)
         self.size_scale.pack(side="left", padx=(0, PAD))

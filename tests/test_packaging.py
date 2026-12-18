@@ -237,8 +237,10 @@ class BuildFilesAgree(unittest.TestCase):
         function = re.search(r"^ +(norm\(\) \{.*?^ +\})$", workflow, re.M | re.S).group(1)
         with helpers.temp_folder() as folder:
             def git(*args, **options):
+                if "input" in options:   # bytes: text mode would turn each newline into CRLF on Windows
+                    options["input"] = options["input"].encode()
                 return subprocess.run(["git", "--git-dir", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                                      check=True, capture_output=True, text=True, **options).stdout.strip()
+                                      check=True, capture_output=True, **options).stdout.decode().strip()
 
             def commit(version, other):   # a bare repository: the commit is built from blobs and trees
                 def blob(text):
@@ -249,9 +251,11 @@ class BuildFilesAgree(unittest.TestCase):
             git("init", "-q", "--bare", "--template=")
             tested, released = commit("0.1.15", "a"), commit("0.1.16", "a")
             changed = commit("0.1.16", "b")
+            git_bash = Path(shutil.which("git")).parent.parent / "bin" / "bash.exe"   # Windows: Git's bash, as the runner's `shell: bash`, not WSL's
+            bash = str(git_bash) if os.name == "nt" and git_bash.exists() else "bash"
             def norm(commit_id):
                 script = function + f'\nnorm {commit_id}'
-                return subprocess.run(["bash", "-c", script], env={**os.environ, "GIT_DIR": folder}, check=True, capture_output=True, text=True).stdout
+                return subprocess.run([bash, "-c", script], env={**os.environ, "GIT_DIR": folder}, check=True, capture_output=True, text=True).stdout
             self.assertEqual(norm(tested), norm(released))
             self.assertNotEqual(norm(released), norm(changed))
 

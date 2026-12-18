@@ -66,7 +66,7 @@ jobs:
         run: |
           # One hash of a commit's files with the version line of autobattle/__init__.py replaced by a fixed one.
           norm() {
-            { git ls-tree -r "$1" | grep -v "	autobattle/__init__.py$"
+            { git ls-tree -r "$1" | grep -v "[[:space:]]autobattle/__init__.py$"
               git show "$1:autobattle/__init__.py" | sed -E 's/^__version__ = "[^"]*"/__version__ = "X"/' | git hash-object --stdin | sed 's/^/init /'
             } | LC_ALL=C sort | git hash-object --stdin
           }
