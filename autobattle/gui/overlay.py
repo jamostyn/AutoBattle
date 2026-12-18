@@ -402,7 +402,7 @@ class Overlay:
         shown = 0
         for cell, (name, moves), card, copy in zip(self.order_cells, names, cards, marks):
             image = self._picture(SimpleNamespace(card_id=card.card_id), CARD, self.cell_height)
-            text = " ".join(part for part in ((order_text.MOVED_MARK if moves else ""), ("" if image else name)) if part)
+            text = " ".join(part for part in ((order_text.MOVED_MARK.strip() if moves else ""), ("" if image else name)) if part)
             self._set(cell, "\n".join(part for part in (text, f"{order_text.COPY_MARK} {copy}" if copy else "") if part))
             if str(cell.cget("image")) != str(image or ""):
                 cell.config(image=image or "")
