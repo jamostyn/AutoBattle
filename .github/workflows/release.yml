@@ -48,8 +48,8 @@ jobs:
   # build runs. "Exactly": every file the same, except that the release writes its own version number into
   # autobattle/__init__.py (the one __version__ line) and adds its CHANGELOG.md section; both are left out of the
   # comparison. (A plain tree hash never matched for that reason.) The commits themselves differ, the tag's is
-  # made by the release tool. Sound only because dev-tests runs the same Python and system matrix as the
-  # "matrix" job below (tests.yml): a skipped matrix was already green on these files.
+  # made by the release tool. dev-tests runs only the newest Python
+  # on each system, so a skipped matrix has not covered 3.10 and 3.12 (Tk 8.6) for these files.
   tested:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -92,6 +92,8 @@ jobs:
     needs: tested
     if: needs.tested.outputs.skip != 'true'
     uses: ./.github/workflows/tests.yml
+    with:
+      pythons: '["3.10", "3.12", "3.x"]'
 
   build:
     needs: draft

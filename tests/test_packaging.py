@@ -261,6 +261,14 @@ class BuildFilesAgree(unittest.TestCase):
             self.assertEqual(norm(tested), norm(released))
             self.assertNotEqual(norm(released), norm(changed))
 
+    def test_only_the_release_runs_the_full_python_matrix(self):
+        """Catches: dev-tests runs 6 jobs per push again, or the release stops passing all three Pythons."""
+        tests = (PROJECT_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        release = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("""inputs.pythons || '["3.x"]'""", tests)
+        self.assertNotIn("'3.10'", tests)
+        self.assertIn("""pythons: '["3.10", "3.12", "3.x"]'""", release)
+
     def test_the_release_publishes_itself_only_after_everything_is_attached(self):
         """Catches: a publish that runs after a failed build, does not check the files, or breaks on a re-run."""
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
