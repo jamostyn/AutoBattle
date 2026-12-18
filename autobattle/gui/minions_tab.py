@@ -122,8 +122,10 @@ class MinionsTab(ttk.Frame):
         self.size_scale.pack(side="left", padx=(0, PAD))
         ttk.Label(self.size_frame, textvariable=self.size_name, width=10).pack(side="left")
         # The selected minion's whole card as text, right of the buttons: shown while the tiles leave details out.
+        # It asks for almost no width (width=1) and takes whatever the row has left: the window's smallest width
+        # then never depends on how wide this Tk draws text, only the buttons and the slider set it.
         self.readout_frame = ttk.LabelFrame(buttons, text="Selected card", padding=PAD)
-        self.readout = read_only_text(self.readout_frame, height=3, width=30, wrap="word", borderwidth=0,
+        self.readout = read_only_text(self.readout_frame, height=3, width=1, wrap="word", borderwidth=0,
                                       highlightthickness=0)
         self.readout.pack(fill="both", expand=True)
         self.table_frame, self.table = make_table(self, COLUMNS)

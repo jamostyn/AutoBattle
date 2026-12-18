@@ -229,10 +229,10 @@ class BuildFilesAgree(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "needs bash and git")
     @unittest.skipIf(os.name == "nt", "release.yml runs this comparison only in the `tested` job on ubuntu-latest, never on Windows")
-    def test_a_release_skips_testing_only_for_files_dev_tests_passed_apart_from_the_version_line(self):
-        """Catches: the skip never matching (the release writes its own version into autobattle/__init__.py, so a
-        plain tree hash always differed), or matching when any other file differs. Runs the workflow's own
-        comparison on made-up commits."""
+    def test_a_release_skips_testing_only_for_files_dev_tests_passed_apart_from_version_and_changelog(self):
+        """Catches: the skip never matching (the release writes its own version into autobattle/__init__.py and adds
+        its CHANGELOG.md section, so a plain tree hash always differed), or matching when any other file differs.
+        Runs the workflow's own comparison on made-up commits."""
         import re
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         function = re.search(r"^ +(norm\(\) \{.*?^ +\})$", workflow, re.M | re.S).group(1)
@@ -243,15 +243,16 @@ class BuildFilesAgree(unittest.TestCase):
                 return subprocess.run(["git", "--git-dir", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                                       check=True, capture_output=True, **options).stdout.decode().strip()
 
-            def commit(version, other):   # a bare repository: the commit is built from blobs and trees
+            def commit(version, other, changelog="old"):   # a bare repository: the commit is built from blobs and trees
                 def blob(text):
                     return git("hash-object", "-w", "--stdin", input=text)
                 package = git("mktree", input=f"100644 blob {blob(f'__version__ = ' + chr(34) + version + chr(34) + chr(10))}\t__init__.py\n")
-                top = git("mktree", input=f"100644 blob {blob(other)}\tother.py\n040000 tree {package}\tautobattle\n")
+                top = git("mktree", input=f"100644 blob {blob(changelog)}\tCHANGELOG.md\n100644 blob {blob(other)}\tother.py\n"
+                                          f"040000 tree {package}\tautobattle\n")
                 return git("commit-tree", top, "-m", "c")
             git("init", "-q", "--bare", "--template=")
-            tested, released = commit("0.1.15", "a"), commit("0.1.16", "a")
-            changed = commit("0.1.16", "b")
+            tested, released = commit("0.1.15", "a"), commit("0.1.16", "a", changelog="old and a new section")
+            changed = commit("0.1.16", "b", changelog="old and a new section")
             def norm(commit_id):
                 script = function + f'\nnorm {commit_id}'
                 done = subprocess.run(["bash", "-c", script], env={**os.environ, "GIT_DIR": folder}, capture_output=True, text=True)
@@ -259,6 +260,14 @@ class BuildFilesAgree(unittest.TestCase):
                 return done.stdout
             self.assertEqual(norm(tested), norm(released))
             self.assertNotEqual(norm(released), norm(changed))
+
+    def test_only_the_release_runs_the_full_python_matrix(self):
+        """Catches: dev-tests runs 6 jobs per push again, or the release stops passing all three Pythons."""
+        tests = (PROJECT_ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        release = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("""inputs.pythons || '["3.x"]'""", tests)
+        self.assertNotIn("'3.10'", tests)
+        self.assertIn("""pythons: '["3.10", "3.12", "3.x"]'""", release)
 
     def test_the_release_publishes_itself_only_after_everything_is_attached(self):
         """Catches: a publish that runs after a failed build, does not check the files, or breaks on a re-run."""
