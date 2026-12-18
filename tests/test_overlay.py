@@ -5,6 +5,7 @@ fetcher and hand-made PNGs: no network."""
 
 import io
 import json
+from datetime import datetime
 import tempfile
 import threading
 import time
@@ -776,13 +777,62 @@ class ArtLoaderTests(FolderCase):
         freed = []
         loader = ArtLoader(self.folder, FakeFetch(offline=True))
         loader.image("FAKE_A", CARD, None)       # starts the download thread
-        worker = loader._worker
+        worker = loader._threads[0]
         loader.images["stand-in"] = FreedOn(freed)
         loader.stop()
         del loader
         worker.join(5)
         self.assertFalse(worker.is_alive())
         self.assertEqual(freed, [threading.main_thread()])
+
+    def test_several_downloads_at_once_and_a_picture_asked_again_goes_first(self):
+        # Catches (owner: the best order's pictures came "way late"): a whole warband's pictures fetched one
+        # after another, and the order's pictures waiting behind ones asked for earlier. No window.
+        started, release = [], threading.Event()
+
+        def slow(url):
+            started.append(url)
+            release.wait(5)
+            return card_png()
+        loader = ArtLoader(self.folder, slow, workers=3)
+        self.addCleanup(loader.stop)
+        self.addCleanup(release.set)
+        for card_id in ("FAKE_A", "FAKE_B", "FAKE_C"):
+            self.assertFalse(loader.want(card_id, CARD))
+        deadline = time.monotonic() + 5
+        while len(started) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(started), 3)   # all three at once, none waiting for another to finish
+        for card_id in ("FAKE_D", "FAKE_E"):
+            loader.want(card_id, CARD)
+        loader.want("FAKE_D", CARD)          # asked again (the order now shows it): it goes first
+        self.assertEqual(loader._asks.take(), ("FAKE_D", CARD))
+        release.set()
+        deadline = time.monotonic() + 5
+        while len(loader.pending) > 1 and time.monotonic() < deadline:   # FAKE_D was taken out above: stays pending
+            loader.collect(None)
+            time.sleep(0.01)
+        self.assertTrue(loader.want("FAKE_A", CARD))   # arrived: saved, no window needed to know it
+
+    def test_order_picture_timing_line(self):
+        # Catches: no way to see on the owner's computer how late the best order's pictures come.
+        from autobattle.page_timing import GIVE_UP_S, OrderPictureTimer
+        lines, now = [], [0.0]
+        timer = OrderPictureTimer(write=lines.append, clock=lambda: now[0], now=lambda: datetime(2026, 12, 17, 22, 0))
+        timer.shown("a", 7, 7)
+        timer.shown("a", 7, 7)
+        timer.shown("b", 7, 4)
+        now[0] += 1.25
+        timer.shown("b", 7, 7)
+        timer.shown("c", 6, 2)
+        now[0] += GIVE_UP_S
+        timer.shown("c", 6, 5)
+        timer.shown("c", 6, 6)
+        self.assertEqual(lines, ["2026-12-17 22:00:00 overlay: best order: 7 pictures, 7 ready when it showed",
+                                 "2026-12-17 22:00:00 overlay: best order: 7 pictures, 4 ready when it showed, "
+                                 "the last arrived after 1250 ms",
+                                 "2026-12-17 22:00:00 overlay: best order: 6 pictures, 2 ready when it showed, "
+                                 "1 still missing after 30 s"])
 
 
 class OverlayCardTests(FolderCase):

@@ -1,2 +1,3 @@
 tests.test_overlay.OverlayWindowTests
-tests.test_window_sizes.OverlayWindowTests
+tests.test_overlay.ArtLoaderTests
+tests.test_update_button
