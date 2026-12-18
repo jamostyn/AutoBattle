@@ -5,12 +5,14 @@ Made-up minions only."""
 import sys
 import subprocess
 import unittest
+from unittest import mock
 
-from autobattle import card_face as cf, minion_cards as mc
+from autobattle import card_face as cf, compat, minion_cards as mc, settings
+from autobattle.page_timing import PageTimer
 from autobattle.card_art import CARD_SIZE, scale_fraction
 from autobattle.card_file import CardInfo
 from autobattle.gui.minions_tab import CARDS, TABLE, MinionsTab
-from .helpers import FakePrompts, mk
+from .helpers import FakePrompts, TempFolderCase, mk, png
 from .test_gui import WindowCase
 
 CHARS = lambda text: len(text) * 7                       # a stand-in for measuring text
@@ -26,20 +28,38 @@ class GridTests(unittest.TestCase):
         """Catches (owner: "the images are weirdly cropped"): the picture cut to part of the card, stretched
         out of shape, blown up (blurred), or the tiles wider than the view."""
         for width, height in ((1417, 627), (1185, 482), (2000, 1300)):
-            grid = mc.grid(width, height, [1] * 50)
+            grid = mc.grid(width, height, [1] * 50, size=len(mc.SIZES) - 1)
             self.assertEqual(grid.picture, (*CARD_SIZE, 1, 1), (width, height))
             self.assertEqual(grid.card_h, CARD_SIZE[1] + 2 * cf.PAD)
             self.assertGreaterEqual(grid.card_w - grid.picture[0] - 2 * cf.PAD - cf.TEXT_GAP, mc.TEXT_MIN)
             self.assertLessEqual(grid.left * 2 + grid.cols * grid.card_w + (grid.cols - 1) * grid.hgap, width)
-        self.assertEqual(mc.grid(1417, 627, [1]).cols, 3)          # the owner's screen: three across
+        self.assertEqual(mc.grid(1417, 627, [1], size=len(mc.SIZES) - 1).cols, 3)    # the biggest size: three across
 
     def test_a_short_view_shrinks_the_whole_card_keeping_its_shape(self):
         """Catches: a tile taller than the view (never wholly seen), or a shrunk picture out of shape."""
-        grid = mc.grid(900, 300, [1, 1])
+        grid = mc.grid(900, 300, [1, 1], size=len(mc.SIZES) - 1)
         width, height, zoom, shrink = grid.picture
         self.assertLess(zoom, shrink)
         self.assertLessEqual(mc.BAND + grid.card_h + mc.GAP, 300)
         self.assertAlmostEqual(width / height, CARD_SIZE[0] / CARD_SIZE[1], delta=0.02)
+
+    def test_the_default_size_shows_many_more_minions_and_every_size_is_a_different_one(self):
+        """Catches (owner: "i want to see way more minions per page"): the default tile still being the big one,
+        two size steps that look the same, a picture out of shape, or a tile wider than the view."""
+        wide = mc.grid(1512, 945, [1] * 200, mc.DEFAULT_SIZE)
+        self.assertGreaterEqual(wide.cols, 6)
+        self.assertGreaterEqual(wide.cols * ((945 - 40) // wide.row_h), 20)       # at least 20 on screen (was 6)
+        pictures = [mc.grid(1512, 945, [1] * 20, size).picture for size in range(len(mc.SIZES))]
+        self.assertEqual(len(set(pictures)), len(mc.SIZES))
+        self.assertEqual(sorted(pictures, key=lambda p: p[1]), pictures)            # each step bigger than the last
+        for size, (width, height, _, _) in enumerate(pictures):
+            self.assertAlmostEqual(width / height, CARD_SIZE[0] / CARD_SIZE[1], delta=0.03, msg=size)
+            for view_w in (900, 1280, 1512):
+                grid = mc.grid(view_w, 800, [1] * 20, size)
+                self.assertLessEqual(grid.left * 2 + grid.cols * grid.card_w + (grid.cols - 1) * grid.hgap, view_w)
+                self.assertGreaterEqual(grid.cols, 1)
+        self.assertEqual(mc.clamp_size(99), len(mc.SIZES) - 1)
+        self.assertEqual((mc.clamp_size(-3), mc.clamp_size("x"), mc.clamp_size(True)), (0, mc.DEFAULT_SIZE, mc.DEFAULT_SIZE))
 
     def test_each_tier_starts_a_row_with_its_heading(self):
         """Catches: two tiers mixed in one row, or a tier with no heading saying which it is."""
@@ -169,6 +189,114 @@ class CardFaceTests(unittest.TestCase):
             self.assertGreater(333 * zoom / shrink, target * 0.85, target)
 
 
+class SizedCardTests(unittest.TestCase):
+    """Every size's tile, laid out with a stand-in for measuring text (no window)."""
+
+    def tile(self, size, face=None):
+        grid = mc.grid(1512, 945, [1] * 10, size)
+        face = face or mc.Face("A Made Up Minion Name", 4, 12, 13, "Beast, Mech", "Taunt\nDeals damage to made-up things.",
+                               note="FAKE_X")
+        shapes, whole = cf.tile_shapes(face, 0, 0, grid.card_w, grid.card_h, grid.picture, SIZED, "X_1", "Loading picture",
+                                       False, grid.level)
+        return grid, shapes, whole
+
+    def test_every_size_keeps_the_name_tier_attack_and_health_inside_the_tile_and_readable(self):
+        """Catches: a small tile that loses the name or the numbers, text spilling out of the tile or over the
+        picture, or text under the readable floor (10 pixels; 11 for the name and numbers)."""
+        for size in range(len(mc.SIZES)):
+            grid, shapes, _ = self.tile(size)
+            art = next(s for s in shapes if s.kind == "art")
+            texts = [s for s in shapes if s.kind == "text"]
+            for shape in shapes:
+                xs, ys = shape.coords[0::2], shape.coords[1::2]
+                self.assertTrue(min(xs) >= 0 and max(xs) <= grid.card_w and min(ys) >= 0 and max(ys) <= grid.card_h,
+                                (size, shape))
+            shown = {t.text for t in texts}
+            self.assertTrue({"4", "12", "13"} <= shown, (size, shown))                  # tier, attack, health
+            self.assertTrue(any(t.text.startswith("A Made") or t.text.endswith("…") for t in texts), size)
+            self.assertTrue(all(t.size >= cf.MIN_SIZE for t in texts), size)
+            self.assertTrue(all(t.size >= 11 for t in texts if t.bold), size)
+            self.assertTrue(all(t.coords[0] > art.coords[2] for t in texts if t.anchor == "nw"), size)
+
+    def test_a_small_tile_leaves_out_the_text_and_says_so_and_a_big_one_keeps_it(self):
+        """Catches: hidden details that nothing admits to (the hover and the readout then never offered them),
+        or the default size losing the rules text."""
+        _, small, whole_small = self.tile(0)
+        self.assertFalse(whole_small)
+        self.assertFalse(any("Taunt" in s.text or "Beast" in s.text for s in small if s.kind == "text"))
+        grid, default, _ = self.tile(mc.DEFAULT_SIZE)
+        self.assertEqual(grid.level, "medium")
+        self.assertTrue(any(s.kind == "text" and s.text in ("Taunt", "Beast, Mech") for s in default))
+        _, big, whole_big = self.tile(len(mc.SIZES) - 1, mc.Face("Made Up", 1, 1, 1, "Beast", "Short."))
+        self.assertTrue(whole_big)
+
+
+class PageTimerTests(unittest.TestCase):
+    def test_a_line_per_opening_and_one_per_hundred_scrolls_with_the_numbers(self):
+        """Catches: no timing line on the computer that feels slow, or a line per scroll (a huge file)."""
+        lines, now = [], [0.0]
+        timer = PageTimer(write=lines.append, clock=lambda: now[0])
+        timer.begin()
+        timer.picture_made(0.004)
+        timer.picture_waited(1.5)
+        timer.asks_dropped(3)
+        now[0] = 0.085
+        timer.finished_first_screen("opened", 24)
+        self.assertEqual(len(lines), 1)
+        for part in ("opened: first screenful 85 ms, 24 tiles", "1 pictures made", "longest wait for a picture on screen 1.5 s",
+                     "3 downloads dropped"):
+            self.assertIn(part, lines[0])
+        for _ in range(99):
+            timer.scrolled(0.002)
+        self.assertEqual(len(lines), 1)
+        timer.scrolled(0.02)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("100 redraws", lines[1])
+        timer.flush()
+        self.assertEqual(len(lines), 2)       # nothing new: no empty line
+
+
+class ArtQueueTests(unittest.TestCase):
+    """The waiting downloads (no window, no network)."""
+
+    def test_the_newest_ask_goes_first_and_asks_nobody_waits_for_are_dropped(self):
+        """Catches (owner: "slow loading"): the picture on screen waiting behind hundreds scrolled past, or
+        downloads continuing for rows no longer shown."""
+        from autobattle.gui.art_loader import ArtLoader, _Asks
+        asks = _Asks()
+        for key in ("a", "b", "c", "d"):
+            asks.put(key)
+        asks.put("b")                                   # asked twice: still one ask
+        self.assertEqual(asks.keep_only({"b", "d"}), ["a", "c"])
+        self.assertEqual((asks.take(), asks.take()), ("d", "b"))
+        loader = ArtLoader(threaded=False)
+        for key in (("A_1", "card"), ("B_1", "card"), ("C_1", "card")):
+            loader.pending.add(key)
+            loader._asks.put(key)
+        self.assertEqual(loader.only_wanted({("B_1", "card")}), 2)
+        self.assertEqual(loader.pending, {("B_1", "card")})        # the dropped ones may be asked for again
+
+
+class SizeSettingTests(TempFolderCase):
+    def test_the_size_is_remembered_and_a_wrong_value_means_the_default(self):
+        """Catches: the chosen size lost at the next start, or an odd value in the file breaking the page."""
+        path = self.tmp / "settings.json"
+        settings.Settings(path).set(settings.MINION_SIZE, 5)
+        self.assertEqual(settings.Settings(path).get(settings.MINION_SIZE), 5)
+        path.write_text('{"minion_tile_size": "big"}')
+        self.assertEqual(settings.Settings(path).get(settings.MINION_SIZE), mc.DEFAULT_SIZE)
+        self.assertEqual(mc.clamp_size(settings.Settings(path).get(settings.MINION_SIZE)), mc.DEFAULT_SIZE)
+
+    def test_zoom_keys_are_cmd_on_a_mac_and_ctrl_elsewhere_and_plus_needs_no_shift(self):
+        """Catches: Cmd + doing nothing because "=" (plus without Shift) or the number pad was not bound."""
+        mac, other = compat.zoom_keys(mac=True), compat.zoom_keys(mac=False)
+        self.assertIn("<Command-equal>", mac["in"])
+        self.assertIn("<Control-equal>", other["in"])
+        self.assertTrue(all(k.startswith("<Command-") for keys in mac.values() for k in keys))
+        self.assertTrue(all(k.startswith("<Control-") for keys in other.values() for k in keys))
+        self.assertEqual(len({k for keys in other.values() for k in keys}), sum(len(k) for k in other.values()))
+
+
 class FaceTests(unittest.TestCase):
     def test_keywords_are_said_once_and_line_breaks_stay(self):
         """Catches (owner's screenshot): a keyword printed twice, or keyword lines run together."""
@@ -204,12 +332,20 @@ class FaceTests(unittest.TestCase):
 class FakeArt:
     def __init__(self):
         self.asked, self.failed, self.pending = [], {}, 0
+        self.arrived, self.wanted = set(), []
 
     def image(self, card_id, kind, master, height=None, scale=None):
         self.asked.append(card_id)
 
     def collect(self, master):
         return False
+
+    def only_wanted(self, keys):
+        self.wanted.append(set(keys))
+        return 0
+
+    def drop_scaled(self, keep):
+        pass
 
     def stop(self):
         pass
@@ -263,3 +399,118 @@ class CardsInTheTabTests(WindowCase):
         self.assertEqual(self.art.asked, ["X_1"])
         tab.cards_view.on_select("Cat")
         self.assertIn("Hello.", tab.cards_view._copy_text_at(None, None))
+
+    def shown(self, minions=40, width=1400, height=800):
+        """A tab with `minions` catalog minions, its canvas sized as a real screen would (Tk gives an unshown
+        widget one pixel; the sizes are stood in)."""
+        names = [f"Minion {n:03d}" for n in range(minions)]
+        self.seed(*[mk(name, 1, 1, tier=1 + n // 10) for n, name in enumerate(names)])
+        self.library.catalog = set(names)
+        for n, name in enumerate(names):
+            self.library.card_ids[f"X_{n}"] = name
+        tab = self.make_tab({f"X_{n}": info(f"X_{n}", name) for n, name in enumerate(names)})
+        for method, value in (("winfo_width", width), ("winfo_height", height)):
+            patch = mock.patch.object(tab.cards_view.canvas, method, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        tab.cards_view._moved()
+        return tab
+
+    def test_the_size_changes_at_once_keeps_the_minion_in_view_and_is_remembered(self):
+        """Catches (owner: "be able to adjust the size"): a slider that does nothing until a restart, a size that
+        is forgotten, the chosen minion scrolled out of sight by the change, or the readout missing when the
+        tiles leave details out."""
+        path = self.path.parent / "settings.json"
+        self.seed(mk("Own", 1, 1))
+        prefs = settings.Settings(path)
+        self.art = FakeArt()
+        names = [f"Minion {n:03d}" for n in range(40)]
+        for n, name in enumerate(names):
+            self.library.put_minion(mk(name, 1, 1, tier=1 + n // 10))
+        self.library.save()
+        tab = MinionsTab(self.holder, self.library, FakePrompts(), dialog=self.dialog, cards=lambda: {}, art=self.art,
+                         preferences=prefs)
+        view = tab.cards_view
+        for method, value in (("winfo_width", 1400), ("winfo_height", 800)):
+            patch = mock.patch.object(view.canvas, method, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        view._moved()
+        self.assertEqual((view.size, tab.size_name.get()), (mc.DEFAULT_SIZE, mc.size_name(mc.DEFAULT_SIZE)))
+        chosen = view.items[30].name
+        tab._pick(chosen)
+        view.set_selected(chosen, show=True)
+        tab.set_size(len(mc.SIZES) - 1)
+        grid = view.grid_now
+        self.assertEqual((grid.size, grid.level), (len(mc.SIZES) - 1, "full"))
+        top = view.canvas.canvasy(0)
+        first, last = grid.visible_rows(top, 800)
+        self.assertIn(grid.place(view._index_of(chosen))[0], range(first, last + 1))     # still in view
+        self.assertEqual(tab.readout_frame.winfo_manager(), "")                          # full tiles: no readout
+        tab.set_size(0)
+        self.assertEqual(view.grid_now.level, "small")
+        self.assertEqual(tab.readout_frame.winfo_manager(), "pack")
+        self.assertIn(chosen, tab.readout.get("1.0", "end"))                             # the selected minion's card
+        self.assertEqual(settings.Settings(path).get(settings.MINION_SIZE), 0)           # remembered
+        self.assertEqual(tab.size_name.get(), mc.size_name(0))
+
+    def test_the_zoom_keys_step_the_size_and_do_nothing_on_the_table_page(self):
+        """Catches: Cmd/Ctrl + and - not changing the size, 0 not going back, a size past either end, or the keys
+        acting while the table is shown."""
+        tab = self.shown()
+        with mock.patch.object(tab.cards_view, "winfo_ismapped", return_value=True):
+            self.assertEqual(tab._zoom_key(1), "break")
+            self.assertEqual(tab.cards_view.size, mc.DEFAULT_SIZE + 1)
+            tab._zoom_key(-1)
+            tab._zoom_key(-1)
+            self.assertEqual(tab.cards_view.size, mc.DEFAULT_SIZE - 1)
+            tab._zoom_key(None)
+            self.assertEqual(tab.cards_view.size, mc.DEFAULT_SIZE)
+            for _ in range(20):
+                tab._zoom_key(-1)
+            self.assertEqual(tab.cards_view.size, 0)
+        with mock.patch.object(tab.cards_view, "winfo_ismapped", return_value=False):
+            self.assertIsNone(tab._zoom_key(1))
+            self.assertEqual(tab.cards_view.size, 0)
+
+    def test_a_scroll_draws_only_the_rows_that_came_into_view_and_a_picture_only_its_own_tile(self):
+        """Catches: the view clearing and redrawing everything at every scroll step (the lag), rows left behind
+        far off screen, a picture arriving redrawing the whole page, or downloads asked for rows scrolled past."""
+        tab = self.shown()
+        view = tab.cards_view
+        view._draw()
+        grid = view.grid_now
+        first, last = grid.visible_rows(view.canvas.canvasy(0), 800)
+        self.assertEqual(view._drawn_rows, set(range(first, last + 1)))
+        kept = view.canvas.find_withtag(f"row{last}")
+        view.canvas.yview_moveto(0.5)
+        view._scrolled(0.5, 0.6)
+        first2, last2 = grid.visible_rows(view.canvas.canvasy(0), 800)
+        self.assertEqual(view._drawn_rows, set(range(first2, last2 + 1)))
+        self.assertEqual(view.canvas.find_withtag("row0"), ())
+        if set(range(first, last + 1)) & set(range(first2, last2 + 1)):
+            self.assertTrue(set(kept) & set(view.canvas.find_withtag(f"row{last}")))   # a row in both was not redrawn
+        self.assertTrue(self.art.wanted[-1] <= {(f"X_{n}", "card") for n in range(40)})
+        self.art.asked.clear()
+        some = next(iter(view._tile_keys))
+        self.art.arrived.add(view._tile_keys[some])
+        view._pictures_arrived()
+        self.assertEqual(self.art.asked, [view._tile_keys[some][0]])          # only that tile asked for its picture
+
+    def test_a_scaled_picture_is_read_once_straight_to_its_size_and_the_old_size_is_forgotten(self):
+        """Catches: every picture decoded twice with the full-size copy kept (the slow first opening and the memory
+        growth), a picture of the wrong size, or pictures of a size no longer shown kept."""
+        from autobattle import card_art
+        from autobattle.gui.art_loader import ArtLoader
+        folder = self.path.parent / "art"
+        target = card_art.art_path("X_1", card_art.CARD, folder)
+        target.parent.mkdir(parents=True)
+        target.write_bytes(png(256, 388))
+        loader = ArtLoader(folder, fetch=lambda url: b"", threaded=False)
+        picture = loader.image("X_1", card_art.CARD, self.root, scale=(2, 5))
+        self.assertAlmostEqual(picture.width(), CARD_SIZE[0] * 2 / 5, delta=1.5)
+        self.assertAlmostEqual(picture.height(), CARD_SIZE[1] * 2 / 5, delta=1.5)
+        self.assertEqual(loader.images, {})                                        # no full-size copy
+        self.assertIs(loader.image("X_1", card_art.CARD, self.root, scale=(2, 5)), picture)   # made once
+        loader.drop_scaled((1, 2))
+        self.assertEqual(len(loader.scaled), 0)

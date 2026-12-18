@@ -356,6 +356,9 @@ class Overlay:
         """The best-order search for the newest fight (gui/auto_order.py): started, kept or stopped by the setting."""
         on = bool(self.best_order_on())
         key = self.odds.last_fight() if on and self.odds is not None else None
+        game = getattr(getattr(self.follower, "reader", None), "games", None)   # the game being played now
+        if key is not None and game is not None and key[0] != game:
+            key = None   # the newest fight is from an earlier game: its best order is not shown in this one
         path = self.follower.path if self.follower is not None else None
         self.auto_order.follow(path, key, on, blocked=order_window_open())
         if on != self.order_shown:
@@ -384,12 +387,18 @@ class Overlay:
 
     def _render_order(self):
         line, names = order_lines(self.auto_order.state, self.auto_order.answer)
+        answer = self.auto_order.answer
+        marks = list(getattr(answer, "marks", ()) or ()) + [""] * len(names)    # one per minion, "" for none
+        mark = order_text.COPY_MARK
         self._set(self.order_gain, line)
-        self._set(self.order_names, " · ".join((order_text.MOVED_MARK if moves else "") + name for name, moves in names))
+        legend = "  (" + mark + " " + " / ".join(dict.fromkeys(m for m in marks if m)) + ")" if any(marks) else ""
+        self._set(self.order_names, " · ".join((order_text.MOVED_MARK if moves else "") + name + (f" {mark}" if copy else "")
+                                               for (name, moves), copy in zip(names, marks)) + legend)
         if self.detailed:
             self._set(self.headings["order"], line)
-            self._fill("order", [SimpleNamespace(name=(order_text.MOVED_MARK if moves else "") + name, card_id=card.card_id)
-                                 for (name, moves), card in zip(names, self.auto_order.answer.cards)] if names else [],
+            self._fill("order", [SimpleNamespace(name=(order_text.MOVED_MARK if moves else "") + name
+                                                 + (f"\n{mark} {copy}" if copy else ""), card_id=card.card_id)
+                                 for (name, moves), card, copy in zip(names, answer.cards, marks)] if names else [],
                        COLORS["tavern"])
 
     def render(self):

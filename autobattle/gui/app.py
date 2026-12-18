@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tkinter import ttk
 
-from .. import card_data_check, compat, old_names, paths
+from .. import card_data_check, compat, old_names, paths, settings
 from ..card_file import BUILDS_DIR
 from ..catalog_minions import add_from_card_data
 from ..custom import load_scripts
@@ -32,12 +32,14 @@ from .window_fit import fit_window
 START_SIZE = (1100, 680)  # the size the window opens at, cut to the screen; its smallest size comes from its content
 
 
-def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=None, tavern_options=None):
+def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=None, tavern_options=None,
+              preferences=None):
     """Fill root with the tabs and a Back / Forward bar above them. Returns the notebook (tests look inside it;
     its `navigator` is the Back / Forward part).
     builds_folder: where per-build card files live (tests pass an empty one).
     replay_options: keyword arguments for the Game replay tab (tests pass fake logs).
-    tavern_options: keyword arguments for the Tavern tab (tests pass fake cards)."""
+    tavern_options: keyword arguments for the Tavern tab (tests pass fake cards).
+    preferences: the saved choices (settings.Settings; the app's one copy, shared with its shell); none: nothing saved."""
     notebook = ttk.Notebook(root)
     notebook.pack(fill="both", expand=True, padx=PAD, pady=PAD)
     warbands = WarbandsTab(notebook, library, prompts)
@@ -50,7 +52,7 @@ def build_app(root, library, prompts, builds_folder=BUILDS_DIR, replay_options=N
         versions.refresh()
 
     versions = VersionsTab(notebook, library, prompts, folder=builds_folder)
-    minions = MinionsTab(notebook, library, prompts, on_change=library_changed)
+    minions = MinionsTab(notebook, library, prompts, on_change=library_changed, preferences=preferences)
     players = PlayerCardsTab(notebook, library, prompts, on_change=library_changed)
     replay = ReplayTab(notebook, prompts, **(replay_options or {}))
     tavern = TavernTab(notebook, prompts, **(tavern_options or {}))
@@ -139,8 +141,9 @@ def run(path):
         loaded = bool(library.catalog)
     card_data_check.told_at_start(loaded)
     LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
-    notebook = build_app(root, library, prompts)
-    shell = AppShell(root, prompts, notebook, card_problems=problems)
+    preferences = settings.Settings()   # the ONE copy: two would save over each other's choices
+    notebook = build_app(root, library, prompts, preferences=preferences)
+    shell = AppShell(root, prompts, notebook, card_problems=problems, preferences=preferences)
     library.on_aside = shell.saved_aside
     fit_window(root, START_SIZE)   # smallest size = what the tabs and bars ask for, re-measured while it runs
     root.after(500, shell.start)

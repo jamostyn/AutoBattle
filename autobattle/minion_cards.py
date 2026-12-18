@@ -5,10 +5,12 @@ One tile's drawing is `card_face.py`; `gui/minion_cards_view.py` only draws thes
 the picture tool (`tools/card_view_mockup.py`) draws the same ones offline. Sizes are in pixels. Nothing
 here imports tkinter.
 
-The grid: each tile is the whole card picture (the card in the saved file, frame included, at its own size; shrunk
-by a whole-factor fraction only when the view is shorter than one tile) with the details beside it. The
-details column takes the spare width (within limits); every row has the same height (a band above the
-tiles, where a tier's first row says its tier). Each tier starts a new row. Scrolling is by pixels
+The grid: each tile is the whole card picture (the card in the saved file, frame included) with the details beside
+it. The person picks one of SIZES (the picture's height; shrunk by a whole-factor fraction, so the sizes are the
+fractions that exist; also shrunk when the view is shorter than one tile); the smaller the tile, the fewer details
+it shows (name, tier, attack and health always; the rest is on hover, in the readout under the cards and in
+Copy). The details column takes the spare width (within limits); every row has the same height (a band above
+the tiles, where a tier's first row says its tier). Each tier starts a new row. Scrolling is by pixels
 (gui/finger_scroll.py).
 """
 
@@ -24,7 +26,15 @@ from .models import describe_effect
 GAP = 10                       # pixels between tiles, and under each row
 BAND = 24                      # pixels above each row of tiles: the tier's name on its first row
 EDGE = 8                       # pixels kept free at the left and right of the grid
-TEXT_MIN, TEXT_MAX = 170, 270  # width of the details column beside the picture
+# Width of the details column beside the picture, by detail level (card_face.LEVELS): full, medium, small.
+TEXT_WIDTHS = {"full": (170, 270), "medium": (100, 170), "small": (70, 110)}
+TEXT_MIN, TEXT_MAX = TEXT_WIDTHS["full"]
+# The sizes the person can pick: the picture height wanted (the saved card is 333 high). The real height is the
+# nearest whole-factor fraction not over it (card_art.scale_fraction), so two names never mean the same size.
+SIZES = ((100, "Tiny"), (120, "Small"), (140, "Medium"), (170, "Large"), (210, "Larger"), (270, "Big"),
+         (333, "Full size"))
+DEFAULT_SIZE = 1               # "Small": six across and about thirty on screen in a 1512 pixel wide window
+FULL_FROM, MEDIUM_FROM = 240, 105   # the picture's height from which a tile shows all its details / the rules text
 MIN_VIEW_H = 200               # the view's least height (the picture is shrunk to fit it)
 HEADER_INK, HEADER_LINE = "#3c4048", "#c9ccd2"
 
@@ -128,6 +138,13 @@ def copy_text(card):
     return "\n".join(lines)
 
 
+def readout_text(card):
+    """The whole card in two or three short lines, for the readout under the cards (copy_text's words)."""
+    first = " · ".join(filter(None, [card.name + (" (golden)" if card.golden else ""), f"Tier {card.tier}", card.types,
+                                      f"{card.attack} attack, {card.health} health", card.note]))
+    return first + ("\n" + card.text if card.text else "")
+
+
 def header_text(tier, count):
     return f"Tier {tier}  ·  {count} minion{'s' if count != 1 else ''}"
 
@@ -147,6 +164,8 @@ class Grid:
     where: dict                # card index -> (row, column)
     picture: tuple
     hgap: int = GAP
+    level: str = "full"        # how many details a tile shows (card_face.LEVELS)
+    size: int = len(SIZES) - 1
 
     @property
     def row_h(self):
@@ -233,22 +252,39 @@ class Grid:
                 Shape("rect", (self.left, y + BAND - 6, right, y + BAND - 5), fill=HEADER_LINE)]
 
 
-def picture_size(view_h):
-    """(width, height, zoom, shrink) of the card picture for a view `view_h` tall: the saved picture's own
-    size when one row fits, else shrunk (aspect kept) until it does."""
+def clamp_size(size):
+    """A size number kept to the sizes that exist (anything odd: the default)."""
+    return min(max(size, 0), len(SIZES) - 1) if type(size) is int else DEFAULT_SIZE
+
+
+def size_name(size):
+    return SIZES[clamp_size(size)][1]
+
+
+def level_of(picture_height):
+    """The detail level of a tile whose picture is this tall: "full", "medium" or "small" (card_face.LEVELS)."""
+    return "full" if picture_height >= FULL_FROM else "medium" if picture_height >= MEDIUM_FROM else "small"
+
+
+def picture_size(view_h, size=len(SIZES) - 1):
+    """(width, height, zoom, shrink) of the card picture for size number `size` in a view `view_h` tall: the
+    size's own (a whole-factor fraction of the saved picture), or shrunk (aspect kept) until one row fits."""
     room = max(MIN_VIEW_H, int(view_h)) - BAND - GAP - 2 * PAD
-    zoom, shrink = scale_fraction(CARD_SIZE[1], room)
+    zoom, shrink = scale_fraction(CARD_SIZE[1], min(room, SIZES[clamp_size(size)][0]))
     return CARD_SIZE[0] * zoom // shrink, CARD_SIZE[1] * zoom // shrink, zoom, shrink
 
 
-def grid(width, height, tiers):
-    """The grid for a view width x height showing cards whose tiers are `tiers` (in list order)."""
-    width, height = max(1, int(width)), max(1, int(height))
-    picture = picture_size(height)
+def grid(width, height, tiers, size=len(SIZES) - 1):
+    """The grid for a view width x height showing cards whose tiers are `tiers` (in list order), at size
+    number `size` (SIZES; the biggest by default)."""
+    width, height, size = max(1, int(width)), max(1, int(height)), clamp_size(size)
+    picture = picture_size(height, size)
+    level = level_of(picture[1])
+    text_min, text_max = TEXT_WIDTHS[level]
     fixed = 2 * PAD + picture[0] + TEXT_GAP     # the tile's width without its details column
     room = width - 2 * EDGE
-    cols = max(1, (room + GAP) // (fixed + TEXT_MIN + GAP))
-    card_w = max(fixed + 60, min(fixed + TEXT_MAX, (room - (cols - 1) * GAP) // cols))
+    cols = max(1, (room + GAP) // (fixed + text_min + GAP))
+    card_w = max(fixed + 60, min(fixed + text_max, (room - (cols - 1) * GAP) // cols))
     card_h = picture[1] + 2 * PAD
     left = max(EDGE, (width - (cols * card_w + (cols - 1) * GAP)) // 2)
     rows, starts, index = [], {}, 0
@@ -261,4 +297,4 @@ def grid(width, height, tiers):
             rows.append((tier, list(range(first, min(first + cols, end)))))
         index = end
     where = {i: (row, column) for row, (_, members) in enumerate(rows) for column, i in enumerate(members)}
-    return Grid(cols, card_w, card_h, left, rows, starts, height, where, picture)
+    return Grid(cols, card_w, card_h, left, rows, starts, height, where, picture, level=level, size=size)

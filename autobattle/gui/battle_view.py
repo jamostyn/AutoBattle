@@ -22,8 +22,8 @@ from ..models import DataError
 from ..replay_file import read_replay
 from ..duos import simulate_duos
 from ..duos_odds import outcome_lines as duos_outcome_lines
-from ..replay_fight import (card_lines, frame_at, outcome_lines, play, setup_duos, setup_fight, simulate,
-                            attack_steps)
+from ..replay_fight import (FIND_TRIES, OUTCOMES, card_lines, find_outcome, frame_at, outcome_lines, play, setup_duos,
+                            setup_fight, simulate, attack_steps)
 from .copyable import SelectableText, copyable_canvas, read_only_text
 from .art_loader import ArtLoader, unavailable_note
 from .widgets import PAD, in_background
@@ -97,6 +97,7 @@ class BattleViewer(ttk.Frame):
         self.mode = tk.StringVar(value="play")
         self.speed = tk.StringVar(value="1x")
         self.runs = tk.StringVar(value=str(DEFAULT_RUNS))
+        self.wanted = tk.StringVar(value="win")
         self.status = tk.StringVar(value="Reading the file ...")
         self._layout()
         self.bind("<Destroy>", self._destroyed)
@@ -185,15 +186,24 @@ class BattleViewer(ttk.Frame):
 
     def _play_controls(self):
         row = self.play_row = ttk.Frame(self.controls)
+        steps = ttk.Frame(row)
+        steps.pack(anchor="w")
         for label, action in (("|<", lambda: self.go(0)), ("<", lambda: self.go(self.position - 1)),
                               (">", lambda: self.go(self.position + 1))):
-            ttk.Button(row, text=label, width=3, command=action).pack(side="left", padx=(0, PAD))
-        self.play_button = ttk.Button(row, text="Play", width=8, command=self.toggle_play)
+            ttk.Button(steps, text=label, width=3, command=action).pack(side="left", padx=(0, PAD))
+        self.play_button = ttk.Button(steps, text="Play", width=8, command=self.toggle_play)
         self.play_button.pack(side="left", padx=(0, PAD))
-        ttk.Label(row, text="Speed").pack(side="left")
-        ttk.Combobox(row, textvariable=self.speed, values=list(SPEEDS), state="readonly",
+        ttk.Label(steps, text="Speed").pack(side="left")
+        ttk.Combobox(steps, textvariable=self.speed, values=list(SPEEDS), state="readonly",
                      width=4).pack(side="left", padx=PAD)
-        ttk.Button(row, text="New random battle", command=self.reroll).pack(side="left")
+        ttk.Button(steps, text="New random battle", command=self.reroll).pack(side="left")
+        find = ttk.Frame(row)     # its own line: the window's smallest width stays what it was
+        find.pack(anchor="w", pady=(PAD, 0))
+        ttk.Label(find, text="Show me a").pack(side="left")
+        ttk.Combobox(find, textvariable=self.wanted, values=list(OUTCOMES), state="readonly",
+                     width=5).pack(side="left", padx=PAD)
+        self.find_button = ttk.Button(find, text="Find one", command=self.find_wanted)
+        self.find_button.pack(side="left")
 
     def _simulate_controls(self):
         row = self.sim_row = ttk.Frame(self.controls)
@@ -277,6 +287,42 @@ class BattleViewer(ttk.Frame):
         self.recording = play(self.setup, random.randrange(1 << 30))
         self._fill_attack_list()
         self.go(0)
+
+    def find_wanted(self):
+        """Look through random battles of this fight for one that you win, lose or tie (as chosen) and play it.
+        Says plainly when none came up."""
+        if self.setup is None:
+            raise DataError("Pick a fight first.")
+        wanted = self.wanted.get()
+        if wanted not in OUTCOMES:
+            raise DataError("Pick win, loss or tie first.")
+        self.playing = False
+        self.token += 1
+        token, setup = self.token, self.setup
+        self.status.set(f"Looking for a battle you {wanted} ...")
+        self.find_button.state(["disabled"])
+        in_background(self, lambda: find_outcome(setup, wanted, stop=lambda: not self.alive or token != self.token),
+                      lambda value, error: self._found(token, wanted, value, error))
+
+    def _found(self, token, wanted, value, error):
+        if not self.alive:
+            return
+        self.find_button.state(["!disabled"])    # also when a newer pick made this answer stale
+        if token != self.token:
+            return
+        if error is not None:
+            self.status.set("")
+            self.prompts.error(str(error))
+            return
+        recording, tried = value
+        if recording is None:
+            self.status.set(f"No battle ended in a {wanted} in {tried} tries: it is very unlikely or not possible "
+                            "from these boards.")
+            return
+        self.recording = recording
+        self._fill_attack_list()
+        self.go(0)
+        self.status.set(f"Found a {wanted} (battle {tried} of the search). " + self.status.get())
 
     # --- Playing ---------------------------------------------------------------------
     def go(self, number):

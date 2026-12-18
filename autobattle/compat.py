@@ -217,6 +217,15 @@ def context_clicks(mac: bool | None = None) -> tuple[str, ...]:
     return ("<Button-3>",)
 
 
+def zoom_keys(mac: bool | None = None) -> dict[str, tuple[str, ...]]:
+    """The Tk key sequences that make a view bigger ("in"), smaller ("out") or reset it, like a browser: Cmd on a
+    Mac, Ctrl elsewhere, with + (also "=", which is + without Shift), - and 0, and the number pad's + and -."""
+    mod = "Command" if (IS_MAC if mac is None else mac) else "Control"
+    return {"in": (f"<{mod}-equal>", f"<{mod}-plus>", f"<{mod}-KP_Add>"),
+            "out": (f"<{mod}-minus>", f"<{mod}-KP_Subtract>"),
+            "reset": (f"<{mod}-0>", f"<{mod}-KP_0>")}
+
+
 def navigation_keys(mac: bool | None = None) -> tuple[str, str]:
     """The Tk key sequences for Back and Forward: Cmd+[ and Cmd+] on a Mac, Alt+Left and Alt+Right elsewhere."""
     if IS_MAC if mac is None else mac:

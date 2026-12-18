@@ -13,8 +13,8 @@ from autobattle.battle_capture import ATTACKER, NEW, SHIELD, TARGET, arrow, reco
 from autobattle.card_file import load_cards
 from autobattle.models import Slot, Warband
 from autobattle.replay_file import read_replay
-from autobattle.replay_fight import (ScratchLibrary, attack_steps, card_lines, frame_at, outcome_lines, play,
-                                     setup_fight, simulate)
+from autobattle.replay_fight import (ScratchLibrary, attack_steps, card_lines, frame_at, find_outcome, outcome_lines,
+                                     play, setup_fight, simulate)
 from tests.helpers import FakePrompts, hidden_root, mk, wait_until
 from tests.test_game_story import story_log
 from tests.test_inbox_check import CARDS
@@ -171,6 +171,35 @@ class ReplayFightTests(unittest.TestCase):
         self.assertFalse(library.path.exists())
 
 
+class FindOutcomeTests(unittest.TestCase):
+    """The "Show me a win / loss / tie" search (no window)."""
+
+    def setup_for(self, a, b):
+        from autobattle.replay_fight import FightSetup
+        minions = {m.name: m for m in [mk("Big", 9, 9), mk("Small", 1, 1), mk("Even", 2, 2)]}
+        return FightSetup(minions, Warband("A", 1, [Slot(a)]), Warband("B", 1, [Slot(b)]), {}, {}, {}, [], None)
+
+    def test_finds_the_outcome_that_can_happen_and_says_so_when_it_cannot(self):
+        """Catches (owner: "show a scenario where you won, lost, or tied, if possible"): a battle played that
+        did not end as asked, a search that never ends, or a missing outcome shown as if found."""
+        sure_win = self.setup_for("Big", "Small")
+        recording, tried = find_outcome(sure_win, "win", tries=20, seed=1)
+        self.assertEqual((recording[3].winner, tried), ("A", 1))
+        self.assertEqual(frame_at(recording, 0).total, len(recording[1]) + 1)       # a whole recording, playable
+        for outcome in ("loss", "tie"):
+            self.assertEqual(find_outcome(sure_win, outcome, tries=25, seed=1), (None, 25))
+        tie, _ = find_outcome(self.setup_for("Even", "Even"), "tie", tries=20, seed=1)
+        self.assertIsNone(tie[3].winner)
+        self.assertFalse(tie[3].error)
+
+    def test_a_stop_ends_the_search_and_a_same_seed_finds_the_same_battle(self):
+        """Catches: a closed window still searching; a search that changes between runs of the same seed."""
+        setup = self.setup_for("Big", "Small")
+        self.assertEqual(find_outcome(setup, "loss", tries=1000, stop=lambda: True), (None, 0))
+        first, second = (find_outcome(setup, "win", seed=7)[0] for _ in range(2))
+        self.assertEqual([s.text for s in first[1]], [s.text for s in second[1]])
+
+
 class ViewerHelperTests(unittest.TestCase):
     def test_layout_and_arrow(self):
         """Catches: cards off the canvas, an arrow starting or ending inside the wrong row."""
@@ -214,6 +243,13 @@ class ViewerWindowTests(unittest.TestCase):
         viewer.run_simulation()
         wait_until(root, lambda: "Simulator odds" in viewer.shown_text(viewer.details))
         self.assertIn("not checked against real games", viewer.shown_text(viewer.details))
+        viewer.mode.set("play")
+        viewer._mode_changed()
+        for wanted in ("win", "loss", "tie"):    # the made-up fight: whichever can come up is played, the rest is said
+            viewer.wanted.set(wanted)
+            viewer.find_wanted()
+            self.assertTrue(wait_until(root, lambda: "tries" in viewer.status.get() or "Found a" in viewer.status.get()))
+            self.assertTrue(viewer.find_button.instate(["!disabled"]))
         viewer.destroy()
         self.assertFalse(viewer.alive)
 

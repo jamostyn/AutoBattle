@@ -8,6 +8,7 @@ reason, asked for again after RETRY_S (before: never until a restart, and
 silently), and counted for a window's note (`unavailable_note`).
 """
 
+import collections
 import math
 import queue
 import sys
@@ -24,6 +25,7 @@ from ..models import DataError
 # whole factor (tkinter's own subsample: no extra packages).
 MAX_HEIGHT = {CARD: 300}
 RETRY_S = 60   # a picture that failed is asked for again after this long
+SCALED_KEEP = 400   # scaled pictures kept at once (the Minions page draws a few dozen); the oldest are forgotten
 # Why a picture is missing, in plain words (the replay window's note).
 OFFLINE = "couldn't reach the picture site"
 NOT_THERE = "the picture site doesn't have it"
@@ -55,6 +57,40 @@ def _say(key, reason, detail):
     print(f"Card picture {key[0]}: {reason} ({detail})", file=sys.stderr)
 
 
+class _Asks:
+    """The pictures waiting to be downloaded: the NEWEST ask goes first (what is on screen now, not what was
+    scrolled past), and `keep_only` drops asks nobody is waiting for any more."""
+
+    def __init__(self):
+        self._waiting = []
+        self._more = threading.Condition()
+
+    def put(self, key):
+        with self._more:
+            if key not in self._waiting:
+                self._waiting.append(key)
+            self._more.notify()
+
+    def stop(self):
+        with self._more:
+            self._waiting.append(None)
+            self._more.notify()
+
+    def take(self):
+        """The newest ask (None: stop). Waits while there is none."""
+        with self._more:
+            while not self._waiting:
+                self._more.wait()
+            return self._waiting.pop()
+
+    def keep_only(self, keys):
+        """Drop every waiting ask not in `keys`; -> the dropped ones."""
+        with self._more:
+            dropped = [k for k in self._waiting if k is not None and k not in keys]
+            self._waiting = [k for k in self._waiting if k is None or k in keys]
+            return dropped
+
+
 class ArtLoader:
     """image() gives a picture if it is ready and otherwise asks for it; a
     picture that failed (offline, missing, broken) is asked for again only after
@@ -68,29 +104,37 @@ class ArtLoader:
         self.threaded = threaded
         self.clock, self.say = clock, say
         self.images = {}     # (card id, kind) -> PhotoImage (kept, or Tk forgets it)
+        self.scaled = collections.OrderedDict()   # (card id, kind, "scale", (zoom, shrink)) -> PhotoImage, newest last
+        self.arrived = set()   # keys whose picture arrived (or failed) since the last `take_arrived`
+        self._wants_full = set()   # keys asked for at their own size (their arrival is loaded at once)
         self.failed = {}     # (card id, kind) -> (time, plain reason): asked for again after RETRY_S
         self.not_cards = set()   # keys that are no card id ("?"): there is nothing to fetch, ever
         self.pending = set()
-        self._asks = queue.Queue()
+        self._asks = _Asks()
         self._done = queue.Queue()
         self._worker = None
 
     def image(self, card_id, kind, master, height=None, scale=None):
         """height: draw it at most this tall (default MAX_HEIGHT of the kind); the same file can be
         drawn at two sizes. scale: (zoom, shrink): the whole card (card_art.CARD_BOUNDS: the picture
-        without its see-through margin) scaled by zoom / shrink (card_art.scale_fraction; the Minions tab)."""
+        without its see-through margin) scaled by zoom / shrink (card_art.scale_fraction; the Minions tab):
+        the file is read once, straight to that size (no full-size copy is made or kept)."""
         if scale is not None:
             sized = (card_id, kind, "scale", tuple(scale))
-            if sized not in self.images:
-                path = self._ready(card_id, kind, master)
-                if path is None:
-                    return None
-                image = _scaled(master, path, *scale)
-                if image is None:
-                    self._failed((card_id, kind), UNREADABLE, "scale")
-                    return None
-                self.images[sized] = image
-            return self.images[sized]
+            if sized in self.scaled:
+                self.scaled.move_to_end(sized)
+                return self.scaled[sized]
+            path = self._saved_or_ask((card_id, kind), master)
+            if path is None:
+                return None
+            image = _scaled(master, path, *scale)
+            if image is None:
+                self._failed((card_id, kind), UNREADABLE, "scale")
+                return None
+            self.scaled[sized] = image
+            while len(self.scaled) > SCALED_KEEP:
+                self.scaled.popitem(last=False)
+            return image
         if height is not None:
             small = (card_id, kind, height)
             if small not in self.images:
@@ -101,31 +145,49 @@ class ArtLoader:
                 self.images[small] = full.subsample(factor) if factor > 1 else full
             return self.images[small]
         key = (card_id, kind)
+        self._wants_full.add(key)
+        if key in self.images:
+            return self.images[key]
+        path = self._saved_or_ask(key, master)
+        if path is not None:
+            return self._load(key, path, master)
+        return self.images.get(key)
+
+    def _saved_or_ask(self, key, master):
+        """The saved file's path for ``key``, or None after asking for it (a worker downloads it; a failed one
+        is asked for again only after RETRY_S)."""
         if key in self.failed and self.clock() - self.failed[key][0] >= RETRY_S:
             del self.failed[key]   # long enough: ask again
-        if key in self.images or key in self.failed or key in self.pending or key in self.not_cards:
-            return self.images.get(key)
+        if key in self.failed or key in self.pending or key in self.not_cards:
+            return None
         try:
-            path = cached(card_id, kind, self.folder)
+            path = cached(key[0], key[1], self.folder)
         except DataError:  # not a card id (e.g. "?"): nothing to fetch
             self.not_cards.add(key)
             return None
         if path is not None:
-            return self._load(key, path, master)
+            return path
         self.pending.add(key)
         if self.threaded:
             self._start()
             self._asks.put(key)
-        else:
-            self._get(key)
-            self.collect(master)
-        return self.images.get(key)
-
-    def _ready(self, card_id, kind, master):
-        """The saved file's path once the whole picture is loaded (asking for it if need be), else None."""
-        if self.image(card_id, kind, master) is None:
             return None
-        return cached(card_id, kind, self.folder)
+        self._get(key)
+        self.collect(master)
+        return cached(key[0], key[1], self.folder) if key not in self.failed else None
+
+    def only_wanted(self, keys):
+        """Stop asking for pictures nobody is waiting for: the downloads not yet started whose key is not in
+        ``keys`` (what the window draws now) are dropped, and may be asked for again later."""
+        dropped = self._asks.keep_only(set(keys))
+        self.pending.difference_update(dropped)
+        return len(dropped)
+
+    def drop_scaled(self, keep):
+        """Forget scaled pictures whose (zoom, shrink) is not ``keep`` (the size just left: they would only
+        take memory)."""
+        for sized in [k for k in self.scaled if k[3] != tuple(keep)]:
+            del self.scaled[sized]
 
     def collect(self, master):
         """Make images for pictures the worker finished. True if any arrived
@@ -134,6 +196,7 @@ class ArtLoader:
         due = [key for key, (when, _) in self.failed.items() if self.clock() - when >= RETRY_S]
         for key in due:
             del self.failed[key]
+        self.arrived.update(due)
         changed = bool(due)
         while True:
             try:
@@ -142,9 +205,10 @@ class ArtLoader:
                 return changed
             changed = True
             self.pending.discard(key)
+            self.arrived.add(key)
             if path is None:
                 self._failed(key, failure_reason(problem) if problem else UNREADABLE, problem or "program error")
-            else:
+            elif key in self._wants_full:   # a scaled picture is made when it is drawn, from the saved file
                 self._load(key, path, master)
 
     def retry_now(self):
@@ -159,7 +223,7 @@ class ArtLoader:
 
     def stop(self):
         if self._worker is not None:
-            self._asks.put(None)
+            self._asks.stop()
 
     def _load(self, key, path, master):
         try:
@@ -193,10 +257,10 @@ def _scaled(master, path, zoom, shrink):
     try:
         whole = tk.PhotoImage(master=master, file=str(path))
         image = tk.PhotoImage(master=master)
+        # zoom and subsample in ONE pass (Tk makes only the finished size, never a zoomed-up copy first)
         image.tk.call(image.name, "copy", whole.name, "-from", left, top, min(right, whole.width()),
-                      min(bottom, whole.height()), "-zoom", zoom, zoom)
-        if shrink > 1:
-            image = image.subsample(shrink)
+                      min(bottom, whole.height()), "-zoom", zoom, zoom, "-subsample", shrink, shrink)
+        del whole
     except tk.TclError:
         return None
     return image
@@ -205,7 +269,7 @@ def _scaled(master, path, zoom, shrink):
 def _download_loop(asks, done, folder, fetch):
     """The download thread: one picture at a time until told to stop (None)."""
     while True:
-        key = asks.get()
+        key = asks.take()
         if key is None:
             return
         done.put((key, *_download(key, folder, fetch)))

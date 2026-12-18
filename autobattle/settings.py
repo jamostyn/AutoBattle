@@ -6,11 +6,12 @@ never raises (a choice that could not be saved lasts until the app closes)."""
 import json
 import os
 
-from . import paths
+from . import minion_cards, paths
 
 AUTO_OPEN_OVERLAY = "auto_open_overlay"  # open the overlay when Hearthstone starts, close it when it quits
 BEST_ORDER_IN_OVERLAY = "best_order_in_overlay"  # after each fight, work out its best order and show it in the overlay
-DEFAULTS = {AUTO_OPEN_OVERLAY: True, BEST_ORDER_IN_OVERLAY: False}
+MINION_SIZE = "minion_tile_size"  # the Minions page's tile size: a number in minion_cards.SIZES (default minion_cards.DEFAULT_SIZE)
+DEFAULTS = {AUTO_OPEN_OVERLAY: True, BEST_ORDER_IN_OVERLAY: False, MINION_SIZE: minion_cards.DEFAULT_SIZE}
 FILE_NAME = "settings.json"
 
 

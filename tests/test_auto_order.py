@@ -121,3 +121,31 @@ class FollowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CopyMarkTests(unittest.TestCase):
+    """Which copy of a minion that stands more than once is marked (no window, no stats shown anywhere)."""
+
+    def test_only_a_minion_standing_more_than_once_is_marked_and_only_the_stronger_copy(self):
+        """Catches (owner: "no stats ... only an indicator showing where the stronger copy goes"): a mark on a
+        minion that stands once, on both copies, on the weaker one, or none when the copies' stats differ."""
+        from autobattle.best_order import Card, EXTRA, STRONGER, copy_marks
+        cards = [Card("Wolf", "W", 3, 3), Card("Ant", "A", 9, 9), Card("Wolf", "W", 5, 4), Card("Wolf", "W", 3, 3)]
+        self.assertEqual(copy_marks(cards), ["", "", STRONGER, ""])
+        self.assertEqual(copy_marks([Card("Wolf", "W", 3, 3), Card("Wolf", "W", 3, 3)]), ["", ""])     # identical: nothing
+        self.assertEqual(copy_marks([Card("Wolf", "W", 3, 4), Card("Wolf", "W", 4, 3)]), ["", STRONGER])   # same total: attack
+        self.assertEqual(copy_marks([Card("Wolf", "W", 3, 3), Card("Wolf", "W", 3, 3), Card("Wolf", "W", 3, 3)]), ["", "", ""])
+
+    def test_extra_effects_are_marked_only_when_the_copies_are_otherwise_the_same(self):
+        """Catches: effects listed on every minion (noise), or a copy with extras marked when its stats already
+        tell it apart."""
+        from autobattle.best_order import Card, EXTRA, STRONGER, copy_marks
+        plain, taunt = Card("Wolf", "W", 3, 3), Card("Wolf", "W", 3, 3, ("taunt",))
+        self.assertEqual(copy_marks([plain, taunt]), ["", EXTRA])
+        self.assertEqual(copy_marks([taunt, Card("Wolf", "W", 3, 3, ("taunt",))]), ["", ""])
+        self.assertEqual(copy_marks([plain, Card("Wolf", "W", 9, 9, ("taunt",))]), ["", STRONGER])
+
+    def test_a_better_order_carries_a_mark_for_each_minion(self):
+        """Catches: marks that don't line up with the minions of the best order."""
+        answer = answer_of(Fight(solo()), finished())
+        self.assertEqual(len(answer.marks), len(answer.cards))
