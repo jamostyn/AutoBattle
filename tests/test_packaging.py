@@ -228,6 +228,7 @@ class BuildFilesAgree(unittest.TestCase):
         self.assertIn("--clobber", build_job)
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "needs bash and git")
+    @unittest.skipIf(os.name == "nt", "release.yml runs this comparison only in the `tested` job on ubuntu-latest, never on Windows")
     def test_a_release_skips_testing_only_for_files_dev_tests_passed_apart_from_the_version_line(self):
         """Catches: the skip never matching (the release writes its own version into autobattle/__init__.py, so a
         plain tree hash always differed), or matching when any other file differs. Runs the workflow's own
@@ -251,11 +252,11 @@ class BuildFilesAgree(unittest.TestCase):
             git("init", "-q", "--bare", "--template=")
             tested, released = commit("0.1.15", "a"), commit("0.1.16", "a")
             changed = commit("0.1.16", "b")
-            git_bash = Path(shutil.which("git")).parent.parent / "bin" / "bash.exe"   # Windows: Git's bash, as the runner's `shell: bash`, not WSL's
-            bash = str(git_bash) if os.name == "nt" and git_bash.exists() else "bash"
             def norm(commit_id):
                 script = function + f'\nnorm {commit_id}'
-                return subprocess.run([bash, "-c", script], env={**os.environ, "GIT_DIR": folder}, check=True, capture_output=True, text=True).stdout
+                done = subprocess.run(["bash", "-c", script], env={**os.environ, "GIT_DIR": folder}, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout
             self.assertEqual(norm(tested), norm(released))
             self.assertNotEqual(norm(released), norm(changed))
 

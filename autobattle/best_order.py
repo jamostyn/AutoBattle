@@ -24,6 +24,7 @@ class Card:
     card_id: str        # for its picture ("" if unknown)
     attack: int
     health: int
+    extras: tuple = ()  # its keywords and the things attached to it, as words (to tell copies apart)
 
 
 @dataclass
@@ -75,14 +76,42 @@ def your_cards(fight):
     shown = []
     for slot in your_board(fight.setup, fight.mine).slots:
         minion = fight.setup.minions[slot.minion]
+        keywords = minion.keywords if slot.keywords is None else slot.keywords
+        extras = (*sorted(str(k) for k in keywords or ()),
+                  *sorted(str(a.get("name") or a.get("card") or "") for a in slot.attached or ()))
         shown.append(Card(slot.minion, fight.setup.card_ids.get(slot.minion, ""),
                           minion.attack if slot.attack is None else slot.attack,
-                          minion.health if slot.health is None else slot.health))
+                          minion.health if slot.health is None else slot.health, extras))
     return shown
 
 
 # What the overlay shows of a finished search.
 BETTER, ALREADY_BEST, NO_MATTER = "better", "already best", "no matter"
+STRONGER, EXTRA = "stronger", "extra effects"    # the marks on one of several copies of a minion
+
+
+def copy_marks(cards):
+    """One mark per card ("" for none), only where a minion stands more than once: the copy with the higher stats
+    (attack plus health, then attack) is marked STRONGER; when the copies' stats are the same, the copy with more
+    keywords or attached things is marked EXTRA. Nothing is marked on a minion that stands once, and no stats are
+    ever shown: the mark only tells which copy goes where."""
+    marks = [""] * len(cards)
+    places = {}
+    for place, card in enumerate(cards):
+        places.setdefault(card.name, []).append(place)
+    for same in places.values():
+        if len(same) < 2:
+            continue
+        power = {p: (cards[p].attack + cards[p].health, cards[p].attack) for p in same}
+        if len(set(power.values())) > 1:
+            for p in same:
+                marks[p] = STRONGER if power[p] == max(power.values()) else ""
+        elif len({cards[p].extras for p in same}) > 1:
+            most = max(len(cards[p].extras) for p in same)
+            if min(len(cards[p].extras) for p in same) < most:
+                for p in same:
+                    marks[p] = EXTRA if len(cards[p].extras) == most else ""
+    return marks
 
 
 @dataclass
@@ -92,6 +121,7 @@ class Answer:
     cards: list = field(default_factory=list)   # BETTER: your minions in the best order, left to right
     moved: tuple = ()                           # BETTER: the places (in that order) of the minions to pick up
     gain: str = ""                              # BETTER: how much better, in words (order_text.gain_text)
+    marks: tuple = ()                           # BETTER: per minion in that order: "", STRONGER or EXTRA (copy_marks)
 
 
 def answer_of(fight, view):
@@ -103,8 +133,8 @@ def answer_of(fight, view):
     if view.played_best:
         return Answer(ALREADY_BEST)
     best, cards = view.rows[0], your_cards(fight)
-    return Answer(BETTER, [cards[place] for place in best.order], tuple(moved(best.order)),
-                  gain_text(best, view.played))
+    ordered = [cards[place] for place in best.order]
+    return Answer(BETTER, ordered, tuple(moved(best.order)), gain_text(best, view.played), tuple(copy_marks(ordered)))
 
 
 class Search:

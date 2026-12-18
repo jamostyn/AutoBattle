@@ -73,6 +73,7 @@ WORKING = "Best order: working…"
 FAILED = "Best order: could not be worked out"
 ALREADY_BEST = "Best order: you already played it"
 NO_MATTER = "Best order: no order wins more often (simulated)"
+COPY_MARK = "▲"      # on the copy of a minion that is stronger (or has extra effects) where several stand
 MOVED_MARK = "↔ "     # in front of a minion that is not where it stood in the order played
 
 

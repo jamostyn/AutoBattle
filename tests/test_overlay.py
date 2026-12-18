@@ -238,6 +238,29 @@ class OverlayPressTests(unittest.TestCase):
         self.assertEqual(shown, ["+140+130"])                          # moved, no click
 
 
+class OverlayBestOrderGameTests(unittest.TestCase):
+    """No window: the best order is followed only for a fight of the game being played now."""
+
+    def shell(self, games, key):
+        from types import SimpleNamespace
+        calls = []
+        shell = SimpleNamespace(best_order_on=lambda: True, odds=SimpleNamespace(last_fight=lambda: key),
+                                follower=SimpleNamespace(reader=SimpleNamespace(games=games), path="log"),
+                                auto_order=SimpleNamespace(follow=lambda path, key, on, blocked=False: calls.append(key)),
+                                order_shown=True, screen_height=900, cell_height=50)
+        return shell, calls
+
+    def test_the_best_order_of_an_earlier_game_is_not_followed_in_a_new_one(self):
+        # Catches (owner: the best order of the last combat carried over between games): a new game starting while
+        # the older game's best order stayed on show until its own first fight.
+        from autobattle.gui import overlay as module
+        for games, key, followed in ((2, (1, 5, "t"), None), (2, (2, 1, "t"), (2, 1, "t")), (1, (1, 5, "t"), (1, 5, "t"))):
+            shell, calls = self.shell(games, key)
+            with mock.patch.object(module, "order_window_open", return_value=False):
+                module.Overlay._follow_order(shell)
+            self.assertEqual(calls, [followed], (games, key))
+
+
 class OverlayOpeningTests(unittest.TestCase):
     """No window: the app's real way of opening the overlay, with every window part stood in."""
 
@@ -401,6 +424,15 @@ class OverlayWindowTests(unittest.TestCase):
         self.assertEqual(overlay.shown_order(), ("Best order: +4.00 pts win chance (simulated)", "↔ Beta · Alpha"))
         overlay.toggle_details()
         self.assertEqual(overlay.shown("order"), ["↔ Beta", "Alpha"])
+        auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Beta", "B", 4, 4)], (), "+4.00 pts win chance",
+                             ("", "stronger"))
+        overlay.tick()
+        self.assertEqual(overlay.shown("order"), ["Beta", "Beta\n▲ stronger"])      # no stats; only where the strong one goes
+        overlay.toggle_details()
+        self.assertEqual(overlay.shown_order()[1], "Beta · Beta ▲  (▲ stronger)")
+        overlay.toggle_details()
+        auto.answer = Answer(BETTER, [Card("Beta", "B", 1, 1), Card("Alpha", "A", 2, 2)], (0,), "+4.00 pts win chance")
+        overlay.tick()
         self.assertEqual(overlay.headings["order"].cget("text"), "Best order: +4.00 pts win chance (simulated)")
         on[0] = False
         overlay.tick()

@@ -12,7 +12,10 @@ only show whether its result was possible (KNOWLEDGE.md).
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import random
+
 from .battle_capture import arrow, record
+from .combat import Battle
 from .card_file import plain_text
 from .game_log import Combat
 from .library import Library
@@ -137,6 +140,28 @@ def frame_at(recording, number):
         return Frame(end, {}, text, None, number, last)
     step = steps[number - 1]
     return Frame(step.boards, step.roles, step.text, arrow(step), number, last)
+
+
+OUTCOMES = {"win": "A", "loss": "B", "tie": None}   # what the viewer's "Find" offers -> Result.winner
+FIND_TRIES = 3000                                   # battles tried before saying the outcome never came up
+
+
+def find_outcome(setup, outcome, tries=FIND_TRIES, seed=None, stop=None):
+    """(recording, battles tried) of one battle of this fight that ended as asked ("win", "loss" or "tie", from
+    your side), or (None, battles tried) when none of `tries` random battles did: then it is very unlikely or
+    impossible, and the caller says so plainly. Battles stopped on a program error never count as a tie."""
+    wanted, rng = OUTCOMES[outcome], random.Random(seed)
+    tried = 0
+    while tried < tries and not (stop is not None and stop()):
+        tried += 1
+        pick = rng.randrange(1 << 30)
+        result = Battle(setup.minions, setup.warband_a, setup.warband_b, rng=random.Random(pick), **setup.options()).run()
+        if result.error or result.winner != wanted:
+            continue
+        recording = play(setup, pick)
+        if recording[3].winner == wanted and not recording[3].error:   # played again with the same seed: same ending
+            return recording, tried
+    return None, tried
 
 
 def attack_steps(recording):

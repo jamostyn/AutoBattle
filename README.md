@@ -51,7 +51,7 @@ Mac). Nothing else to install.
 - Build the app yourself: `bash build_mac.sh` (Mac) or `powershell -ExecutionPolicy Bypass -File build_exe.ps1` (Windows).
 
 ## Battle replay viewer
-In the Game replay tab: read a log (or open any saved game, test copy or raw Power.log with "Other file ..."), pick a turn, press "Watch this fight". Both boards show as cards with pictures (fetched into the card-data folder's `card_art/` when the app runs) and rules text; the attacker and target are outlined and joined by an arrow. "Play" runs a simulated fight step by step (play, pause, step, speed); "Simulate outcomes" fights the board many times and shows win/tie/loss counts and damage. These are the simulator's own numbers: a real game can only show what is possible, never the odds.
+In the Game replay tab: read a log (or open any saved game, test copy or raw Power.log with "Other file ..."), pick a turn, press "Watch this fight". Both boards show as cards with pictures (fetched into the card-data folder's `card_art/` when the app runs) and rules text; the attacker and target are outlined and joined by an arrow. "Play" runs a simulated fight step by step (play, pause, step, speed); "Simulate outcomes" fights the board many times and shows win/tie/loss counts and damage. "Show me a win / loss / tie" and "Find one" look through random battles of that fight for one that ended that way and play it (it says plainly when none came up). These are the simulator's own numbers: a real game can only show what is possible, never the odds.
 
 ## Saved game logs
 The game deletes its oldest logs each time it starts. The app and the
