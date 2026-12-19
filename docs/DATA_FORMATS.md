@@ -369,17 +369,25 @@ folder name, N = the game's number in that log). Written by `autobattle/game_rec
 overlay while it follows a log, or on demand from a saved log (Game replay tab "Save game records", or
 `python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped. Also by `autobattle/game_sweep.py`: at app start and every ~5 minutes it goes over ALL logs (the game's and the saved copies) and saves each game; `games/read_logs.state` (JSON, session -> [log size when last read, record version it was read into]; a bare size, written by earlier versions, counts as version 2) stops a log being read twice; a log read into an older record version is read once more, so every old game whose log is kept is upgraded without a click; a log written in the last 2 minutes is left to the overlay, a session marked "get rid of" is skipped. Games whose log is gone stay in their old version.
 
-Rules: written whole through a temp file and `os.replace`. A new record never replaces one holding more:
+Rules: written whole through a temp file (flushed to disk, read back and checked) and `os.replace`. A new record never replaces one holding more:
 compared as (complete, number of fights, fight-start stages + shown estimates, number of turns); a tie is
 rewritten; the older record's shown estimates are carried into the new one. An unreadable file is moved aside
-as `.bad`; a newer-version file is left alone. A file of another session/game is an error. An older-version file
+as `.bad` (`.bad-2`, ... if that name is taken; never over another); a newer-version file is left alone. A file of another session/game is an error. An older-version file
 this program reads (version 1 or 2) is replaced by a newer record only after a byte-checked copy of it is kept as
-`<session>_g<N>.v<old version>` (not `.json`, so the replay list does not show it twice; nothing is saved if the
-copy fails); the old record's `lobby_types` are carried over when the new one has none. Compare before
+`<session>_g<N>.v<old version>` (not `.json`, so the replay list does not show it twice). The copy is made from
+the bytes the comparison used, through a temp file read back and compared, then renamed; a copy of that name that
+holds something else is never overwritten: the next free `.v<old version>-2`, `-3`, ... is used; nothing is saved if
+the copy fails. Every write of a record happens under its lock file `<name>.json.lock` (exclusive create, holding its owner's mark; a
+second copy of the app waits up to 5 s, then leaves it for a later try; a lock older than 60 s, left by a program
+that stopped, is taken over), and the switch happens only if the file still holds the bytes read (else nothing is
+switched). A stop at any step leaves the old record readable; a full disk or a failed check leaves it as it was and
+the problem is shown in the main window's red notice line (copyable); the old record's `lobby_types` are carried over when the new one has none. Compare before
 switching (stored data is never lost in a conversion): every value the older
 record held must come back the same in the new one (compared as saved; only `version` may change, new fields
 may be added); if any differs, the old record stays and the new one is written beside it as
-`<session>_g<N>.v<new version>-differs`, and the first differing places are printed. Checked on all 22 inbox
+`<session>_g<N>.v<new version>-differs`, and the first differing places are printed. While any `-differs`
+file is in the games folder, every sweep says so in plain words in the main window's notice line (how many games,
+that the old ones are unchanged and still open, and where the new readings are). Checked on all 22 inbox
 games (version 2 saved by the previous program, then upgraded): none differed. Saved games are upgraded by the
 background sweep (above) and on demand ("Save game records" on the log, or the command line).
 A record's `stream` (null when the overlay saved it, which keeps no lines; an existing one is carried over) is

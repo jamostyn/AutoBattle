@@ -55,6 +55,6 @@ class LogSaver:
         try:
             self._save()
             self.problem = ""
-        except DataError as err:
+        except (DataError, OSError) as err:   # any disk problem is shown, never ends the saving quietly
             self.problem = str(err)
             print(err, file=sys.stderr)

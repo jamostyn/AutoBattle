@@ -1,9 +1,14 @@
 """Saved game records (game_record.py): made-up logs only."""
 
+import errno
 import json
+import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from autobattle import game_stream, game_record as gr
 from autobattle.export_game import export_game
@@ -203,6 +208,226 @@ class SaveTests(Case):
         path.write_text(json.dumps(data))
         with self.assertRaises(DataError):
             gr.save_record(self.record(), self.games)
+
+
+class Interrupted(BaseException):
+    """The program stopping at that point (not an error the code may catch)."""
+
+
+class UpgradeSafetyTests(Case):
+    """The v2 -> v3 upgrade of a saved record (code-standards "Converting stored data never loses any")."""
+
+    def setUp(self):
+        super().setUp()
+        self.new = gr.build_record(self.reader(game_lines()), 1, "S1")
+        old = json.loads(json.dumps(self.new))
+        old["version"] = 2
+        for turn in old["turns"]:
+            for key in ("events", "start", "end"):
+                del turn[key]
+        self.games.mkdir()
+        self.target = self.games / "S1_g1.json"
+        self.target.write_text(json.dumps(old))
+        self.before = self.target.read_bytes()
+
+    def fresh(self):
+        return json.loads(json.dumps(self.new))
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.games.iterdir()}
+
+    def assert_old_kept(self):
+        self.assertEqual(self.target.read_bytes(), self.before)
+        self.assertEqual(gr.load_record(self.target)["version"], 2)
+
+    def assert_upgraded_once(self):
+        self.assertEqual(gr.load_record(self.target)["version"], gr.VERSION)
+        copies = {n: b for n, b in self.files().items() if n.startswith("S1_g1.v2")}
+        self.assertEqual(copies, {"S1_g1.v2": self.before})
+        self.assertFalse([n for n in self.files() if n.endswith((".lock", gr.DIFFERS))])
+
+    def test_an_interruption_at_any_step_leaves_the_old_record_and_the_next_try_finishes(self):
+        """Catches: a stop between making the copy and switching (or mid-write) leaving no usable record,
+        a half-written copy taken for a whole one, or the next try making a second copy."""
+        real_write, real_replace = gr._write_temp, os.replace
+        steps = []
+
+        def count(kind, real):
+            def step(*args):
+                steps.append(kind)
+                return real(*args)
+            return step
+
+        with mock.patch.object(gr, "_write_temp", count("write", real_write)), \
+                mock.patch.object(gr.os, "replace", count("replace", real_replace)):
+            gr.save_record(self.fresh(), self.games)
+        self.assertEqual(steps, ["write", "replace", "write", "replace"])   # copy, then the new record
+        for stop in range(len(steps)):
+            for after in (False, True):
+                with self.subTest(stop=stop, after=after):
+                    for path in self.games.iterdir():
+                        path.unlink()
+                    self.target.write_bytes(self.before)
+                    calls = []
+
+                    def cut(real):
+                        def step(*args):
+                            calls.append(1)
+                            if len(calls) - 1 == stop and not after:
+                                raise Interrupted
+                            result = real(*args)
+                            if len(calls) - 1 == stop:
+                                raise Interrupted
+                            return result
+                        return step
+
+                    with mock.patch.object(gr, "_write_temp", cut(real_write)), \
+                            mock.patch.object(gr.os, "replace", cut(real_replace)), self.assertRaises(Interrupted):
+                        gr.save_record(self.fresh(), self.games)
+                    if stop < len(steps) - 1 or not after:
+                        self.assert_old_kept()
+                    gr.save_record(self.fresh(), self.games)
+                    self.assert_upgraded_once()
+
+    def test_a_copy_that_is_not_whole_stops_the_upgrade(self):
+        """Catches: switching to the new record after a damaged copy of the old one (or a damaged new file)."""
+        real = gr._write_temp
+        for bad in (1, 2):   # 1: the copy of the old record, 2: the new record
+            with self.subTest(bad=bad):
+                calls = []
+
+                def damaged(temp, data):
+                    calls.append(1)
+                    real(temp, data[:-5] if len(calls) == bad else data)
+
+                with mock.patch.object(gr, "_write_temp", damaged), self.assertRaises(DataError) as said:
+                    gr.save_record(self.fresh(), self.games)
+                self.assertIn("kept as it was", str(said.exception))
+                self.assert_old_kept()
+                self.assertFalse([n for n in self.files() if n.endswith((".tmp", ".lock"))])
+                if bad == 1:
+                    self.assertFalse((self.games / "S1_g1.v2").exists())
+
+    def test_a_full_disk_leaves_the_old_record_and_says_so(self):
+        """Catches: a full disk losing the old record, or a raw error instead of a plain message."""
+        for full in (1, 2):
+            with self.subTest(full=full):
+                calls, real = [], gr._write_temp
+
+                def write(temp, data):
+                    calls.append(1)
+                    if len(calls) == full:
+                        raise OSError(errno.ENOSPC, "No space left on device")
+                    real(temp, data)
+
+                with mock.patch.object(gr, "_write_temp", write), self.assertRaises(DataError) as said:
+                    gr.save_record(self.fresh(), self.games)
+                self.assertIn("kept as it was", str(said.exception))
+                self.assert_old_kept()
+
+    def test_an_older_copy_that_differs_is_never_overwritten(self):
+        """Catches: the old record's copy written over an earlier, different copy of that name (data lost)."""
+        earlier = self.games / "S1_g1.v2"
+        earlier.write_bytes(b"an earlier copy with other contents")
+        gr.save_record(self.fresh(), self.games)
+        self.assertEqual(earlier.read_bytes(), b"an earlier copy with other contents")
+        self.assertEqual((self.games / "S1_g1.v2-2").read_bytes(), self.before)
+        self.assertEqual(gr.load_record(self.target)["version"], gr.VERSION)
+
+    def test_opening_the_upgraded_record_again_changes_nothing(self):
+        """Catches: a second open upgrading again, making another copy, or rewriting the file."""
+        gr.save_record(self.fresh(), self.games)
+        after = self.files()
+        self.assertIsNone(gr.save_record(self.fresh(), self.games))
+        self.assertEqual(self.files(), after)
+        self.assert_upgraded_once()
+
+    def test_two_copies_of_the_app_at_once_upgrade_it_once(self):
+        """Catches: two programs upgrading one record together (two copies, a copy of the new record kept as
+        the old one, or one writing over the other)."""
+        start = threading.Barrier(2)
+        errors = []
+
+        def save():
+            start.wait()
+            try:
+                gr.save_record(self.fresh(), self.games)
+            except DataError as err:   # waiting too long for the other is allowed: it is tried again later
+                errors.append(err)
+
+        threads = [threading.Thread(target=save) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assert_upgraded_once()
+
+    def test_a_record_held_or_changed_by_another_program_is_not_written_over(self):
+        """Catches: a save ignoring another program's lock, never taking over a lock left by a closed one,
+        or switching after another program changed the file."""
+        lock = self.games / "S1_g1.json.lock"
+        lock.touch()
+        with mock.patch.object(gr, "LOCK_WAIT", 0.1), self.assertRaises(DataError):
+            gr.save_record(self.fresh(), self.games)
+        self.assert_old_kept()
+        os.utime(lock, (time.time() - gr.LOCK_STALE - 5,) * 2)   # left by a program that stopped
+        real = gr._write_temp
+
+        def other_program_writes(temp, data):
+            real(temp, data)
+            if temp.name.startswith("S1_g1.json."):
+                self.target.write_bytes(b"written by another program")
+
+        with mock.patch.object(gr, "_write_temp", other_program_writes), self.assertRaises(DataError):
+            gr.save_record(self.fresh(), self.games)
+        self.assertEqual(self.target.read_bytes(), b"written by another program")
+        self.assertFalse(lock.exists())
+
+    def test_a_first_save_waits_for_the_lock_too(self):
+        """Catches: the overlay and the sweep writing a new game's first record at once (the less complete
+        one could land last)."""
+        self.target.unlink()
+        (self.games / "S1_g1.json.lock").write_bytes(b"another program")
+        with mock.patch.object(gr, "LOCK_WAIT", 0.1), self.assertRaises(DataError):
+            gr.save_record(self.fresh(), self.games)
+        self.assertFalse(self.target.exists())
+
+    def test_a_record_with_missing_parts_or_that_cannot_be_read_is_never_lost(self):
+        """Catches: a damaged old record stopping the whole sweep with a raw error, or being written over."""
+        damaged = json.loads(self.before)
+        del damaged["combats"]
+        self.target.write_text(json.dumps(damaged))
+        kept = self.target.read_bytes()
+        gr.save_record(self.fresh(), self.games)
+        self.assertEqual((self.games / "S1_g1.bad").read_bytes(), kept)
+        self.assertEqual(gr.load_record(self.target)["version"], gr.VERSION)
+        self.target.write_bytes(self.before)
+        real = Path.read_bytes
+
+        def busy(path):
+            if path == self.target:
+                raise PermissionError(13, "held open by another program")
+            return real(path)
+
+        with mock.patch.object(Path, "read_bytes", busy), self.assertRaises(DataError):
+            gr.save_record(self.fresh(), self.games)
+        self.assert_old_kept()
+
+    def test_a_reading_that_differs_is_kept_beside_and_said_in_plain_words(self):
+        """Catches: a failed comparison never shown to the person (only printed where nobody looks)."""
+        old = json.loads(self.before)
+        old["turns"][0]["bought"] = [["Something else", "FAKE_OTHER"]]
+        self.target.write_text(json.dumps(old))
+        kept = self.target.read_bytes()
+        self.assertIsNone(gr.save_record(self.fresh(), self.games))
+        self.assertEqual(self.target.read_bytes(), kept)
+        found = gr.not_upgraded(self.games)
+        self.assertEqual([p.name for p in found], ["S1_g1.v3-differs"])
+        text = gr.not_upgraded_text(found, self.games)
+        self.assertIn("1 saved game was not upgraded", text)
+        self.assertIn("kept unchanged", text)
+        self.assertIn("S1_g1.v3-differs", text)
 
 
 class RecorderTests(Case):

@@ -1,5 +1,6 @@
 """Every game saved on its own (game_sweep.py): made-up logs and folders only."""
 
+import json
 import os
 import tempfile
 import threading
@@ -50,6 +51,24 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(len(self.sweep([log])), 1)
         self.assertEqual(gr.load_record(self.games / "S1_g1.json")["version"], gr.VERSION)
         self.assertEqual(self.sweep([log]), [])
+
+    def test_an_old_record_kept_because_the_new_reading_differs_is_said_at_every_sweep(self):
+        """Catches: a failed upgrade comparison never reaching the person (the app shows the sweep's problem)."""
+        log = self.log("S1", game_lines())
+        self.sweep([log])
+        target = self.games / "S1_g1.json"
+        old = gr.load_record(target)
+        old["version"] = 2
+        old["turns"][0]["bought"] = [["Something else", "FAKE_OTHER"]]
+        target.write_text(json.dumps(old))
+        kept = target.read_bytes()
+        (self.games / game_sweep.STATE_NAME).unlink()
+        for _ in range(2):   # the log is read once; the sentence stays while the new reading is beside it
+            with self.assertRaises(DataError) as said:
+                self.sweep([log])
+            self.assertIn("1 saved game was not upgraded", str(said.exception))
+            self.assertIn("S1_g1.v3-differs", str(said.exception))
+        self.assertEqual(target.read_bytes(), kept)
 
     def test_a_log_that_grew_is_read_again_and_the_unfinished_game_becomes_complete(self):
         """Catches: a game saved as unfinished and never completed once its end line was written."""

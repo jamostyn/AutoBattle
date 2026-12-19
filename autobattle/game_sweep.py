@@ -14,7 +14,8 @@ thread here: gui/log_saver.py decides when).
 - A log written to in the last QUIET seconds is skipped: its game is running and the overlay saves it (reading
   a 150 MB log every few minutes would be wasted work). It is read once the game has been quiet.
 - A log marked "get rid of" (log_archive) is skipped. A log that can't be read does not stop the others; the
-  first problem is raised at the end.
+  first problem is raised at the end, together with a plain sentence about any old record an upgrade left as
+  it was because the new reading differed (game_record.not_upgraded; said every run while those files exist).
 """
 
 import json
@@ -22,7 +23,7 @@ import os
 import time
 from pathlib import Path
 
-from .game_record import VERSION, convert_log
+from .game_record import VERSION, convert_log, not_upgraded, not_upgraded_text
 from .log_archive import ARCHIVE_DIR, GAMES_DIR, DROP, all_logs, load_decisions, session_of
 from .models import DataError
 
@@ -79,6 +80,8 @@ def record_all(logs=None, archive=ARCHIVE_DIR, games=GAMES_DIR, cards=None, now=
             _save_state(games, state)
         except DataError as problem:
             problems.append(str(problem))
-    if problems:
-        raise DataError(problems[0] + (f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""))
+    kept_old = not_upgraded_text(not_upgraded(games), games)   # said every run while such files are there
+    if problems or kept_old:
+        text = problems[0] + (f" (and {len(problems) - 1} more)" if len(problems) > 1 else "") if problems else ""
+        raise DataError("\n".join(filter(None, [text, kept_old])))
     return saved

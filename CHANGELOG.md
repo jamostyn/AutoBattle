@@ -4,6 +4,7 @@
 
 ## [0.1.23] - 2026-12-19
 - Trackpad two-finger scrolling now works everywhere on the Mac (and the mouse wheel in every scrolling part of the app).
+- Saved games are upgraded to a new record format that keeps every step of each turn. The old file of each game is kept beside it; a game that can't be upgraded safely is left as it was and named in the main window.
 
 ## [0.1.22] - 2026-12-18
 - Game replay shows every opponent each turn (hero, health, armor, tier, place, last board seen and its minion types) and your gold and tier on every refresh.

@@ -1409,6 +1409,19 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell.quit()
         self.assertEqual(len(self.saves), 2)
 
+    def test_a_problem_saving_games_is_shown_in_the_notice_line_and_goes_when_fixed(self):
+        """Catches: a record that could not be upgraded (or saved) told only where nobody looks."""
+        saver = SimpleNamespace(save=lambda: None, problem="")
+        shell = AppShell(self.top, FakePrompts(), self.above, backend=False, missing_text=lambda: None,
+                         game_running=lambda: False, preferences=self.preferences, saver=saver)
+        saver.problem = "1 saved game was not upgraded to the new record format"
+        shell.watch()
+        self.assertIn("not upgraded", shell.notice.cget("text"))
+        saver.problem = ""
+        shell.watch()
+        self.assertEqual(shell.notice.cget("text"), "")
+        shell.quit()
+
     def test_saving_beside_a_changed_library_is_told_once_and_stays_on_screen(self):
         """Catches: a message at every save, or nothing on screen about where the minions now go."""
         shell = self.shell()

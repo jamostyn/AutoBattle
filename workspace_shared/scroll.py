@@ -1,5 +1,5 @@
-"""Mouse wheel and trackpad scrolling for Tk windows: one part for every project (gesture
-scrolling in every Mac app, built once).
+"""Mouse wheel and trackpad scrolling for Tk windows: one part for every project (the user asked for
+gesture scrolling in every Mac app, built once).
 
 Tk 9 on a Mac sends two-finger trackpad scrolling only as <TouchpadScroll> (x and y pixels packed
 in %D), never as <MouseWheel>; a window that binds only the wheel ignores gestures. Windows gives
