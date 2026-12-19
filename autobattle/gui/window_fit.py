@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .copyable import read_only_text, set_text
+from .finger_scroll import STEP_PX, scroll_area
 
 SCREEN_MARGIN = (40, 100)   # pixels of the screen left for title bar, taskbar or dock
 MIN_CAP = (320, 240)        # a screen reported smaller than this is not believed
@@ -130,7 +131,8 @@ class ScrollArea(ttk.Frame):
     def __init__(self, parent, max_height=400, max_width=None):
         super().__init__(parent)
         self.max_height, self.max_width = max_height, max_width
-        self.canvas = tk.Canvas(self, highlightthickness=0, width=1, height=1)
+        self.canvas = tk.Canvas(self, highlightthickness=0, width=1, height=1, yscrollincrement=STEP_PX)
+        scroll_area(self.canvas)   # wheel and trackpad anywhere over the content (the body sits inside the canvas)
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.bar.set)
         if max_width is not None:

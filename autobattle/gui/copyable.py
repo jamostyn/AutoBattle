@@ -21,6 +21,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from .. import compat
+from .finger_scroll import scroll_area
 from ..copy_text import (DEFAULT_TABLE_FORMAT, MESSAGE_LINES, MESSAGE_WIDTH, canvas_texts, copied_note,
                          message_lines, table_copy, wrapped_line_count)
 
@@ -107,6 +108,7 @@ def read_only_text(parent, **options):
 def make_read_only(text):
     """Turn an existing tk.Text read-only and copyable (see read_only_text)."""
     text.configure(state="disabled", takefocus=True)
+    scroll_area(text)   # wheel and trackpad gestures (left to Tk where Tk scrolls a text box itself)
     text.bind("<Button-1>", lambda *_: text.focus_set(), add="+")   # a disabled text never takes focus itself
 
     def select_all():
@@ -328,6 +330,7 @@ def copyable_table(table):
         return "break"
 
     table.bind("<<Copy>>", copy_selected, add="+")
+    scroll_area(table)   # wheel and trackpad gestures (left to Tk where Tk scrolls a table itself)
     menu = tk.Menu(table, tearoff=False)
     under = {}
     menu.add_command(label="Copy row", command=lambda: under.get("row") and put_table(
@@ -364,6 +367,7 @@ def copyable_list(listbox):
             put_on_clipboard(listbox, text)
         return "break"
     listbox.bind("<<Copy>>", copy, add="+")
+    scroll_area(listbox)   # wheel and trackpad gestures (left to Tk where Tk scrolls a list itself)
     add_copy_menu(listbox, chosen)
     return listbox
 

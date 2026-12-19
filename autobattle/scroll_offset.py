@@ -2,7 +2,9 @@
 without a window: one pixel offset, moved by each wheel or trackpad event's own amount and clamped at both
 ends, so pushing past the top or bottom does nothing and the view never moves back and forth.
 
-`gui/finger_scroll.py` binds this to a canvas; every scrolling list of the app goes through it.
+`gui/finger_scroll.py` binds this to the canvases drawn as lists (cards, shops, rows), which move by single
+pixels. Every other scroll area (frames that scroll, tables, lists, text boxes, the battle drawing) uses the
+workspace's shared scroll part through `finger_scroll.scroll_area`: whole steps of about a line.
 
 What the events carry (Tk's own bindings use the same units):
 - Tk 9 (any platform) and Windows: <MouseWheel> delta is 120 per wheel notch (finer on some mice).
@@ -11,6 +13,10 @@ What the events carry (Tk's own bindings use the same units):
   high 16 bits, y in the low 16), and no <MouseWheel> for the same gesture.
 - Linux (X11): <Button-4> up and <Button-5> down, one notch each.
 """
+
+from workspace_shared import use_part
+
+_shared = use_part("scroll", "autobattle")   # the workspace's scroll part: <TouchpadScroll> decoding
 
 NOTCH = 120            # <MouseWheel> delta of one notch where deltas are scaled (Windows, Tk 9)
 NOTCH_PX = 60          # pixels one wheel notch moves
@@ -30,9 +36,7 @@ def wheel_pixels(delta, tk_version, mac, button=None):
 
 def touchpad_pixels(delta):
     """Pixels to move (positive = down) for one Tk 9 <TouchpadScroll> event: its vertical part, signed."""
-    dy = int(delta) & 0xFFFF
-    dy = dy - 0x10000 if dy >= 0x8000 else dy
-    return -dy
+    return -_shared.touchpad_dy(int(delta))
 
 
 class Offset:

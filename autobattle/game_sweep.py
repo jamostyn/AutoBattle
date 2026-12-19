@@ -5,8 +5,11 @@ goes over ALL the logs (the game's own and the saved copies, log_archive.all_log
 game in them (game_record.convert_log). It runs when the app starts and every few minutes after (no window, no
 thread here: gui/log_saver.py decides when).
 
-- Nothing is read twice: <games folder>/read_logs.state holds the size each log had when it was last read; a log
-  of the same size is skipped. A log that grew is read again (its running game is saved as incomplete, then
+- Nothing is read twice: <games folder>/read_logs.state holds, per log, [its size when last read, the record
+  version it was read into]; a log of the same size read into this program's version is skipped. A log read
+  by an older program (or with an older record version) is read again once, so its games are upgraded
+  (game_record.save_record keeps a checked copy of each older record). Older state files hold the size alone:
+  read as version 2. A log that grew is read again (its running game is saved as incomplete, then
   complete once the game-over line is there; a record is never replaced by less, game_record.save_record).
 - A log written to in the last QUIET seconds is skipped: its game is running and the overlay saves it (reading
   a 150 MB log every few minutes would be wasted work). It is read once the game has been quiet.
@@ -19,7 +22,7 @@ import os
 import time
 from pathlib import Path
 
-from .game_record import convert_log
+from .game_record import VERSION, convert_log
 from .log_archive import ARCHIVE_DIR, GAMES_DIR, DROP, all_logs, load_decisions, session_of
 from .models import DataError
 
@@ -32,7 +35,15 @@ def _load_state(folder):
         data = json.loads((Path(folder) / STATE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if isinstance(v, int)} if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    state = {}
+    for session, value in data.items():
+        if isinstance(value, int):
+            state[session] = [value, 2]   # written by earlier versions: records of version 2
+        elif isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) for v in value):
+            state[session] = value
+    return state
 
 
 def _save_state(folder, state):
@@ -60,11 +71,11 @@ def record_all(logs=None, archive=ARCHIVE_DIR, games=GAMES_DIR, cards=None, now=
             stat = Path(log).stat()
         except OSError:
             continue
-        if session in dropped or state.get(session) == stat.st_size or now() - stat.st_mtime < quiet:
+        if session in dropped or state.get(session) == [stat.st_size, VERSION] or now() - stat.st_mtime < quiet:
             continue
         try:
             saved += convert_log(log, games, cards)
-            state[session] = stat.st_size   # the size before reading: what grew meanwhile is read next time
+            state[session] = [stat.st_size, VERSION]   # the size before reading: what grew meanwhile is read next time
             _save_state(games, state)
         except DataError as problem:
             problems.append(str(problem))

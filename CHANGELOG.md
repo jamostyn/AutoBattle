@@ -1,6 +1,11 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.1.23] - 2026-12-19
+- Trackpad two-finger scrolling now works everywhere on the Mac (and the mouse wheel in every scrolling part of the app).
+
+## [0.1.22] - 2026-12-18
 - Game replay shows every opponent each turn (hero, health, armor, tier, place, last board seen and its minion types) and your gold and tier on every refresh.
 
 ## [0.1.21] - 2026-12-18

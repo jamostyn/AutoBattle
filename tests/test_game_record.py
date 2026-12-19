@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from autobattle import game_record as gr
+from autobattle import game_stream, game_record as gr
 from autobattle.export_game import export_game
 from autobattle.game_story import StoryReader, read_stories
 from autobattle.live_odds import OddsBoard, OddsEntry
@@ -64,6 +64,13 @@ class RoundTripTests(Case):
         self.assertEqual(len(from_record.fights), 2)
         with open(log) as lines:
             self.assertEqual(read_stories(lines), gr.read_stories(saved.path))
+        # Every line of the game is kept beside it, names replaced.
+        record = gr.load_record(saved.path)
+        kept = game_stream.read_stream(self.games / record["stream"]["file"])
+        self.assertEqual(len(kept.splitlines()), len(game_lines()))
+        self.assertEqual(record["stream"]["lines"], len(game_lines()))
+        self.assertNotIn("Tester", kept)
+        self.assertIn("PlayerName=Player1", kept)
 
     def test_a_field_only_a_newer_app_knows_is_skipped_and_a_missing_one_gets_its_default(self):
         """Catches: every saved game unreadable after an added field, read by either app."""
@@ -170,6 +177,22 @@ class SaveTests(Case):
         self.assertTrue(upgraded["turns"][0]["lobby"])
         self.assertEqual((self.games / "S1_g1.v1").read_bytes(), before)
         self.assertFalse((self.games / "S1_g1.bad").exists())
+
+    def test_an_upgrade_that_would_change_a_stored_value_keeps_the_old_record(self):
+        """Catches: an upgrade switching to a record that lost or changed a value the older one held
+        (stored data is never lost in a conversion)."""
+        old = self.record()
+        old["version"] = 2
+        old["turns"][0]["bought"] = [["Something else", "FAKE_OTHER"]]
+        self.games.mkdir()
+        target = self.games / "S1_g1.json"
+        target.write_text(json.dumps(old))
+        before = target.read_bytes()
+        self.assertIsNone(gr.save_record(self.record(), self.games))
+        self.assertEqual(target.read_bytes(), before)
+        beside = json.loads((self.games / "S1_g1.v3-differs").read_text())
+        self.assertEqual(beside["version"], gr.VERSION)
+        self.assertEqual(gr.differences(old, beside), ["turns[0].bought[0][0]", "turns[0].bought[0][1]"])
 
     def test_a_file_of_another_game_is_not_overwritten(self):
         other = self.record()
