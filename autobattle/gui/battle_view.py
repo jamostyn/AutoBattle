@@ -26,6 +26,7 @@ from ..replay_fight import (FIND_TRIES, OUTCOMES, card_lines, find_outcome, fram
                             setup_fight, simulate, attack_steps)
 from .copyable import SelectableText, copyable_canvas, read_only_text
 from .art_loader import ArtLoader, unavailable_note
+from .finger_scroll import STEP_PX, scroll_area
 from .widgets import PAD, in_background
 
 CELL_W, CELL_H, GAP = 130, 190, 8       # one card's space on the canvas, and between cards
@@ -149,8 +150,9 @@ class BattleViewer(ttk.Frame):
         # The drawing keeps its size (CANVAS_W x CANVAS_H); the window shows as much of it as fits and
         # scrolls the rest. The canvas itself asks for little, so it never sets the window's smallest size.
         self.canvas = tk.Canvas(stage, width=240, height=160, background="#181a22", highlightthickness=0,
-                                scrollregion=(0, 0, CANVAS_W, CANVAS_H))
+                                scrollregion=(0, 0, CANVAS_W, CANVAS_H), yscrollincrement=STEP_PX)
         copyable_canvas(self.canvas)
+        scroll_area(self.canvas)   # wheel and trackpad move the drawing up and down
         across = ttk.Scrollbar(stage, orient="horizontal", command=self.canvas.xview)
         down = ttk.Scrollbar(stage, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(xscrollcommand=across.set, yscrollcommand=down.set)

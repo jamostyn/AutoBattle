@@ -111,7 +111,7 @@ class AppShell:
             lambda: self.preferences.get(settings.AUTO_OPEN_OVERLAY), game_running or hearthstone_watch.game_running,
             self.overlay_is_open, self._open_overlay, self.close_overlay)
         self._job = None
-        self.saver, self.looks = saver or LogSaver(), 0
+        self.saver, self.looks, self.saver_text = saver or LogSaver(), 0, ""
         self.update_text = self.card_data_text = ""   # what the bottom-left line says besides the card problems
         self.copied_text, self._copied_job = "", None   # "Copied" for a moment after a table copy
         if card_updates is None and card_data_source.set_up():
@@ -211,7 +211,10 @@ class AppShell:
             self.root.after_idle(lambda: self.prompts.info(self.aside_text))
 
     def refresh_notice(self):
-        text = "\n".join(filter(None, [self.aside_text, self.missing_text()]))
+        """The red line under the menu (copyable): saved-aside library, missing card data, and the last problem
+        saving the game logs and records (e.g. an upgrade that kept an old record as it was)."""
+        self.saver_text = getattr(self.saver, "problem", "") or ""
+        text = "\n".join(filter(None, [self.aside_text, self.missing_text(), self.saver_text]))
         self.notice.configure(text=text or "")
         if not text:
             self.notice.pack_forget()
@@ -344,6 +347,8 @@ class AppShell:
             self.looks += 1
             if self.looks % SAVE_EVERY == 0:
                 self.saver.save()   # games get saved with the overlay closed or off, and after the game quit
+            if (getattr(self.saver, "problem", "") or "") != self.saver_text:   # set on the saver's own thread
+                self.refresh_notice()
         finally:   # a failure in one look (shown by the app) never stops the looks that follow
             self._job = self.root.after(hearthstone_watch.CHECK_SECONDS * 1000, self.watch)
 

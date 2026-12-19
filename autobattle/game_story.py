@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, field
 
 from . import opponents
+from .game_stream import Streams
+from .turn_events import TurnEvents
 from .board_now import Seen, tavern_entities, tavern_spell_entities
 from .game_log import BATTLEGROUNDS, LINE, LogReader, _int
 
@@ -68,6 +70,9 @@ class Turn:
     lobby: list = field(default_factory=list)      # opponents.Rival: every player as this turn's fight began
     opponent_player: int = 0                       # the log's number of the player you fought (0: unknown)
     refresh_log: list = field(default_factory=list)  # [gold before or None, your tier], one per counted refresh
+    events: list = field(default_factory=list)     # every shop-phase step in order (turn_events.py; dicts)
+    start: dict = field(default_factory=dict)      # board, hand, gold, player and hero tags at the turn's start
+    end: dict = field(default_factory=dict)        # the same as the fight begins
 
 
 @dataclass
@@ -86,8 +91,11 @@ class GameStory:
 class StoryReader(LogReader):
     """The normal reader, plus each game's turns. Feed it one line at a time."""
 
-    def __init__(self):
+    def __init__(self, keep_lines=False):
         self.stories = []
+        self.streams = Streams() if keep_lines else None   # every line of each game (game_stream.py)
+        self.steps = TurnEvents(self)
+        self._time = ""
         self.turn = None     # the Turn being filled
         self.story = None
         self._pending_attack = None
@@ -106,12 +114,15 @@ class StoryReader(LogReader):
         self.story = None
         self.turn = None
         self._tavern_ids, self._refresh_seen = frozenset(), False
+        self.steps.open = None
         self._options = []  # offered hero entities, named when the first fight starts
 
     # --- following the log -------------------------------------------------
     def feed(self, line):
         was_combat = self.in_combat
         super().feed(line)
+        if self.streams is not None:
+            self.streams.add(line, self.games)
         if self.game_type not in BATTLEGROUNDS or self.me is None:
             return
         match = LINE.match(line)
@@ -122,7 +133,7 @@ class StoryReader(LogReader):
             self.stories.append(self.story)
             self.turn = Turn(1)
             self.story.turns.append(self.turn)
-        body = match.group("body")
+        body, self._time = match.group("body"), match.group("time")
         if self.combat_number == 0:
             self._note_hero_option()
         if self.in_combat and not was_combat:
@@ -139,6 +150,7 @@ class StoryReader(LogReader):
             # At the top level after an action: look until a new tavern is in
             # place, so one shows even if you never act again this turn.
             self._tavern_due = not self._note_tavern()
+        self.steps.line(body, self._time, self.turn)
         action = ACTION.match(body)
         if not action:
             return
@@ -172,6 +184,8 @@ class StoryReader(LogReader):
         ids = frozenset(e["id"] for e in shop + spells)
         new = bool(ids - self._tavern_ids)
         if new:
+            why = "refresh" if self._refresh_seen else ("turn" if not self.turn.taverns else "other")
+            self.steps.shop_shown(shop, spells, self._time, self.turn, why)
             self.turn.taverns.append([Seen(self._name(e), e["card"]) for e in shop])
             self.turn.tavern_spells.append([Seen(self._name(e), e["card"]) for e in spells])
             if self._refresh_seen:
@@ -183,6 +197,7 @@ class StoryReader(LogReader):
 
     def _combat_starts(self):
         self._note_tavern()
+        self.steps.fight_starts(self._time, self.turn)
         self._refresh_seen = self._tavern_due = False  # nothing new came before the fight
         self._boards_taken = False
         hero = self._hero(self.me)

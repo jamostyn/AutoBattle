@@ -156,10 +156,11 @@ def run(path, dev=False):
     else:
         loaded = bool(library.catalog)
     card_data_check.told_at_start(loaded)
-    LogSaver().save()  # copy the game's logs before the game deletes old ones (log_archive.py)
+    saver = LogSaver()   # the ONE saver: the window shows its problems (AppShell.refresh_notice)
+    saver.save()  # copy the game's logs before the game deletes old ones (log_archive.py)
     preferences = settings.Settings()   # the ONE copy: two would save over each other's choices
     notebook = build_app(root, library, prompts, preferences=preferences)
-    shell = AppShell(root, prompts, notebook, card_problems=problems, preferences=preferences)
+    shell = AppShell(root, prompts, notebook, card_problems=problems, preferences=preferences, saver=saver)
     library.on_aside = shell.saved_aside
     if dev:
         add_dev_features(shell)

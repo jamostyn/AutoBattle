@@ -155,6 +155,41 @@ class StoryTests(unittest.TestCase):
         self.assertEqual((second.number, second.result, second.damage), (2, "lost", 7))
         self.assertEqual(second.attacks[0][2], "opponent")
 
+    def test_every_shop_step_is_kept_in_order_with_gold_and_the_board_after(self):
+        """Catches: a shop step lost or out of order, gold before/after wrong, a play or a move missing
+        its place, a shop shown without its minions' state, the turn's start/end state missing."""
+        lines = story_log()
+        at = lines.index(f"{P}TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION ")
+        lines[at:at] = [
+            f"{P}BLOCK_START BlockType=PLAY Entity={ref(20, 'FAKE_1', 'Pebble', ME)} EffectCardId=x EffectIndex=0 "
+            f"Target=0 SubOption=-1",
+            f"{P}    TAG_CHANGE Entity=20 tag=ZONE value=PLAY ",
+            f"{P}    TAG_CHANGE Entity=20 tag=ZONE_POSITION value=1 ",
+            f"{P}BLOCK_END",
+            f"{P}BLOCK_START BlockType=MOVE_MINION Entity={ref(20, 'FAKE_1', 'Pebble', ME)} EffectCardId=x "
+            f"EffectIndex=0 Target=0 SubOption=-1",
+            f"{P}    TAG_CHANGE Entity=20 tag=ZONE_POSITION value=2 ",
+            f"{P}BLOCK_END",
+        ]
+        turn = read_stories(lines)[0].turns[0]
+        self.assertEqual([e["kind"] for e in turn.events],
+                         ["shop", "power", "buy", "refresh", "refresh", "shop", "level", "sell", "refresh",
+                          "shop", "play", "move"])
+        level = turn.events[6]
+        self.assertEqual((level["gold"], level["card"]), ([5, 2], "TB_BaconShopTechUp02_Button"))
+        buy = turn.events[2]
+        self.assertEqual((buy["target"], buy["to"]), ([20, "FAKE_1"], ["HAND", 1]))
+        play, move = turn.events[-2:]
+        self.assertEqual((play["from"], play["to"], play["board"]), (["HAND", 1], ["PLAY", 1], [[20, "FAKE_1", 1, 1]]))
+        self.assertEqual(move["to"], ["PLAY", 2])
+        self.assertEqual([m["card_id"] for m in turn.events[0]["minions"]], ["FAKE_1", "FAKE_2"])
+        self.assertEqual(turn.events[0]["minions"][0]["attack"], 1)
+        self.assertEqual([e["why"] for e in turn.events if e["kind"] == "shop"], ["turn", "refresh", "refresh"])
+        self.assertEqual(turn.start["gold"], 5)
+        self.assertEqual([m["card_id"] for m in turn.end["board"]], ["FAKE_1"])
+        self.assertEqual(turn.end["player"]["RESOURCES_USED"], "3")
+        self.assertTrue(all(e["t"] for e in turn.events))
+
     def test_every_player_at_each_fight_and_the_gold_before_each_refresh(self):
         """Catches: a player missing or read from a fight copy, the wrong opponent number, your gold read
         after the refresh was paid, or the tier of another moment."""

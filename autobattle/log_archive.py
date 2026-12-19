@@ -27,6 +27,8 @@ from .models import DataError
 ARCHIVE_DIR = logs_dir()  # the ONE setting for the saved logs: see data_folder.py
 # Where saved game records (game_record.py) go: next to logs/ and exports/, in the data folder.
 GAMES_DIR = ARCHIVE_DIR.parent / "games"
+# Where the turn replay's search results go (dev only, R152; autobattle/dev_only/turn_job.py), beside games/.
+TURN_REPLAYS_DIR = ARCHIVE_DIR.parent / "turn-replays"
 CHUNK = 4 << 20   # bytes copied per read
 DECISIONS_NAME = "decisions.json"
 KEEP, DROP = "keep", "drop"
