@@ -525,7 +525,7 @@ class LogReader:
         mine = duos.you[0] if duos.you_first else duos.you[1]
         self.combats.append(Combat(self.games, self.combat_number, time, mine, duos.opponent[0], self.build))
 
-    def _player_tag(self, controller, tag):
+    def player_tag(self, controller, tag):
         """A player's own tag: the latest change (written by player name), else the value in the
         Player block at CREATE_GAME; None if neither exists."""
         changed = self.player_tags.get(self.names.get(controller), {}).get(tag)
@@ -534,9 +534,22 @@ class LogReader:
     def _hero_tag(self, number, tag):
         """A tag on a player's own hero entity, the one made first (later ones are this game's board copies
         of it); None if that hero does not carry the tag."""
+        hero = self.leaderboard_hero(number)
+        return hero["tags"].get(tag) if hero is not None else None
+
+    def leaderboard_hero(self, number):
+        """A player's own hero object: the first made with that player number (PLAYER_ID; later ones are
+        fight copies of it). The game keeps its health, tier and place current all game (opponents.py).
+        None if there is none."""
+        number = str(number)
         heroes = [e for e in self.entities.values()
                   if e["tags"].get("CARDTYPE") == "HERO" and e["tags"].get(HERO_NUMBER_TAG) == number]
-        return min(heroes, key=lambda e: e["id"])["tags"].get(tag) if heroes else None
+        return min(heroes, key=lambda e: e["id"]) if heroes else None
+
+    def player_numbers(self):
+        """Every player number a hero object carries in this game."""
+        return sorted({int(e["tags"][HERO_NUMBER_TAG]) for e in self.entities.values()
+                       if e["tags"].get("CARDTYPE") == "HERO" and e["tags"].get(HERO_NUMBER_TAG, "").isdigit()})
 
     def _fights_first(self, mate):
         """Whether your board enters first ("1") or your teammate's ("0"); None if the log never said.
@@ -544,7 +557,7 @@ class LogReader:
         tag is missing, but the heroes carry the same flag): you if your hero says 1, your teammate first if
         the teammate's hero says 1. CHECKED: all 6 combats that needed this (the first fight after each
         reconnect) agree with which board really fought first (tag BACON_CURRENT_COMBAT_PLAYER_ID)."""
-        first = self._player_tag(self.me, FIGHTS_FIRST_TAG)
+        first = self.player_tag(self.me, FIGHTS_FIRST_TAG)
         if first is not None:
             return first
         mine = self._hero_tag(self.me, FIGHTS_FIRST_TAG)
@@ -612,9 +625,9 @@ class LogReader:
         are named by your player tags (values: player numbers); each board is read from its copy (_copy_groups).
         Order a team's boards enter: yours by BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT (1: you first,
         0: your teammate), the opposing team's: NEXT_OPPONENT_PLAYER_ID's board first."""
-        mate = self._player_tag(self.me, TEAMMATE_TAG)
-        facing = self._player_tag(self.me, NEXT_OPPONENT_TAG)
-        facing_mate = self._player_tag(self.me, NEXT_OPPONENT_MATE_TAG)
+        mate = self.player_tag(self.me, TEAMMATE_TAG)
+        facing = self.player_tag(self.me, NEXT_OPPONENT_TAG)
+        facing_mate = self.player_tag(self.me, NEXT_OPPONENT_MATE_TAG)
         groups, mine = self._copy_groups()
         if not all(p in groups for p in (mate, facing, facing_mate)) or len({mate, facing, facing_mate}) < 3:
             return None

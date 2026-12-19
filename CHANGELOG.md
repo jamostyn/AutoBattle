@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.1.22] - 2026-12-18
+- Game replay shows every opponent each turn (hero, health, armor, tier, place, last board seen and its minion types) and your gold and tier on every refresh.
+
 ## [0.1.21] - 2026-12-18
 - Tables now copy as real tables that paste into Word, Excel and email.
 
