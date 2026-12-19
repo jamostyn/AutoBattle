@@ -1,5 +1,7 @@
 """Game replay tab: pick a game log, then a game and a turn; shows the
-taverns seen, buys, sells, level-ups, the fight and its result. Each log
+taverns seen, buys, sells, level-ups, the fight and its result (page "Turn"),
+every player as the fight began (page "Opponents") and your refreshes with
+the gold before each (page "Refreshes"; rows from opponents.py). Each log
 can be marked keep / get rid of (undecided until the user marks it)."""
 
 import tkinter as tk
@@ -14,11 +16,12 @@ from ..game_story import describe_game, describe_turn, read_stories, turn_summar
 from ..log_archive import (ARCHIVE_DIR, DECISION_LABELS, DROP, KEEP, all_logs, delete_dropped,
                            load_decisions, session_of, set_decision, still_there)
 from ..models import DataError
+from .. import opponents
 from .copyable import CopyableStatus, copyable_table, read_only_text
 from .battle_view import BattleViewer
 from .best_order_window import BestOrderWindow, open_order_window
 from .widgets import PAD, in_background, button_row, guarded, open_beside, open_dialog
-from .window_fit import limit_panes
+from .window_fit import ScrollArea, limit_panes
 
 
 
@@ -50,6 +53,22 @@ def _cards():
         return {}
 
 
+# Column widths of the Opponents and Refreshes tables (pixels; unnamed columns hold numbers). The tables sit in
+# scroll areas that ask for at most TABLE_ROOM (width, height), so these widths never widen the replay pane:
+# its pages ask about as much as the old 40-character turn text did.
+NUMBER_WIDTH = 50
+LOBBY_WIDTHS = {"Player": 150, "Hero": 130, "Hero power": 130, "Health": 100, "Last board seen": 300,
+                "Minion types": 160}
+TABLE_ROOM = (260, 120)   # 8 rows of at least 15 px plus the headings are always taller
+TABLE_ROWS = 8   # a solo or Duos lobby is 8 players
+REFRESH_WIDTHS = {"Refresh": 80, "Gold before": 110, "Tier": 80}
+
+
+def table_room_is_full(headings, widths):
+    """Whether a table's columns are at least TABLE_ROOM wide, so its scroll area asks exactly TABLE_ROOM."""
+    return sum(widths.get(h, NUMBER_WIDTH) for h in headings) >= TABLE_ROOM[0]
+
+
 SHOW_ALL = "all"
 RECORD_LABEL = "saved game"
 EXPORT_TITLE = "Choose the folder for test copies"
@@ -61,7 +80,7 @@ class ReplayTab(ttk.Frame):
     def __init__(self, parent, prompts, logs=all_logs, read=_read_file, names=_card_names,
                  archive=ARCHIVE_DIR, export=export_game, dialog=open_dialog, viewer=BattleViewer,
                  games=GAMES_DIR, convert=convert_log, pick_folder=None, folders=export_folder,
-                 beside=open_beside, orderer=BestOrderWindow):
+                 beside=open_beside, orderer=BestOrderWindow, cards=None):
         super().__init__(parent, padding=PAD)
         self.prompts = prompts
         self.archive = archive
@@ -80,6 +99,9 @@ class ReplayTab(ttk.Frame):
         self.read = read
         self.load_names = names
         self.names = None      # card id -> name, loaded on first use
+        self.load_cards = cards or _cards   # the card file, for minion types and hero power names
+        self.cards = self.powers = None     # loaded on first use
+        self.lobby_note = tk.StringVar()
         self.logs = []
         self.labels = []   # the list's lines, kept here: a combobox hands a lone line back as one string
         self.stories = []
@@ -132,15 +154,45 @@ class ReplayTab(ttk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.show_selected())
         copyable_table(self.tree)
-        right = ttk.Frame(body)
-        self.text = read_only_text(right, wrap="word", width=40, height=8)
-        text_bar = ttk.Scrollbar(right, orient="vertical", command=self.text.yview)
+        right = self.pages = ttk.Notebook(body)
+        turn_page = ttk.Frame(right)
+        self.text = read_only_text(turn_page, wrap="word", width=1, height=8)
+        text_bar = ttk.Scrollbar(turn_page, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=text_bar.set)
         text_bar.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
+        right.add(turn_page, text="Turn")
+        lobby_page = ttk.Frame(right)
+        CopyableStatus(lobby_page, textvariable=self.lobby_note, foreground="gray", wraplength=TABLE_ROOM[0],
+                       justify="left").pack(side="bottom", fill="x")
+        self.lobby = self._table(lobby_page, opponents.LOBBY_HEADINGS, LOBBY_WIDTHS)
+        right.add(lobby_page, text="Opponents")
+        refresh_page = ttk.Frame(right)
+        self.refreshes = self._table(refresh_page, opponents.REFRESH_HEADINGS, REFRESH_WIDTHS)
+        right.add(refresh_page, text="Refreshes")
         body.add(left, stretch="never")
         body.add(right, stretch="always")
         limit_panes(body)   # a divider never squeezes a pane below its controls
+
+    @staticmethod
+    def _table(parent, headings, widths):
+        """A copyable table in a scroll area that asks for at most TABLE_ROOM: a table asks for the sum of its
+        column widths, so the area scrolls sideways (and down) instead of widening the pane. Columns keep
+        their widths (none stretch), so the table never asks again for more after a resize."""
+        area = ScrollArea(parent, max_height=TABLE_ROOM[1], max_width=TABLE_ROOM[0])
+        area.pack(side="top", fill="both", expand=True)
+        table = ttk.Treeview(area.body, columns=headings, show="headings", height=TABLE_ROWS,
+                             selectmode="extended")
+        for heading in headings:
+            table.heading(heading, text=heading)
+            table.column(heading, width=widths.get(heading, NUMBER_WIDTH), minwidth=NUMBER_WIDTH, stretch=False)
+        table.pack(side="left", fill="both", expand=True)
+        copyable_table(table)
+        # Ask for the table's room now: a page not yet shown gets no <Configure>, so its area would ask 1 x 1
+        # until first shown and the window's smallest size would change then. Every table is wider and taller
+        # than TABLE_ROOM (table_room_is_full), so this is what the area measures later too.
+        area.canvas.configure(width=TABLE_ROOM[0], height=TABLE_ROOM[1])
+        return table
 
     def refresh(self):
         """Look for game logs again (newest first), each with its mark,
@@ -347,9 +399,26 @@ class ReplayTab(ttk.Frame):
         g, t = map(int, chosen[0][1:].split("t"))
         if self.names is None:
             self.names = self.load_names()
-        self._show(describe_turn(self.stories[g].turns[t], self.names))
+        turns = self.stories[g].turns
+        self._show(describe_turn(turns[t], self.names))
+        if self.cards is None:
+            self.cards = self.load_cards()
+            self.powers = opponents.power_names(self.cards)
+        self._fill(self.lobby, opponents.lobby_rows(turns, t, self.names, self.cards, self.powers))
+        self._fill(self.refreshes, opponents.refresh_rows(turns[t]))
+        self.lobby_note.set(opponents.lobby_note(turns[t]))
+
+    @staticmethod
+    def _fill(table, rows):
+        table.delete(*table.get_children())
+        for row in rows:
+            table.insert("", "end", values=row)
 
     def _show(self, lines):
+        """The Turn page's text; the tables are emptied (a game, or nothing, is chosen) until a turn fills them."""
+        for table in (self.lobby, self.refreshes):
+            self._fill(table, [])
+        self.lobby_note.set("Pick a turn to see every player as its fight began.")
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.insert("1.0", "\n".join(lines))
@@ -358,3 +427,7 @@ class ReplayTab(ttk.Frame):
     def shown_text(self):
         """What the text pane shows (for tests)."""
         return self.text.get("1.0", "end").rstrip("\n")
+
+    def table_rows(self, table):
+        """A table's rows as lists of text (for tests)."""
+        return [list(map(str, table.item(i, "values"))) for i in table.get_children()]

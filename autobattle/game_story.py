@@ -14,13 +14,15 @@ How the log shows the shop phase (checked on the owner's logs, 2026-12-10):
 - The heroes you are offered are put in your hand at the game's start (4
   in one log read by eye). Their "can be drafted" tag is not kept on all of
   them, so any hero of yours seen in your hand before the first fight counts.
-- Only your own shop phase is in your log; opponents' are not.
+- Only your own shop phase is in your log; opponents' are not. What it does tell about every player
+  (health, tier, place, hero power) and your gold at each refresh: opponents.py.
 - At the end of a fight the winner's hero attacks the loser's hero.
 """
 
 import re
 from dataclasses import dataclass, field
 
+from . import opponents
 from .board_now import Seen, tavern_entities, tavern_spell_entities
 from .game_log import BATTLEGROUNDS, LINE, LogReader, _int
 
@@ -63,6 +65,9 @@ class Turn:
     result: str = ""                               # "won", "lost", "tie", or "" if not seen
     damage: int = 0                                # damage the winner's hero dealt
     combat_number: int = 0                         # this combat in LogReader's count (0: none)
+    lobby: list = field(default_factory=list)      # opponents.Rival: every player as this turn's fight began
+    opponent_player: int = 0                       # the log's number of the player you fought (0: unknown)
+    refresh_log: list = field(default_factory=list)  # [gold before or None, your tier], one per counted refresh
 
 
 @dataclass
@@ -91,6 +96,7 @@ class StoryReader(LogReader):
         self._tavern_due = False             # look at the tavern once the current action ends
         self._boards_taken = False           # this fight's boards are in the turn (empty ones too)
         self._options = []                   # offered hero entities (named at the first fight)
+        self._refresh_gold = [None, 0]       # your gold and tier when the refresh being made was clicked
         super().__init__()
 
     def _new_game(self):
@@ -148,6 +154,8 @@ class StoryReader(LogReader):
             # One click can write up to three refresh blocks (seen: one, the new
             # tavern, then two more). So a refresh is counted when a new
             # tavern shows up after a refresh block (see _note_tavern).
+            if not self._refresh_seen:   # the click's first block: gold not yet paid
+                self._refresh_gold = opponents.gold_now(self)
             self._refresh_seen = True
         else:
             level = LEVEL_UP.match(button)
@@ -168,6 +176,7 @@ class StoryReader(LogReader):
             self.turn.tavern_spells.append([Seen(self._name(e), e["card"]) for e in spells])
             if self._refresh_seen:
                 self.turn.refreshes += 1
+                self.turn.refresh_log.append(list(self._refresh_gold))
                 self._refresh_seen = False
         self._tavern_ids = ids
         return new
@@ -183,6 +192,7 @@ class StoryReader(LogReader):
             self.story.hero_options = [self._name(e) for e in self._options]
             self.turn.tier = _int(hero["tags"], "PLAYER_TECH_LEVEL", self.turn.tier) or self.turn.tier
         self.turn.combat_number = self.combat_number
+        self.turn.lobby = opponents.read_lobby(self)
 
     def _note_hero_option(self):
         """Before the first fight: the entity being described or changed, if
@@ -229,6 +239,7 @@ class StoryReader(LogReader):
         self.turn.opponent_warband = [self._on_board(e) for e in sorted(theirs, key=order)]
         hero = self._hero(self._other_player())
         self.turn.opponent = self._name(hero) if hero is not None else ""
+        self.turn.opponent_player = opponents.fight_opponent(hero)
 
     def _combat_ends(self):
         fight = self.combats[-1] if self.combats else None
@@ -334,7 +345,9 @@ def describe_turn(turn, names=None):
     names = names or {}
     cards = lambda seen: ", ".join(_label(s, names) for s in seen) or "nothing"
     lines = [turn_summary(turn), ""]
-    lines.append(f"Refreshes: {turn.refreshes}" + (
+    gold = [g for g, _ in turn.refresh_log]
+    paid = f" (gold before each: {', '.join('?' if g is None else str(g) for g in gold)})" if gold else ""
+    lines.append(f"Refreshes: {turn.refreshes}{paid}" + (
         f"; levelled up to tier {', '.join(map(str, turn.levelled_to))}" if turn.levelled_to else ""))
     lines.append("Taverns seen:")
     spells = turn.tavern_spells + [[]] * (len(turn.taverns) - len(turn.tavern_spells))

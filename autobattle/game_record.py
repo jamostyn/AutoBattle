@@ -27,6 +27,7 @@ Command line:  python3 -m autobattle.game_record [session or file] [--all] [--li
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 from dataclasses import asdict, dataclass, fields
@@ -37,10 +38,12 @@ from .board_now import Seen
 from .export_game import choose_log
 from .game_log import DUOS_GAME_TYPES, Combat, DuosCombat, LoggedMinion, LoggedSide
 from .game_story import GameStory, Minion, StoryReader, Turn, trimmed_turns
+from .opponents import Rival
 from .log_archive import GAMES_DIR, all_logs, session_of
 from .models import DataError
 
-FORMAT, VERSION = "autobattler-game-record", 1
+FORMAT, VERSION = "autobattler-game-record", 2
+READS = (1, 2)   # versions this program loads; 1 lacks the per-turn lobby and refresh gold
 BATTLETAG = re.compile(r"\w+#\d{3,}")
 SUFFIX = ".json"
 
@@ -71,6 +74,12 @@ class _Names:
         self.used.add(item.card_id)
         return [self.clean(item.name, item.card_id), item.card_id, item.attack, item.health]
 
+    def rival(self, item):
+        """A lobby row: the fields of opponents.Rival in their order (DATA_FORMATS "Game record")."""
+        self.used.add(item.hero)
+        return [item.player, item.hero, self.clean(item.hero_name, item.hero), item.hero_power, item.health,
+                item.armor, item.tier, item.place, item.triples, item.role]
+
     def clean(self, name, card_id):
         return card_id if name in self.banned or BATTLETAG.search(name or "") else name
 
@@ -95,6 +104,9 @@ def _turn_dict(turn, names):
         "opponent_warband": [names.minion(m) for m in turn.opponent_warband],
         "attacks": [[names.minion(a), names.minion(d), side] for a, d, side in turn.attacks],
         "result": turn.result, "damage": turn.damage, "combat_number": turn.combat_number,
+        "lobby": [names.rival(r) for r in turn.lobby],
+        "opponent_player": turn.opponent_player,
+        "refresh_log": [list(r) for r in turn.refresh_log],
     }
 
 
@@ -201,7 +213,9 @@ def _turn(data):
                 [Seen(*s) for s in data["bought"]], [Seen(*s) for s in data["sold"]],
                 list(data["levelled_to"]), data["refreshes"], mini(data["warband"]), data["opponent"],
                 mini(data["opponent_warband"]), [(Minion(*a), Minion(*d), side) for a, d, side in data["attacks"]],
-                data["result"], data["damage"], data["combat_number"])
+                data["result"], data["damage"], data["combat_number"],
+                [Rival(*row) for row in data.get("lobby", ())], data.get("opponent_player", 0),
+                [list(r) for r in data.get("refresh_log", ())])
 
 
 def record_story(record):
@@ -237,8 +251,9 @@ def load_record(path):
         raise DataError(f"Could not read the saved game {path}: {err}") from err
     if not isinstance(record, dict) or record.get("format") != FORMAT:
         raise DataError(f"{path} is not a saved game of this program.")
-    if record.get("version") != VERSION:
-        raise DataError(f"{path} is saved in version {record.get('version')!r}; this program reads version {VERSION}.")
+    if record.get("version") not in READS:
+        raise DataError(f"{path} is saved in version {record.get('version')!r}; this program reads versions "
+                        f"{', '.join(map(str, READS))}.")
     return record
 
 
@@ -288,9 +303,14 @@ def save_record(record, folder=GAMES_DIR):
             if (old["session"], old["game"]) != (record["session"], record["game"]):
                 raise DataError(f"{target} holds another game than the one being saved; nothing was saved.")
             _carry_odds(record, old)
+            older = old["version"] < record["version"]
+            if older:   # an upgrade keeps what only the old one knew
+                record["lobby_types"] = record["lobby_types"] or old.get("lobby_types", [])
             # A tie in size is rewritten (a better reader may have made the new one); less is never.
             if _amount(record) < _amount(old) or record == old:
                 return None
+            if older:
+                _keep_old_version(target, old["version"])
     temp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")   # own name: two writers never share one
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -300,6 +320,21 @@ def save_record(record, folder=GAMES_DIR):
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not save the game record {target}: {err}") from err
     return target
+
+
+def _keep_old_version(target, version):
+    """Before an older-version record is replaced, keep a checked copy of it (<name>.v<N>; not a .json,
+    so the replay list does not show it twice). Raises DataError if the copy can't be made whole."""
+    kept = target.with_suffix(f".v{version}")
+    if kept.is_file() and kept.read_bytes() == target.read_bytes():
+        return
+    try:
+        shutil.copyfile(target, kept)
+        whole = kept.read_bytes() == target.read_bytes()
+    except OSError as err:
+        raise DataError(f"Could not keep a copy of the older saved game {target}: {err}; nothing was saved.") from err
+    if not whole:
+        raise DataError(f"The copy of the older saved game {target} is not whole; nothing was saved.")
 
 
 @dataclass

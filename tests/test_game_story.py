@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from autobattle import export_folder
@@ -11,6 +12,7 @@ from tests.helpers import FakePrompts, hidden_root
 from tests.test_import import P, entity, ref
 
 ME, SHOP = 7, 15
+RIVAL, RIVAL_OUT = 4, 9   # the player you fight, and one who is out after turn 1
 
 
 def button(entity_id, card, name, target=None):
@@ -30,7 +32,17 @@ def story_log():
         "D 00:00:00.0000000 GameState.DebugPrintGame() - GameType=GT_BATTLEGROUNDS",
         f"{P}CREATE_GAME",
         f"{P}    Player EntityID=2 PlayerID={ME} GameAccountId=[hi=123 lo=4]",
+        f"{P}        tag=RESOURCES value=5",
         f"{P}    Player EntityID=3 PlayerID={SHOP} GameAccountId=[hi=0 lo=0]",
+        f"D 00:00:00.0000000 GameState.DebugPrintGame() - PlayerID={ME}, PlayerName=Tester",
+        # Every player's own (leaderboard) hero, made first; the game keeps its tags current.
+        *entity(4, "FAKE_HERO_D", CONTROLLER=SHOP, CARDTYPE="HERO", ZONE="SETASIDE", PLAYER_ID=RIVAL_OUT,
+                HEALTH=30, DAMAGE=25, PLAYER_TECH_LEVEL=2, PLAYER_LEADERBOARD_PLACE=3, HERO_POWER=503),
+        *entity(5, "FAKE_HERO_A", CONTROLLER=SHOP, CARDTYPE="HERO", ZONE="SETASIDE", PLAYER_ID=ME,
+                HEALTH=30, DAMAGE=4, PLAYER_TECH_LEVEL=1, PLAYER_LEADERBOARD_PLACE=2, HERO_POWER=501),
+        *entity(6, "FAKE_HERO_B", CONTROLLER=SHOP, CARDTYPE="HERO", ZONE="SETASIDE", PLAYER_ID=RIVAL,
+                HEALTH=30, ARMOR=5, PLAYER_TECH_LEVEL=3, PLAYER_LEADERBOARD_PLACE=1, PLAYER_TRIPLES=1,
+                HERO_POWER=502),
         # The heroes offered: two in your hand (one is played); one in another hand is not yours.
         *entity(8, "FAKE_HERO_C", CONTROLLER=ME, CARDTYPE="HERO", ZONE="HAND"),
         *entity(9, "FAKE_HERO_A", CONTROLLER=ME, CARDTYPE="HERO", ZONE="HAND"),
@@ -61,6 +73,8 @@ def story_log():
         f"{P}TAG_CHANGE Entity={ref(22, 'FAKE_3', 'Moss', SHOP)} tag=ZONE value=PLAY ",
         button(93, "TB_BaconShopTechUp02_Button", "Tavern Tier 2"),
         f"{P}TAG_CHANGE Entity=10 tag=PLAYER_TECH_LEVEL value=2 ",
+        f"{P}TAG_CHANGE Entity=5 tag=PLAYER_TECH_LEVEL value=2 ",
+        f"{P}TAG_CHANGE Entity=Tester tag=RESOURCES_USED value=3 ",
         f"{P}BLOCK_END",
         button(94, "TB_BaconShop_DragSell", "Drag To Sell", (120, "FAKE_1", "Pebble")),
         f"{P}BLOCK_END",
@@ -77,7 +91,7 @@ def story_log():
         # The fight's boards are made once the combat view is on (as in the game).
         *entity(120, "FAKE_1", CONTROLLER=ME, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1, ATK=3, HEALTH=4),
         *entity(130, "FAKE_9", CONTROLLER=SHOP, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1, ATK=2, HEALTH=2),
-        *entity(11, "FAKE_HERO_B", CONTROLLER=SHOP, CARDTYPE="HERO", ZONE="PLAY"),
+        *entity(11, "FAKE_HERO_B", CONTROLLER=SHOP, CARDTYPE="HERO", ZONE="PLAY", PLAYER_ID=RIVAL),
         f"{P}TAG_CHANGE Entity={ref(11, 'FAKE_HERO_B', 'Rival Fake', SHOP)} tag=ZONE value=PLAY ",
         f"{P}TAG_CHANGE Entity={ref(130, 'FAKE_9', 'Thorn', SHOP)} tag=ZONE value=PLAY ",
         f"{P}BLOCK_START BlockType=ATTACK Entity={ref(120, 'FAKE_1', 'Pebble', ME)} EffectCardId=x",
@@ -87,6 +101,7 @@ def story_log():
         f"{P}BLOCK_START BlockType=ATTACK Entity={ref(10, 'FAKE_HERO_A', 'Captain Fake', ME)} EffectCardId=x",
         f"{P}BLOCK_END",
         f"{P}TAG_CHANGE Entity=GameEntity tag=BOARD_VISUAL_STATE value=1 ",
+        f"{P}TAG_CHANGE Entity=4 tag=DAMAGE value=30 ",   # knocked out in another fight
         # A hero card in your hand after the first fight is not a hero you were offered.
         *entity(14, "FAKE_HERO_E", CONTROLLER=ME, CARDTYPE="HERO", ZONE="HAND"),
         # Turn 2: straight into a fight that is lost.
@@ -140,6 +155,23 @@ class StoryTests(unittest.TestCase):
         self.assertEqual((second.number, second.result, second.damage), (2, "lost", 7))
         self.assertEqual(second.attacks[0][2], "opponent")
 
+    def test_every_player_at_each_fight_and_the_gold_before_each_refresh(self):
+        """Catches: a player missing or read from a fight copy, the wrong opponent number, your gold read
+        after the refresh was paid, or the tier of another moment."""
+        first, second = self.stories[0].turns
+        self.assertEqual([(r.player, r.place, r.role) for r in first.lobby],
+                         [(RIVAL, 1, ""), (ME, 2, "you"), (RIVAL_OUT, 3, "")])
+        rival = first.lobby[0]
+        self.assertEqual((rival.hero, rival.health, rival.armor, rival.tier, rival.triples, rival.hero_power),
+                         ("FAKE_HERO_B", 30, 5, 3, 1, 502))
+        self.assertEqual(first.lobby[1].health, 26)
+        self.assertEqual((first.opponent_player, second.opponent_player), (RIVAL, RIVAL))
+        self.assertEqual(first.refresh_log, [[5, 1], [2, 2]])
+        self.assertEqual([r.health for r in second.lobby if r.player == RIVAL_OUT], [0])
+        # Read from the player's own hero, never a fight copy of it (its name is learnt later, so not compared).
+        self.assertIn(replace(rival, hero_name="Rival Fake"), second.lobby)
+        self.assertIn("Refreshes: 2 (gold before each: 5, 2)", describe_turn(first)[2])
+
     def test_text_uses_card_file_names_for_hidden_cards(self):
         """Catches: a hidden card showing its id when the card file knows its name,
         or a part of the turn missing from the text."""
@@ -157,7 +189,7 @@ class StoryTests(unittest.TestCase):
 
 class ReplayTabTests(unittest.TestCase):
     def test_pick_a_turn(self):
-        """Catches: the tab not listing games and turns, or not showing the chosen turn."""
+        """Catches: the tab not listing games and turns, or not showing the chosen turn, its players or refreshes."""
         from autobattle.gui.replay_tab import ReplayTab
         stories = read_stories(line + "\n" for line in story_log())
         prompts = FakePrompts()
@@ -168,16 +200,23 @@ class ReplayTabTests(unittest.TestCase):
         log.write_text("")
         tab = ReplayTab(hidden_root(), prompts, logs=lambda: [log],
                         read=lambda path: (stories, None), names=lambda: {"FAKE_HIDDEN": "Fern"},
-                        archive=Path(folder.name))
+                        archive=Path(folder.name), cards=dict)
         self.assertEqual(tab.log_choice.get(), "Session/Power.log  [undecided]")
         tab.read_chosen(background=False)
         self.assertEqual(len(tab.tree.get_children("g0")), 2)
         tab.tree.selection_set("g0t0")
         tab.show_selected()
         self.assertIn("Moss, Fern", tab.shown_text())
-        tab.tree.selection_set("g0")  # the game itself: its hero choice
+        # The Opponents and Refreshes pages: every player at the fight, your refreshes with their gold.
+        self.assertEqual([row[1] for row in tab.table_rows(tab.lobby)],
+                         [f"Player {RIVAL} (fought now)", "You", f"Player {RIVAL_OUT}"])
+        self.assertEqual(tab.table_rows(tab.refreshes), [["1", "5", "1"], ["2", "2", "2"]])
+        self.assertEqual([tab.pages.tab(page, "text") for page in tab.pages.tabs()],
+                         ["Turn", "Opponents", "Refreshes"])
+        tab.tree.selection_set("g0")  # the game itself: its hero choice; no turn, so the tables are empty
         tab.show_selected()
         self.assertIn("Offered: Other Fake, Captain Fake", tab.shown_text())
+        self.assertEqual((tab.table_rows(tab.lobby), tab.table_rows(tab.refreshes)), ([], []))
         tab.destroy()
 
     def test_save_a_test_copy_button(self):
