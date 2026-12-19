@@ -371,15 +371,20 @@ overlay while it follows a log, or on demand from a saved log (Game replay tab "
 
 Rules: written whole through a temp file and `os.replace`. A new record never replaces one holding more:
 compared as (complete, number of fights, fight-start stages + shown estimates, number of turns); a tie is
-rewritten; the older record's shown estimates are carried into the new one. An unreadable or older-version
-file is moved aside as `.bad`; a newer-version file is left alone. A file of another session/game is an error.
+rewritten; the older record's shown estimates are carried into the new one. An unreadable file is moved aside
+as `.bad`; a newer-version file is left alone. A file of another session/game is an error. An older-version file
+this program reads (version 1) is replaced by a newer record only after a byte-checked copy of it is kept as
+`<session>_g<N>.v1` (not `.json`, so the replay list does not show it twice; nothing is saved if the copy fails);
+the old record's `lobby_types` are carried over when the new one has none. Saved games are upgraded on demand
+("Save game records" on the log, or the command line); the background sweep does not read an old log again.
 A game that never ends (crash, disconnect) is saved with `"complete": false` when the next game starts or the
 log closes. Built only from the existing readers (`StoryReader` = `LogReader` + turns); loading gives back the
 same `Combat`, `DuosCombat` and `Turn` objects (`replay_file.read_replay` and the replay tab read a `.json`
 like a log; checked: all 14 games of the two inbox logs give identical fights and stories, 81 fights, and the
 inbox check lines are the same from records as from logs).
 
-Fields (version 1; a reader refuses a newer version):
+Fields (version 2, R141; this program reads versions 1 and 2 and refuses a newer one; app 0.1.21 and older read
+only version 1 and leave a version-2 file alone):
 - `format` "autobattler-game-record", `version` 1, `session`, `game`, `complete`, `mode` ("solo" / "duos"),
   `build`, `hero` (card id), `hero_name`, `hero_options` (names), `placement` (PLAYER_LEADERBOARD_PLACE of your
   hero at game over, 0 if not logged; UNCHECKED meaning), `anomaly` (card id of an anomaly on your side, "" if
@@ -392,9 +397,16 @@ Fields (version 1; a reader refuses a newer version):
 - `turns`: one per turn (empty trailing ones dropped): `number`, `tier`, `taverns` (each shop seen: [name, card
   id] rows), `tavern_spells`, `bought`, `sold`, `levelled_to`, `refreshes`, `warband` / `opponent_warband`
   ([name, card id, attack, health] rows as the fight began), `opponent` (hero name), `attacks` ([attacker row,
-  defender row, "you"/"opponent"]), `result` ("won" / "lost" / "tie" / ""), `damage`, `combat_number`.
-- A new field gets a default and no new `version` (a higher one sets every older record aside as `.bad`). Apps from
-  R86 on skip fields they don't know; earlier apps can't read a record that has one.
+  defender row, "you"/"opponent"]), `result` ("won" / "lost" / "tie" / ""), `damage`, `combat_number`;
+  version 2 adds (version-1 turns load with the defaults): `lobby` (every player as this turn's fight began,
+  ordered by place: [player number, hero card id, hero name, hero power card number (dbfId; 0 = not logged),
+  health left (armor not counted), armor, tavern tier, leaderboard place, triples, role "you" / "teammate" / ""];
+  default []), `opponent_player` (the log's number of the player fought; default 0), `refresh_log` (one
+  [gold before the refresh or null, your tavern tier] per counted refresh; default []). Rows are lists in this
+  fixed order; a later column goes at the end.
+- A new field gets a default. A new `version` (as R141's 2) needs `game_record.READS` to keep every older version
+  it can load, or those records would be set aside as `.bad`. Apps from R86 on skip fields they don't know;
+  earlier apps can't read a record that has one.
 - `combats`: one per fight: `game`, `number`, `time`, `build`, `teams_unread`, `you` and `opponent` (the logged
   side: `tier`, `hero_card`, `minions` / `hand` ({card_id, attack, health, keywords, tier, values, attached
   [{card, count, values}] = enchantments incl. Dark Gifts, parts, creation}), `player_cards`, hero health /
@@ -461,6 +473,18 @@ Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
   minion is usually named first in a `PowerTaskList` or `DebugPrintOptions`
   line (median 0.03 s after it appears, against 6 s from `GameState` lines
   only; checked 2026-12-10, all 6 logs give the same combats and names as before).
+- Every player (R141; checked on the 6 inbox logs, 22 games, 9 solo and 13 Duos, 189 fights): each player has
+  ONE own hero object, the first hero object made with that player's number (`PLAYER_ID`); later hero objects with
+  the number are fight copies. The game keeps its tags current all game: `HEALTH` - `DAMAGE` = health left,
+  `ARMOR` (left out when 0), `PLAYER_TECH_LEVEL`, `PLAYER_LEADERBOARD_PLACE` (in Duos teammates share a place),
+  `PLAYER_TRIPLES`, `HERO_POWER` (the hero power's card number; 115 of 115 named by the card file). 1512 of 1512
+  player readings at fight start had them. `NEXT_OPPONENT_PLAYER_ID` is on your own hero only, so who fought whom
+  elsewhere is not in the log; other players' fights show only as their health going down. Boards: only of fights
+  you are in. Other players' shops, buys, gold and tavern spells: not in the log. Opponents' trinkets / quest
+  rewards: only on the side that fights you (12 trinkets, 1 quest reward in the 189 fights). No anomaly in the 22
+  games. Your gold: `RESOURCES` - `RESOURCES_USED` + `TEMP_RESOURCES` on your player (player block or TAG_CHANGE by
+  name); at a refresh button's first block it is the gold before paying (the click's further blocks repeat it);
+  known for 408 of 408 counted refreshes. Read by `autobattle/opponents.py`.
 - `GameState.DebugPrintGame() - PlayerID=7, PlayerName=<name>`: which name
   belongs to which player. Gem bonuses (`BACON_BLOODGEMBUFFATKVALUE`,
   `BACON_BLOODGEMBUFFHEALTHVALUE`, 0 = none) come in TAG_CHANGE lines naming

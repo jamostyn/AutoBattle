@@ -123,14 +123,20 @@ def label_width(values, least=10):
 class ScrollArea(ttk.Frame):
     """A frame (`body`) whose long content scrolls, never cutting what is beside it. The area asks for
     the body's width and, up to `max_height`, its height; beyond that a scrollbar appears. Buttons that must
-    stay visible go outside the area. When the area is bigger than the body, the body is stretched to fill it."""
+    stay visible go outside the area. When the area is bigger than the body, the body is stretched to fill it.
+    With `max_width` it also asks for at most that width and scrolls sideways beyond it (a wide table in a
+    narrow pane)."""
 
-    def __init__(self, parent, max_height=400):
+    def __init__(self, parent, max_height=400, max_width=None):
         super().__init__(parent)
-        self.max_height = max_height
+        self.max_height, self.max_width = max_height, max_width
         self.canvas = tk.Canvas(self, highlightthickness=0, width=1, height=1)
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.bar.set)
+        if max_width is not None:
+            self.across = ttk.Scrollbar(self, orient="horizontal", command=self.canvas.xview)
+            self.canvas.configure(xscrollcommand=self.across.set)
+            self.across.pack(side="bottom", fill="x")
         self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.body = ttk.Frame(self.canvas)
@@ -151,7 +157,8 @@ class ScrollArea(ttk.Frame):
         width, height = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
         if (width, height) != self._asked:
             self._asked = (width, height)
-            self.canvas.configure(width=width, height=min(height, self.max_height),
+            asked = width if self.max_width is None else min(width, self.max_width)
+            self.canvas.configure(width=asked, height=min(height, self.max_height),
                                   scrollregion=(0, 0, width, height))
             self.stretch()
 

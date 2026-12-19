@@ -3,6 +3,7 @@ Windows payloads, choice of writer) and the write flow with a stand-in widget, a
 without a window. RealClipboardTest writes to the real clipboard and reads it back;
 it runs only with WS_REAL_CLIPBOARD=1 on a Mac or Windows (a project's GitHub CI),
 never in the agent sandbox."""
+import gc
 import os
 import subprocess
 import sys
@@ -161,6 +162,10 @@ class RealClipboardTest(unittest.TestCase):
     def test_write_then_read(self):
         import tkinter as tk
         root = tk.Tk()
+        # Cleanups run last-in first-out: destroy the window, then free it here on the main thread.
+        # Left alone, a background thread started by a later test can end up freeing it, and Tcl
+        # aborts the whole run ("async handler deleted by the wrong thread", exit 134 on a Mac).
+        self.addCleanup(gc.collect)
         self.addCleanup(root.destroy)
         root.update()
         plain = "Name\tZoë\nAge\t12"

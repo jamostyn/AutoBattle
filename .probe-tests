@@ -1,4 +1,5 @@
-tests.test_copyable.CopyableWindowTests
-tests.test_gui.OverlayInTheAppTests
-tests.test_dev_mode
-tests.test_clipboard
+tests.test_game_story.ReplayTabTests.test_pick_a_turn
+tests.test_window_sizes.ReplayWindowTests
+tests.test_window_sizes.MainWindowTests
+tests.test_game_story.ReplayTabTests.test_pick_a_turn
+tests.test_game_story.ReplayTabTests.test_pick_a_turn

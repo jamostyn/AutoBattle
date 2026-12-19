@@ -148,6 +148,29 @@ class SaveTests(Case):
         with self.assertRaises(DataError):
             gr.load_record(target)
 
+    def test_a_version_1_record_loads_and_is_upgraded_keeping_a_checked_copy(self):
+        """Catches: an older record refused or set aside, its turns not given the new fields' defaults,
+        the upgrade dropping what only the old one held, or no copy of it kept before it is replaced."""
+        old = self.record()
+        old["version"] = 1
+        old["lobby_types"] = ["BEAST"]
+        for turn in old["turns"]:
+            for key in ("lobby", "opponent_player", "refresh_log"):
+                del turn[key]
+        self.games.mkdir()
+        target = self.games / "S1_g1.json"
+        target.write_text(json.dumps(old))
+        before = target.read_bytes()
+        story = gr.record_story(gr.load_record(target))
+        self.assertEqual((story.turns[0].lobby, story.turns[0].opponent_player, story.turns[0].refresh_log),
+                         ([], 0, []))
+        self.assertEqual(gr.save_record(self.record(), self.games), target)
+        upgraded = gr.load_record(target)
+        self.assertEqual((upgraded["version"], upgraded["lobby_types"]), (gr.VERSION, ["BEAST"]))
+        self.assertTrue(upgraded["turns"][0]["lobby"])
+        self.assertEqual((self.games / "S1_g1.v1").read_bytes(), before)
+        self.assertFalse((self.games / "S1_g1.bad").exists())
+
     def test_a_file_of_another_game_is_not_overwritten(self):
         other = self.record()
         other["game"] = 1
