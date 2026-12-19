@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+- Two-finger trackpad scrolling and the mouse wheel now work in every scrolling part of the app: the effect form, the Tavern odds page, the Replay tables, the battle drawing, and every table, list and text box.
+
+## [0.1.22] - 2026-12-18
 - Game replay shows every opponent each turn (hero, health, armor, tier, place, last board seen and its minion types) and your gold and tier on every refresh.
 
 ## [0.1.21] - 2026-12-18

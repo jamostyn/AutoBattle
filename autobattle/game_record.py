@@ -37,13 +37,14 @@ from . import vocabulary as V
 from .board_now import Seen
 from .export_game import choose_log
 from .game_log import DUOS_GAME_TYPES, Combat, DuosCombat, LoggedMinion, LoggedSide
+from . import game_stream
 from .game_story import GameStory, Minion, StoryReader, Turn, trimmed_turns
 from .opponents import Rival
 from .log_archive import GAMES_DIR, all_logs, session_of
 from .models import DataError
 
-FORMAT, VERSION = "autobattler-game-record", 2
-READS = (1, 2)   # versions this program loads; 1 lacks the per-turn lobby and refresh gold
+FORMAT, VERSION = "autobattler-game-record", 3
+READS = (1, 2, 3)   # versions this program loads; 1 lacks the per-turn lobby and refresh gold, 2 the shop steps
 BATTLETAG = re.compile(r"\w+#\d{3,}")
 SUFFIX = ".json"
 
@@ -107,7 +108,24 @@ def _turn_dict(turn, names):
         "lobby": [names.rival(r) for r in turn.lobby],
         "opponent_player": turn.opponent_player,
         "refresh_log": [list(r) for r in turn.refresh_log],
+        "events": turn.events, "start": turn.start, "end": turn.end,
     }
+
+
+def _event_ids(turn, used):
+    """Card ids the turn's steps name (so the record's `names` covers them)."""
+    for event in turn.events:
+        used.add(event.get("card", ""))
+        for row in (*event.get("minions", ()), *event.get("spells", ())):
+            used.add(row["card_id"])
+        for row in (*event.get("board", ()), *event.get("hand", ()), *event.get("made", ())):
+            used.add(row[1])
+        if event.get("target"):
+            used.add(event["target"][1])
+    for state in (turn.start, turn.end):
+        for row in (*state.get("board", ()), *state.get("hand", ())):
+            used.add(row["card_id"])
+    used.discard("")
 
 
 def _lobby_types(turns, cards):
@@ -174,7 +192,10 @@ def build_record(reader, game, session="", cards=None, odds=None):
         "players": players,
         "turns": [_turn_dict(t, names) for t in turns],
         "combats": entries,
+        "stream": None,   # the game's every line, compressed (game_stream.py); set when saved
     }
+    for turn in turns:
+        _event_ids(turn, names.used)
     record["names"] = {i: names.clean(reader.card_names[i], i) for i in sorted(names.used)
                        if reader.card_names.get(i)}
     if BATTLETAG.search(json.dumps(record)):
@@ -215,7 +236,8 @@ def _turn(data):
                 mini(data["opponent_warband"]), [(Minion(*a), Minion(*d), side) for a, d, side in data["attacks"]],
                 data["result"], data["damage"], data["combat_number"],
                 [Rival(*row) for row in data.get("lobby", ())], data.get("opponent_player", 0),
-                [list(r) for r in data.get("refresh_log", ())])
+                [list(r) for r in data.get("refresh_log", ())],
+                list(data.get("events", ())), dict(data.get("start") or {}), dict(data.get("end") or {}))
 
 
 def record_story(record):
@@ -303,6 +325,8 @@ def save_record(record, folder=GAMES_DIR):
             if (old["session"], old["game"]) != (record["session"], record["game"]):
                 raise DataError(f"{target} holds another game than the one being saved; nothing was saved.")
             _carry_odds(record, old)
+            if not record.get("stream") and old.get("stream"):   # e.g. saved by the overlay, which keeps no lines
+                record["stream"] = old["stream"]
             older = old["version"] < record["version"]
             if older:   # an upgrade keeps what only the old one knew
                 record["lobby_types"] = record["lobby_types"] or old.get("lobby_types", [])
@@ -310,16 +334,48 @@ def save_record(record, folder=GAMES_DIR):
             if _amount(record) < _amount(old) or record == old:
                 return None
             if older:
+                changed = differences(old, json.loads(json.dumps(record)))   # as saved: tuples become lists
+                if changed:   # an upgrade may only add: the new one is kept beside, the old one stays
+                    _write(folder / f"{target.stem}.v{record['version']}-differs", record)
+                    print(f"{target.name}: not upgraded, the new reading differs at {', '.join(changed[:3])}; "
+                          f"kept the old record, the new one beside it.", file=sys.stderr)
+                    return None
                 _keep_old_version(target, old["version"])
-    temp = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")   # own name: two writers never share one
+    _write(target, record)
+    return target
+
+
+def _write(target, record):
+    temp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")   # two writers never share one
     try:
-        folder.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
         os.replace(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not save the game record {target}: {err}") from err
-    return target
+
+
+# What an upgrade may change in what the older record held (code-standards "Converting stored data never loses
+# any": everything else must come back with the same value). New fields are always allowed.
+UPGRADE_CHANGES = ("version",)
+
+
+def differences(old, new, path=""):
+    """Where `new` does not hold `old`'s value (paths like "turns[3].bought"); fields only `new` has are fine."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        found = []
+        for key, value in old.items():
+            if not path and key in UPGRADE_CHANGES:
+                continue
+            here = f"{path}.{key}" if path else key
+            found += differences(value, new[key], here) if key in new else [here]
+        return found
+    if isinstance(old, list) and isinstance(new, list):
+        if len(old) != len(new):
+            return [path]
+        return [d for i, (a, b) in enumerate(zip(old, new)) for d in differences(a, b, f"{path}[{i}]")]
+    return [] if old == new else [path]
 
 
 def _keep_old_version(target, version):
@@ -349,6 +405,10 @@ def _save(reader, game, session, cards, odds, folder):
     record = build_record(reader, game, session, cards, odds)
     if record is None:
         return None
+    if getattr(reader, "streams", None) is not None:   # the game's every line, written before the record
+        name = Path(folder) / record_name(session, game)
+        record["stream"] = game_stream.save_stream(reader.streams, game, reader.player_names,
+                                                   Path(folder) / game_stream.stream_name(name))
     path = save_record(record, folder)
     return Saved(path, game, record["complete"], path.stat().st_size if path else 0)
 
@@ -356,7 +416,7 @@ def _save(reader, game, session, cards, odds, folder):
 def convert_log(log, folder=GAMES_DIR, cards=None, session=None):
     """Read one whole log and save a record of every game in it (the finished ones complete, the others
     marked incomplete). Returns the Saved of each game. Raises DataError if the log can't be read."""
-    reader = StoryReader()
+    reader = StoryReader(keep_lines=True)
     try:
         with open(log, encoding="utf-8", errors="replace") as lines:
             for line in lines:

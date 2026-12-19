@@ -367,25 +367,32 @@ Where: ONE setting, `GAMES_DIR` in `autobattle/log_archive.py` (`<data folder>/g
 folder name, N = the game's number in that log). Written by `autobattle/game_record.py` when the game-over line
 (`TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE`, once per game, CHECKED on 6 real games) is read, by the
 overlay while it follows a log, or on demand from a saved log (Game replay tab "Save game records", or
-`python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped. Also by `autobattle/game_sweep.py`: at app start and every ~5 minutes it goes over ALL logs (the game's and the saved copies) and saves each game; `games/read_logs.state` (JSON, session -> log size when last read) stops a log being read twice, a log written in the last 2 minutes is left to the overlay, a session marked "get rid of" is skipped.
+`python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped. Also by `autobattle/game_sweep.py`: at app start and every ~5 minutes it goes over ALL logs (the game's and the saved copies) and saves each game; `games/read_logs.state` (JSON, session -> [log size when last read, record version it was read into]; a bare size, written by earlier versions, counts as version 2) stops a log being read twice; a log read into an older record version is read once more, so every old game whose log is kept is upgraded without a click; a log written in the last 2 minutes is left to the overlay, a session marked "get rid of" is skipped. Games whose log is gone stay in their old version.
 
 Rules: written whole through a temp file and `os.replace`. A new record never replaces one holding more:
 compared as (complete, number of fights, fight-start stages + shown estimates, number of turns); a tie is
 rewritten; the older record's shown estimates are carried into the new one. An unreadable file is moved aside
 as `.bad`; a newer-version file is left alone. A file of another session/game is an error. An older-version file
-this program reads (version 1) is replaced by a newer record only after a byte-checked copy of it is kept as
-`<session>_g<N>.v1` (not `.json`, so the replay list does not show it twice; nothing is saved if the copy fails);
-the old record's `lobby_types` are carried over when the new one has none. Saved games are upgraded on demand
-("Save game records" on the log, or the command line); the background sweep does not read an old log again.
+this program reads (version 1 or 2) is replaced by a newer record only after a byte-checked copy of it is kept as
+`<session>_g<N>.v<old version>` (not `.json`, so the replay list does not show it twice; nothing is saved if the
+copy fails); the old record's `lobby_types` are carried over when the new one has none. Compare before
+switching (stored data is never lost in a conversion): every value the older
+record held must come back the same in the new one (compared as saved; only `version` may change, new fields
+may be added); if any differs, the old record stays and the new one is written beside it as
+`<session>_g<N>.v<new version>-differs`, and the first differing places are printed. Checked on all 22 inbox
+games (version 2 saved by the previous program, then upgraded): none differed. Saved games are upgraded by the
+background sweep (above) and on demand ("Save game records" on the log, or the command line).
+A record's `stream` (null when the overlay saved it, which keeps no lines; an existing one is carried over) is
+carried into a newer record that lacks it.
 A game that never ends (crash, disconnect) is saved with `"complete": false` when the next game starts or the
 log closes. Built only from the existing readers (`StoryReader` = `LogReader` + turns); loading gives back the
 same `Combat`, `DuosCombat` and `Turn` objects (`replay_file.read_replay` and the replay tab read a `.json`
 like a log; checked: all 14 games of the two inbox logs give identical fights and stories, 81 fights, and the
 inbox check lines are the same from records as from logs).
 
-Fields (version 2, R141; this program reads versions 1 and 2 and refuses a newer one; app 0.1.21 and older read
-only version 1 and leave a version-2 file alone):
-- `format` "autobattler-game-record", `version` 1, `session`, `game`, `complete`, `mode` ("solo" / "duos"),
+Fields (version 3; this program reads versions 1, 2 and 3 and refuses a newer one; app 0.1.21 and older
+read only version 1, 0.1.22 only 1 and 2, and leave a newer file alone):
+- `format` "autobattler-game-record", `version` (3), `session`, `game`, `complete`, `mode` ("solo" / "duos"),
   `build`, `hero` (card id), `hero_name`, `hero_options` (names), `placement` (PLAYER_LEADERBOARD_PLACE of your
   hero at game over, 0 if not logged; UNCHECKED meaning), `anomaly` (card id of an anomaly on your side, "" if
   none; UNCHECKED: no inbox game had one), `lobby_types` + `lobby_types_inferred` true (the single-type
@@ -404,6 +411,30 @@ only version 1 and leave a version-2 file alone):
   default []), `opponent_player` (the log's number of the player fought; default 0), `refresh_log` (one
   [gold before the refresh or null, your tavern tier] per counted refresh; default []). Rows are lists in this
   fixed order; a later column goes at the end.
+  Version 3 adds (`autobattle/turn_events.py`; older turns load with empty ones, meaning "recorded before
+  version 3"): `events` (every step of your shop phase in order, as objects: `t` the log line's time, `kind`
+  (buy, buy_spell, sell, refresh, level, freeze, hero_power, play (a card from hand: minion, spell, triple
+  reward), move (board rearranged), power (any other top-level game block, e.g. the damage-cap update), shop (a
+  new shop shown)), `block` (PLAY / MOVE_MINION / POWER), `card` and `id` (the acting card), `from` and `to`
+  ([zone, position] before and after; for buy / sell the bought or sold card's), `target` ([id, card id] or
+  null: spell and battlecry targets, the bought or sold card), `sub` (the option picked, -1 none), `gold`
+  ([before, after]; null where the log had not said), `made` ([id, card id, zone, position] of every card the
+  step put in your hand or on your board: golden copies, Discover picks, tokens), `board` / `hand` ([id, card
+  id, attack, health] after the step). A `shop` row has `why` (turn / refresh / other), `minions` and `spells`
+  (each the full fight-minion state below plus `id`, `pos`, `frozen`, `cost`, `golden`, `type`) and `gold`.
+  One refresh click can write more than one refresh row (one per block the game wrote); a step the log never
+  ended is closed when the fight begins), `start` and `end` (at the turn's first shop and as the fight
+  begins: `t`, `gold`, `board` and `hand` in full (fight-minion state plus `id`, `golden`, `type`), `player`
+  (every tag of your player: the game-wide counters such as cards, minions and spells played, gold spent,
+  free refreshes) and `hero` (every tag of your hero)). Top-level: `stream` ({`file`, `lines`, `sha256` of
+  the uncompressed text, `saved`, `why`} or null).
+- The game's every line (`autobattle/game_stream.py`): `<session>_g<N>.log.gz` beside the record, a
+  gzip of plain Power.log lines (every line kind, cosmetic and option/choice lines included; player names
+  replaced as in a test copy; a line still holding a name or a BattleTag-like text stops this file, not the
+  record, and `stream.why` says so). Written before the record; never shrunk (a file holding as many lines or
+  more is kept). Only `convert_log` (sweep, "Save game records", command line) writes it. Size on the 22
+  inbox games (test copies, so GameState lines only): 14.5 MB of streams, records 6.2 MB (about 280 KB per
+  game, before version 3 about 100 KB); a full raw log's stream is bigger (UNCHECKED: no raw log here).
 - A new field gets a default. A new `version` (as R141's 2) needs `game_record.READS` to keep every older version
   it can load, or those records would be set aside as `.bad`. Apps from R86 on skip fields they don't know;
   earlier apps can't read a record that has one.
@@ -423,7 +454,19 @@ only version 1 and leave a version-2 file alone):
   inbox logs are already anonymised): same caution as the test copy.
 Test copy of a record = the same file copied to `exports/` (already anonymous; refused if a BattleTag-like text
 is in it). A record can be put in `inbox/` like a test copy (`tools/inbox_check` reads it; `tools/shop_check`
-and the private `replay_inbox.py` still read `.log` files only). Size: 13 to 317 KB per game on the inbox games.
+and the private `replay_inbox.py` still read `.log` files only). Size: 13 to 317 KB per game on the inbox games
+in version 2; 21 to 666 KB in version 3.
+
+## Turn replay results (`<data folder>/turn-replays/<record name>`, private user data, dev only; R152 part 4)
+Written by `autobattle/dev_only/turn_search.py` (File > "Search other plays of a game..." in dev mode). JSON:
+`{"version": 1, "turns": {"<turn number>": [run, ...]}}`; a turn's runs are never overwritten, a new one is added.
+Run: `turn`, `versions` {`simulator`, `card_data`, `odds_engine`: short hashes of the files each is made of; a run
+whose versions differ from today's is OLD, kept and shown as old}, `trust` ("" = the simulator reproduces the player's
+real turn; else "uncertain: simulator differs from your real turn at step N (card X)" or the unnamed counter),
+`plays_found`, `states`, `cut` (the enumeration stopped at its cap), `plays` (at most 25, best first) and
+`your_play` (the player's own), each {`steps` (labels), `board` (in the best order found; [card id, attack, health, golden]), `hand`,
+`gold`, `yours`, `odds` {`win`, `tie`, `loss`, `battles`, `dealt`, `taken` per battle}}. The odds are the
+simulator's own numbers from fresh battles. Written whole through a temporary file; the data folder must exist.
 
 ## `data/tavern_rules.json` (private, patch data)
 Read by `autobattle/tavern.py` (`load_rules`); replaced whole when a patch changes the numbers (git keeps the old one).

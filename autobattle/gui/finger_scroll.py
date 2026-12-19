@@ -5,12 +5,31 @@ Tavern shops and the best-order rows.
 The canvas moves by single pixels (yscrollincrement 1) to the offset this keeps; an event that would push
 past either end changes nothing and draws nothing. Scrolling by other means (the scroll bar, keys) is
 picked up at the next event. The canvas's scroll region is the list's height.
+
+Every other scroll area goes through `scroll_area` (the workspace's shared scroll part, whole steps): it
+covers Tk 9's trackpad gestures there too. The pixel canvases stay here because the shared part only
+scrolls by whole steps; their own binding returns "break", so the shared one never scrolls them twice.
 """
 
 import tkinter as tk
 
+from workspace_shared import use_part
+
 from .. import compat
 from ..scroll_offset import Offset, touchpad_pixels, wheel_pixels
+
+shared_scroll = use_part("scroll", "autobattle")
+STEP_PX = shared_scroll.STEP_PX   # pixels per step in areas that scroll by steps (about one line)
+
+
+def scroll_area(widget, scroll=None):
+    """Every scroll area that is not a FingerScroll canvas: mouse wheel and trackpad gestures (Tk 9's
+    <TouchpadScroll> too) scroll it when the pointer is over it or anything inside it, through the
+    workspace's shared scroll part. A widget Tk already scrolls itself (tables, lists, text) is left to Tk,
+    and adding it stops a frame around it scrolling at the same time. scroll(steps): positive = down;
+    default the widget's own yview by units, so a canvas needs yscrollincrement=STEP_PX."""
+    shared_scroll.add(widget, scroll, step_px=STEP_PX)
+    return widget
 
 
 def tk_version(widget):

@@ -41,6 +41,16 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(self.names(), ["S1_g1.json", "S2_g1.json"])
         self.assertEqual(self.sweep([a, b]), [])   # unchanged: nothing read
 
+    def test_a_log_read_into_an_older_record_version_is_read_again_once(self):
+        """Catches: old games never upgraded unless someone clicks (the sweep skipped a log of the same
+        size), or an upgraded log read again every few minutes."""
+        log = self.log("S1", game_lines())
+        self.games.mkdir(parents=True)
+        (self.games / game_sweep.STATE_NAME).write_text('{"S1": %d}' % log.stat().st_size)   # as earlier versions wrote it
+        self.assertEqual(len(self.sweep([log])), 1)
+        self.assertEqual(gr.load_record(self.games / "S1_g1.json")["version"], gr.VERSION)
+        self.assertEqual(self.sweep([log]), [])
+
     def test_a_log_that_grew_is_read_again_and_the_unfinished_game_becomes_complete(self):
         """Catches: a game saved as unfinished and never completed once its end line was written."""
         log = self.log("S1", game_lines(over=False))

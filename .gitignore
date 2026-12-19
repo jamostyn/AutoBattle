@@ -28,3 +28,6 @@ dist/
 
 # Optional list of words that must never be published (read by tools/publish_check.py)
 private-words.local.txt
+
+# Screenshots sorted out of inbox/ (may show a player's game name; never committed)
+data/screenshots/

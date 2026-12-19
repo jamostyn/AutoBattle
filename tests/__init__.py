@@ -20,6 +20,8 @@ def load_tests(loader, standard_tests, pattern):
     here = Path(__file__).resolve().parent
     for path in sorted(here.glob(pattern or "test*.py")):
         standard_tests.addTests(loader.loadTestsFromName(f"{__name__}.{path.stem}"))
+    for path in sorted((here / "dev_only").glob(pattern or "test*.py")):   # dev-only logic; never shipped
+        standard_tests.addTests(loader.loadTestsFromName(f"{__name__}.dev_only.{path.stem}"))
     private = here.parent / "data" / "tests"
     if private.is_dir():
         standard_tests.addTests(loader.discover(str(private), pattern or "test*.py", top_level_dir=str(private)))

@@ -1,5 +1,3 @@
-tests.test_game_story.ReplayTabTests.test_pick_a_turn
-tests.test_window_sizes.ReplayWindowTests
-tests.test_window_sizes.MainWindowTests
-tests.test_game_story.ReplayTabTests.test_pick_a_turn
-tests.test_game_story.ReplayTabTests.test_pick_a_turn
+tests.test_scroll_areas
+tests.test_scroll_areas
+tests.test_scroll_areas
