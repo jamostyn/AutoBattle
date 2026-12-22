@@ -8,7 +8,6 @@ if it was renamed, the last known version if the card is gone. ``library.json`` 
 """
 
 import json
-import os
 from dataclasses import asdict, fields, replace
 
 from . import compat
@@ -50,7 +49,7 @@ def _read(file):
         aside, number = file.with_name(file.name + ".bad"), 2
         while aside.exists():
             aside, number = file.with_name(f"{file.name}.bad{number}"), number + 1
-        os.replace(file, aside)
+        compat.replace_file(file, aside)
         return {}
 
 
@@ -62,7 +61,7 @@ def _remember(file, today):
         if seen | today != seen:
             part = file.with_name(file.name + ".part")
             part.write_text(json.dumps(seen | today), encoding="utf-8")
-            os.replace(part, file)
+            compat.replace_file(part, file)
 
 
 def keep_old_names(library, cards, catalog, file):

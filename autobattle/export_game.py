@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .game_log import BATTLEGROUNDS, BUILD, CREATE_GAME, GAME_TYPE, LINE, PLAYER_NAME
-from . import export_folder
+from . import compat, export_folder
 from .log_archive import all_logs, session_of
 from .models import DataError
 
@@ -187,7 +187,7 @@ def export_game(log, out_dir=None):
         except BaseException:
             temp.unlink(missing_ok=True)
             raise
-        temp.replace(target)
+        compat.replace_file(temp, target)
     except OSError as err:
         raise DataError(f"Could not save a test copy of {log}: {err}") from err
     return Export(target, games, total, kept, len(names))
@@ -204,7 +204,7 @@ def _copy_record(record, out_dir):
         target = out_dir / record.name
         temp = target.with_suffix(".tmp")
         temp.write_text(text, encoding="utf-8")
-        temp.replace(target)
+        compat.replace_file(temp, target)
     except OSError as err:
         raise DataError(f"Could not save a test copy of {record}: {err}") from err
     return Export(target, 1, 0, 0, 0)

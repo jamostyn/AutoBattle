@@ -21,6 +21,7 @@ import threading
 import zlib
 from pathlib import Path
 
+from . import compat
 from .export_game import _anonymiser, _labels, _leftover
 
 SUFFIX = ".log.gz"
@@ -89,7 +90,7 @@ def save_stream(streams, game, names, target):
         target.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(temp, "wt", encoding="utf-8", newline="\n") as out:
             out.write(text)
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         info["why"] = f"could not be written: {err}"

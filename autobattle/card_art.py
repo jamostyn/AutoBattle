@@ -15,7 +15,7 @@ import re
 import urllib.request
 from pathlib import Path
 
-from .compat import tls_context
+from .compat import replace_file, tls_context
 from .models import DataError
 from .card_data_files import GOLDEN
 from .paths import CARD_DATA_DIR, card_data_file
@@ -179,7 +179,7 @@ def fetch_art(card_id, kind, folder=ART_DIR, fetch=_fetch):
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_suffix(".part")
         temp.write_bytes(data)
-        temp.replace(path)  # a half-written picture never takes the real name
+        replace_file(temp, path)  # a half-written picture never takes the real name
     except OSError as err:
         raise DataError(f"Could not save the picture to {path}: {err}") from err
     return path

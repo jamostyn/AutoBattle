@@ -2,6 +2,7 @@
 the Objective-C call off non-Macs and out of the agent sandbox) plus one hidden-window test."""
 
 import base64
+import os
 import struct
 import unittest
 import zlib
@@ -54,13 +55,13 @@ class Guards(unittest.TestCase):
             with mock.patch.object(app_identity.sys, "platform", "linux"):
                 self.assertFalse(app_identity.set_name())
             with mock.patch.object(app_identity.sys, "platform", "darwin"), \
-                    mock.patch.dict(app_identity.os.environ, {"SANDBOX_RUNTIME": "1"}):
+                    mock.patch.dict(os.environ, {"SANDBOX_RUNTIME": "1"}):
                 self.assertFalse(app_identity.set_name())
             call.assert_not_called()
 
     def test_mac_call_happens_and_failure_is_silent(self):
         with mock.patch.object(app_identity.sys, "platform", "darwin"), \
-                mock.patch.dict(app_identity.os.environ, {}, clear=False) as env:
+                mock.patch.dict(os.environ, {}, clear=False) as env:
             env.pop("SANDBOX_RUNTIME", None)
             with mock.patch.object(app_identity, "_objc_set_names") as call:
                 self.assertTrue(app_identity.set_name("X"))

@@ -1,6 +1,6 @@
 """Make a Tk program show its own name and icon instead of "Python".
 
-Standard library only; reusable by any Tk project (copy this file).
+Standard library only; reusable by any Tk project (copy this file with objc.py).
 Call `set_name()` BEFORE `tk.Tk()` and `set_icon(root)` right after.
 Every step fails silently: a missing name or icon never stops the app.
 
@@ -17,49 +17,26 @@ under python.exe; `iconphoto` sets the window icon.
 
 import base64
 import ctypes
-import ctypes.util
-import os
 import struct
 import sys
 import tkinter as tk
 import zlib
+
+from . import objc
 
 APP_NAME = "Autobattler Helper"
 APP_ID = "AutobattlerHelper.App"
 ICON_SIZE = 128
 
 
-def _enabled():
-    """True on a Mac outside the agent sandbox (where Objective-C calls must not run)."""
-    return sys.platform == "darwin" and not os.environ.get("SANDBOX_RUNTIME")
-
-
 def _objc_set_names(name):
     """macOS: set CFBundleName and the process name. Raises on any problem."""
-    objc = ctypes.CDLL(ctypes.util.find_library("objc"))
-    objc.objc_getClass.restype = ctypes.c_void_p
-    objc.objc_getClass.argtypes = [ctypes.c_char_p]
-    objc.sel_registerName.restype = ctypes.c_void_p
-    objc.sel_registerName.argtypes = [ctypes.c_char_p]
-    send = objc.objc_msgSend
-    send.restype = ctypes.c_void_p
-
-    def call(target, selector, *args):
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_void_p] * len(args)
-        return send(target, objc.sel_registerName(selector.encode()), *args)
-
-    # keep the byte buffer alive while the NSString is made from it
-    def string_from(text):
-        raw = ctypes.create_string_buffer(text.encode())
-        return call(objc.objc_getClass(b"NSString"), "stringWithUTF8String:", ctypes.addressof(raw)), raw
-
-    value, keep_alive = string_from(name)
-    key, keep_alive_key = string_from("CFBundleName")
-    bundle = call(objc.objc_getClass(b"NSBundle"), "mainBundle")
-    info = call(bundle, "infoDictionary")
-    call(info, "setObject:forKey:", value, key)
-    process = call(objc.objc_getClass(b"NSProcessInfo"), "processInfo")
-    call(process, "setProcessName:", value)
+    runtime = objc.Runtime()
+    value, keep_alive = runtime.string(name)
+    key, keep_alive_key = runtime.string("CFBundleName")
+    info = runtime.send(runtime.send(runtime.cls("NSBundle"), "mainBundle"), "infoDictionary")
+    runtime.send(info, "setObject:forKey:", value, key)
+    runtime.send(runtime.send(runtime.cls("NSProcessInfo"), "processInfo"), "setProcessName:", value)
     return keep_alive, keep_alive_key
 
 
@@ -67,7 +44,7 @@ def set_name(name=APP_NAME):
     """Name the program (menu bar on macOS, taskbar group on Windows).
     Call before tk.Tk(). Returns True when a step ran without error."""
     try:
-        if _enabled():
+        if objc.enabled():
             _objc_set_names(name)
             return True
         if sys.platform == "win32":

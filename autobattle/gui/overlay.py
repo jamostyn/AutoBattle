@@ -18,8 +18,8 @@ Under the status row, the last few combats' simulated odds, one line each, newes
 first (the odds are worked out on a background thread, gui/odds_worker.py).
 """
 
-import platform
 import sys
+import time
 import tkinter as tk
 
 from .. import compat, order_text
@@ -36,7 +36,7 @@ from ..log_archive import GAMES_DIR, session_of
 from ..models import DataError
 from ..page_timing import OrderPictureTimer
 from .copyable import put_on_clipboard
-from . import app_identity
+from . import app_identity, mac_focus
 from .art_loader import ArtLoader
 from types import SimpleNamespace
 
@@ -48,6 +48,8 @@ from .widgets import Prompts, open_beside
 from .window_fit import nudge_onto_screen, screen_size
 
 TICK_MS = 1000            # one look at the log a second, as asked
+FRONT_CHECK_MS = 150      # how often the overlay looks whether one of the app's own windows is in front
+HOLD_S = 0.5              # after a press on the overlay: no stepping aside (the press itself may make the app active)
 PICTURE_CHECK_MS = 150    # while pictures are downloading: how often arrivals are looked for (drawn at once, not at the next tick)
 DOWNLOADS = 3             # pictures downloaded at a time (a whole warband is asked for at once)
 CATCH_UP_MS = 10          # while a log's backlog is being read: next piece almost at once
@@ -62,6 +64,7 @@ EMPTY = "-"               # shown for an empty list
 ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT = "Best order, last fight", "No fight yet", "Already open"
 ORDER_TEXTS = (ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT)
 MESSAGE_MS = 3000
+MENU_HAND_BACK_MS = 100   # after a menu closes: time for its chosen command to run before the game gets focus back
 COLORS = {"bg": "#1e1e1e", "text": "#f0f0f0", "dim": "#9a9a9a", "tavern": "#f2d27a",
           "spell": "#9fd3ff", "opponent": "#ff9f8f"}
 # Portable named fonts: Tk maps them to each system's own UI font.
@@ -104,7 +107,7 @@ class Overlay:
     def __init__(self, window, prompts, log_path=None, find=find_logs, start=True, cards=None, art=None,
                  saver=None, odds=None, odds_worker=None, detailed=False, games_dir=None, on_close=None,
                  on_problems=None, beside=open_beside, orderer=BestOrderWindow, best_order_on=None, auto_order=None,
-                 order_timer=None):
+                 order_timer=None, focus=None):
         """cards: card id -> CardInfo for the rules text ({} or None: no text).
         art: an ArtLoader for pictures (None: names only).
         saver: a LogSaver keeping copies of the game's logs (None: no copies).
@@ -118,7 +121,8 @@ class Overlay:
         beside, orderer: open the "Best order" window for the last fight (tests swap both).
         best_order_on: returns whether the setting "show the best order in the overlay" is on (None: off); asked
             every look. auto_order: the AutoOrder doing the searching (tests pass a fake).
-        order_timer: an OrderPictureTimer (default: lines in overlay-timing.log while running, none in tests)."""
+        order_timer: an OrderPictureTimer (default: lines in overlay-timing.log while running, none in tests).
+        focus: keeps the game in front when the overlay is pressed (`mac_focus`; default: does nothing)."""
         self.beside, self.orderer = beside, orderer
         self.best_order_on, self.auto_order = best_order_on or (lambda: False), auto_order or AutoOrder()
         self.order_shown = False   # the best-order lines are drawn (and their room kept)
@@ -145,6 +149,11 @@ class Overlay:
         self.order_timer = order_timer or (OrderPictureTimer() if start else OrderPictureTimer(write=lambda line: None))
         self.closed, self.on_close, self.on_problems = False, on_close, on_problems
         self._drag = (0, 0)
+        self.focus = focus or mac_focus.NoFocus()
+        self._menu_opens_window = False   # the menu's chosen command opened a window: the app keeps focus
+        self.aside = False                # stepped aside (not on top) while one of the app's own windows is in front
+        self._hold_until = 0.0            # while pressed / just after: never step aside (time.monotonic())
+        self._front_job = None
         self.screen_height = screen_size(window)[1]
         self.cell_height = cell_height(self.screen_height)
         self._build()
@@ -152,6 +161,7 @@ class Overlay:
             self.use_log(log_path, follow_newest=False)
         if start:
             self._job = window.after(0, self._loop)
+            self._front_job = window.after(FRONT_CHECK_MS, self._front_loop)
 
     # ---- drawing ------------------------------------------------------
     def _build(self):
@@ -183,7 +193,7 @@ class Overlay:
         self.status.pack(side="left")
         self.close_button = self._label(top, "×", COLORS["text"], HEADING_FONT)
         self.close_button.pack(side="right", padx=(6, 0))
-        self._clickable(self.close_button, lambda _: self.close())
+        self._clickable(self.close_button, lambda _: (self.close(), self.focus.hand_back()))
         self.menu_button = self._label(top, "≡", COLORS["text"], HEADING_FONT)
         self.menu_button.pack(side="right")
         self._clickable(self.menu_button, self._show_menu)
@@ -218,6 +228,7 @@ class Overlay:
                        self.details):
             if widget not in (self.close_button, self.menu_button, *self.order_links):
                 self._draggable(widget)
+        self.window.bind("<Enter>", lambda _: self.focus.look(), add="+")   # note the app in front before a press
 
     def _label(self, parent, text, color, font):
         return tk.Label(parent, text=text, fg=color, bg=COLORS["bg"], font=font, justify="left")
@@ -322,12 +333,25 @@ class Overlay:
         self.window.after_idle(lambda: nudge_onto_screen(self.window) if self.window.winfo_exists() else None)
 
     def _show_menu(self, event):
+        self._menu_opens_window = False
+        self._hold_until = float("inf")
         self.menu.tk_popup(event.x_root, event.y_root)
+        self._hold_until = time.monotonic() + HOLD_S
+        if self.closed:   # "Close" was chosen
+            self.focus.hand_back()
+        else:
+            self.window.after(MENU_HAND_BACK_MS, self._menu_closed)
         return "break"   # the app's own right-click Copy on labels (copyable.copy_everywhere) stays out
+
+    def _menu_closed(self):
+        if not self._menu_opens_window:
+            self.focus.hand_back()
+        self._menu_opens_window = False
 
     def _draggable(self, widget):
         widget.bind("<ButtonPress-1>", self._drag_start)
         widget.bind("<B1-Motion>", self._drag_move)
+        widget.bind("<ButtonRelease-1>", lambda _: self._let_go(hand_back=True))   # after the drag: game in front
         # The menu comes only from a right-click (Button-3 on Windows and Tk 9 on a Mac, Button-2 on older
         # Tk on a Mac) or Ctrl-click; a plain left press only ever drags.
         for button in compat.context_clicks():
@@ -349,13 +373,20 @@ class Overlay:
                 self._drag_move(event)
 
         def release(event):
+            self._let_go(hand_back=state["moved"])   # a drag: the game keeps focus; a click acts (may open a window)
             if not state["moved"]:
                 action(event)
         widget.bind("<ButtonPress-1>", press)
         widget.bind("<B1-Motion>", move)
         widget.bind("<ButtonRelease-1>", release)
 
+    def _let_go(self, hand_back):
+        self._hold_until = time.monotonic() + HOLD_S
+        if hand_back:
+            self.focus.hand_back()
+
     def _drag_start(self, event):
+        self._hold_until = float("inf")   # pressed: the app may become active, the overlay stays put
         self._drag = (event.x_root - self.window.winfo_x(), event.y_root - self.window.winfo_y())
 
     def _drag_move(self, event):
@@ -613,6 +644,7 @@ class Overlay:
         self.problem = ""
 
     def choose_log(self):
+        self._menu_opens_window = True
         path = self.prompts.open_file("Choose the game's Power.log")
         if path:
             self.use_log(path, follow_newest=False)
@@ -672,7 +704,35 @@ class Overlay:
     def _catching_up(self):
         return self.follower is not None and self.follower.behind > 0
 
+    def _front_loop(self):
+        self.step_aside_check()
+        self._front_job = self.window.after(FRONT_CHECK_MS, self._front_loop)
+
+    def step_aside_check(self):
+        """While one of the app's own windows (main window, dialogs) is the active one, the overlay is not on top
+        and goes below them, so it never covers the app; once anything else (the game) is in front it is on top
+        again. Only changes are applied; nothing here raises, focuses or activates a window."""
+        if time.monotonic() < self._hold_until:
+            return
+        aside = self._app_window_in_front()
+        if aside == self.aside:
+            return
+        self.aside = aside
+        self.window.attributes("-topmost", not aside)
+        if aside:
+            self.window.lower()
+
+    def _app_window_in_front(self):
+        """True when the keyboard is in one of this app's windows other than the overlay (the overlay never
+        takes it), i.e. the app is the active one."""
+        try:
+            widget = self.window.focus_get()
+        except KeyError:   # a Tk window tkinter doesn't know (a popped-up menu's copy): the app's own
+            return True
+        return widget is not None and widget.winfo_toplevel() is not self.window
+
     def _loop(self):
+        self.focus.look()
         self._job = self.window.after(self.tick(), self._loop)
 
     # ---- window -------------------------------------------------------
@@ -692,10 +752,10 @@ class Overlay:
         if self._message_job is not None:
             self.window.after_cancel(self._message_job)
             self._message_job = None
-        for job in (self._job, self._picture_job):
+        for job in (self._job, self._picture_job, self._front_job):
             if job is not None:
                 self.window.after_cancel(job)
-        self._job = self._picture_job = None
+        self._job = self._picture_job = self._front_job = None
         if self.art is not None:
             self.art.stop()
         if self.odds_worker is not None:
@@ -713,10 +773,10 @@ def float_window(window, alpha=DEFAULT_ALPHA):
     does not take focus from the game. Each system needs its own way; a way
     that fails is skipped (the overlay still works, maybe with a frame or
     taking focus when clicked)."""
-    system = platform.system()
-    if system == "Darwin":
+    if compat.IS_MAC:
         try:
-            # A borderless "help" panel that never makes the app active.
+            # A borderless "help" window that never takes the keyboard. A press on it still makes the app
+            # active (and its main window come forward): `mac_focus` hands the focus back to the game.
             window.tk.call("::tk::unsupported::MacWindowStyle", "style", window._w, "help", "noActivates")
         except tk.TclError:
             window.overrideredirect(True)
@@ -724,7 +784,7 @@ def float_window(window, alpha=DEFAULT_ALPHA):
         window.overrideredirect(True)
     window.attributes("-topmost", True)
     window.attributes("-alpha", alpha)
-    if system == "Windows":
+    if compat.IS_WIN:
         _no_activate_on_windows(window)
 
 
@@ -747,8 +807,9 @@ def open_overlay(parent, log_path=None, on_close=None, on_problems=None, best_or
     """Open the overlay as a window of the running app (`parent`: the main window). Returns the
     Overlay; its `is_open` says whether it is still there. best_order_on: Overlay's (the setting)."""
     window = tk.Toplevel(parent)
-    app_identity.set_icon(window, app_identity.APP_NAME + " — Overlay")
-    float_window(window)
+    title = app_identity.APP_NAME + " — Overlay"
+    app_identity.set_icon(window, title)
+    float_window(window)   # before the window is first shown: the Mac style only applies to an unshown window
     try:
         cards = load_cards()
     except DataError as err:  # a broken card file: names and pictures still work
@@ -763,4 +824,5 @@ def open_overlay(parent, log_path=None, on_close=None, on_problems=None, best_or
     worker = OddsWorker(cards, catalog)
     return Overlay(window, Prompts(window), log_path=log_path, cards=cards, art=ArtLoader(workers=DOWNLOADS),
                    saver=LogSaver(), odds=OddsBoard(cards, catalog, worker.submit, status), odds_worker=worker,
-                   games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems, best_order_on=best_order_on)
+                   games_dir=GAMES_DIR, on_close=on_close, on_problems=on_problems, best_order_on=best_order_on,
+                   focus=mac_focus.for_overlay(title))

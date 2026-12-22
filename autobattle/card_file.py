@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import vocabulary as V
-from .compat import tls_context
+from .compat import replace_file, tls_context
 from .game_log import LOG_KEYWORDS
 from .models import DataError, Minion, PlayerCard
 from .card_data_files import CARDS
@@ -133,7 +133,7 @@ def download_build(build, folder=BUILDS_DIR, fetch=_fetch):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".part")
     temp.write_bytes(data)
-    temp.replace(path)  # a half-written file never takes the real name
+    replace_file(temp, path)  # a half-written file never takes the real name
     return path
 
 

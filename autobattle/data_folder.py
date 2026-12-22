@@ -92,7 +92,7 @@ def save_choice(folder, pointer=None):
         data["data_folder"] = str(folder)
         temporary = pointer.with_name(pointer.name + ".tmp")
         temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(temporary, pointer)
+        compat.replace_file(temporary, pointer)
     except OSError as err:
         raise DataError(f"Could not save the data folder choice ({folder}): {err}") from err
 
@@ -110,7 +110,7 @@ def clear_choice(pointer=None):
     try:
         temporary = pointer.with_name(pointer.name + ".tmp")
         temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(temporary, pointer)
+        compat.replace_file(temporary, pointer)
     except OSError as err:
         raise DataError(f"Could not reset the data folder choice: {err}") from err
 

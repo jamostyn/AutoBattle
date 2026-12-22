@@ -23,6 +23,7 @@ import os
 import time
 from pathlib import Path
 
+from . import compat
 from .game_record import VERSION, convert_log, not_upgraded, not_upgraded_text
 from .log_archive import ARCHIVE_DIR, GAMES_DIR, DROP, all_logs, load_decisions, session_of
 from .models import DataError
@@ -53,7 +54,7 @@ def _save_state(folder, state):
     try:
         folder.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not note which game logs were read ({target}): {err}") from err

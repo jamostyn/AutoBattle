@@ -471,7 +471,7 @@ Written by `autobattle/dev_only/turn_search.py` (File > "Search other plays of a
 Run: `turn`, `versions` {`simulator`, `card_data`, `odds_engine`: short hashes of the files each is made of; a run
 whose versions differ from today's is OLD, kept and shown as old}, `trust` ("" = the simulator reproduces the player's
 real turn; else "uncertain: simulator differs from your real turn at step N (card X)" or the unnamed counter),
-`plays_found`, `states`, `cut` (the enumeration stopped at its cap), `plays` (at most 25, best first) and
+`plays_found`, `states`, `cut` (the enumeration stopped at its cap), from part 4b (2026-12-20) `seconds` (the turn's search time), `plays_searched`, `orders_tested` (board orders tested over those plays), `battles`, `cores` (processes used; runs made before have none of these five), `plays` (at most 25, best first) and
 `your_play` (the player's own), each {`steps` (labels), `board` (in the best order found; [card id, attack, health, golden]), `hand`,
 `gold`, `yours`, `odds` {`win`, `tie`, `loss`, `battles`, `dealt`, `taken` per battle}}. The odds are the
 simulator's own numbers from fresh battles. Written whole through a temporary file; the data folder must exist.

@@ -33,6 +33,7 @@ import time
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from . import compat
 from . import vocabulary as V
 from .board_now import Seen
 from .export_game import choose_log
@@ -344,7 +345,7 @@ def _replace(target, record, folder):
     if old is None:   # unreadable or an older version: moved aside under a free name, never overwritten
         aside = _free_name(target.with_suffix(".bad"))
         try:
-            os.replace(target, aside)
+            compat.replace_file(target, aside)
         except OSError as err:
             raise DataError(f"Could not set the unreadable saved game {target} aside: {err}; it is kept as "
                             f"it was.") from err
@@ -434,7 +435,7 @@ def _write(target, record, before=None, check=None):
             temp.unlink(missing_ok=True)
             raise DataError(f"The game record {target.name} was not saved ({', '.join(problems[:3])}); "
                             f"the old one is kept as it was.")
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not save the game record {target}: {err}. The old one, if any, is kept "
@@ -478,7 +479,7 @@ class _RecordLock:
             if time.time() - self.path.stat().st_mtime <= LOCK_STALE:
                 return False
             moved = self.path.with_name(f"{self.path.name}.{self.mark.decode()}.stale")
-            os.replace(self.path, moved)
+            compat.replace_file(self.path, moved)
             if time.time() - moved.stat().st_mtime <= LOCK_STALE:   # another program's fresh lock: put it back
                 try:
                     os.link(moved, self.path)
@@ -560,7 +561,7 @@ def _keep_old_version(target, version, raw):
                 if temp.read_bytes() != raw:
                     raise DataError(f"The copy of the older saved game {target.name} is not whole; it was "
                                     f"not upgraded and is kept as it was.")
-                os.replace(temp, kept)
+                compat.replace_file(temp, kept)
             finally:
                 temp.unlink(missing_ok=True)
             if kept.read_bytes() != raw:

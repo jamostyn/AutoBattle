@@ -99,6 +99,33 @@ class Helper(TempFolderCase):
         self.assertIn("still on version 0.1.0", text)
         self.assertIn("it didn't start", text)
 
+    def test_an_old_app_that_cannot_be_moved_back_still_leaves_something_to_run_or_says_where(self):
+        """Catches: a failed update leaving no app at all, because another program held the file at the
+        moment the old one was being put back."""
+        real = os.replace
+
+        def held(source, target):
+            if str(source).endswith(ri.BACKUP_SUFFIX):
+                raise PermissionError("held")
+            real(source, target)
+        with mock.patch.object(compat.os, "replace", held):
+            code, relaunch = self.run_helper(lambda app: "it didn't start")
+            self.assertEqual((code, (self.target / "v.txt").read_text()), (1, "old"))
+            relaunch.assert_called_once_with(self.target)
+
+            copy, backup = ri.copy_app, self.tmp / "App.previous"
+
+            def no_copy_back(source, target):
+                if source == backup:
+                    raise PermissionError("held")
+                copy(source, target)
+            with mock.patch.object(ri, "copy_app", no_copy_back):
+                code, relaunch = self.run_helper(lambda app: "it didn't start")
+        relaunch.assert_called_once_with(backup)
+        self.assertEqual((backup / "v.txt").read_text(), "old")
+        for text in (ri.take_note(self.note), (self.tmp / "App update problem.txt").read_text(encoding="utf-8")):
+            self.assertIn(str(backup), text)
+
     def test_nothing_is_swapped_while_the_old_app_is_still_open(self):
         """Catches: replacing files under an app that is still running (lost unsaved work)."""
         code, relaunch = self.run_helper(lambda app: None, closed=False)

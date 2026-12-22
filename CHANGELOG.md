@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+- If an update fails and another program (such as a virus scanner) is holding a file, the old app is still put back; if it can't be, the old copy is started and you are told where it is. Saving files on Windows now waits a moment for a file that is held.
+- On a Mac, pressing or dragging the overlay no longer leaves the app's main window over the game: the game keeps its focus.
+- The overlay no longer covers the app's own windows: while you use the app it goes behind them, and it comes back on top as soon as the game (or anything else) is in front.
 
 ## [0.1.23] - 2026-12-19
 - Trackpad two-finger scrolling now works everywhere on the Mac (and the mouse wheel in every scrolling part of the app).
