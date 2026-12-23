@@ -30,7 +30,12 @@ jobs:
     strategy:
       fail-fast: false   # one system failing should not hide the other's result
       matrix:
-        os: [windows-latest, macos-latest]
+        # A test push whose commit message says "[only mac]" or "[only windows]" runs that system alone: a repeat for a
+        # system GitHub had no machine for. Every other run, and always a release, runs both.
+        os: >-
+          ${{ startsWith(github.ref, 'refs/heads/dev-') && contains(github.event.head_commit.message, '[only mac]') && fromJSON('["macos-latest"]')
+          || startsWith(github.ref, 'refs/heads/dev-') && contains(github.event.head_commit.message, '[only windows]') && fromJSON('["windows-latest"]')
+          || fromJSON('["windows-latest", "macos-latest"]') }}
         # A push or pull request: 3.12 only (the build's Python). The release passes 3.10, 3.12 and 3.x (README supports 3.10 up).
         python-version: ${{ fromJSON(inputs.pythons || '["3.12"]') }}
     runs-on: ${{ matrix.os }}
