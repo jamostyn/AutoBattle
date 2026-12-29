@@ -18,6 +18,7 @@ from autobattle.card_file import CardInfo, load_cards, minion_from_card
 from autobattle.importer import (auto_match, find_logs, import_combat, minion_from_log, to_warband,
                                  unmapped_cards)
 from autobattle.library import Library
+from autobattle.replay_fight import setup_fight
 from autobattle.models import PlayerCard, DataError, Slot, Warband, validate_warband
 from tests.helpers import mk
 
@@ -165,7 +166,7 @@ class ReadCombatsTests(LogCase):
 
     def test_snapshot_waits_for_board_built_inside_a_block(self):
         """Catches: snapshot taken at a block nested in the board's creation (one of two minions).
-        As in real logs: the opponent's board is empty until a block builds it."""
+        The opponent's board is empty until a block builds it."""
         lines = fake_log().splitlines()
         start = lines.index(f"{P}BLOCK_START BlockType=TRIGGER Entity=GameEntity EffectCardId=x")
         built = [f"{P}TAG_CHANGE Entity={ref(30, 'FAKE_3', 'Fake Three', 15)} tag=ZONE value=GRAVEYARD ",
@@ -997,8 +998,8 @@ class EmptyBoardTests(LogCase):
                          [(1, 0, 0), (2, 1, 1)])
 
 
-class LogBaseStatsTests(unittest.TestCase):
-    """A card the game changed (R57, owner's request: "take from the log"): the log's base stats and tier for new copies."""
+class LogBaseStatsTests(LogCase):
+    """A card the game changed : the log's base stats and tier for new copies."""
 
     def reader_with(self, *creations):
         reader = LogReader()
@@ -1009,14 +1010,14 @@ class LogBaseStatsTests(unittest.TestCase):
     def test_only_new_copies_seen_twice_and_alike_count(self):
         """Catches: a buffed copy taken for the card's base stats (born on the board, copied from another
         minion, or one odd sighting among the rest), a single sighting trusted, or values kept across games."""
-        new = dict(CARDTYPE="MINION", ZONE="SETASIDE", ATK=4, HEALTH=6, TECH_LEVEL=4)
+        new = dict(CARDTYPE="MINION", ZONE="SETASIDE", ATK=11, HEALTH=17, TECH_LEVEL=5)
         reader = self.reader_with(
             entity(1, "FAKE_3", **new), entity(2, "FAKE_3", **{**new, "ZONE": "HAND"}),
             entity(3, "FAKE_3", **{**new, "ZONE": "PLAY", "ATK": 40}),                 # summoned in a fight, buffed
             entity(4, "FAKE_3", **{**new, "ATK": 9, "COPIED_FROM_ENTITY_ID": 1}),       # a copy of a buffed one
             entity(5, "FAKE_1", **new), entity(6, "FAKE_1", **{**new, "ATK": 5}),       # two values: no answer
             entity(7, "FAKE_2", **new))                                                 # seen once: no answer
-        self.assertEqual(reader.base_stats(), {"FAKE_3": [4, 6, 4]})
+        self.assertEqual(reader.base_stats(), {"FAKE_3": [11, 17, 5]})
         reader.feed(f"{P}CREATE_GAME")
         self.assertEqual(reader.base_stats(), {})
 
@@ -1042,27 +1043,37 @@ class LogBaseStatsTests(unittest.TestCase):
     def test_combats_carry_the_log_values_and_the_fight_uses_them(self):
         """Catches: the combat snapshot without the values, the fight's templates or the saved minions
         changed in place, a reborn copy or the damage still using the card file's stats and tier, or no
-        line for the problems list."""
+        line for the problems list, or a hero power used before the turn its text says it unlocks."""
         reader = LogReader()
         shop = [l for i in (40, 41) for l in entity(i, "FAKE_3", CARDTYPE="MINION", ZONE="SETASIDE",
-                                                     ATK=4, HEALTH=6, TECH_LEVEL=4)]
+                                                     ATK=11, HEALTH=17, TECH_LEVEL=5)]
         lines = fake_log().splitlines()
         start = lines.index(f"{P}CREATE_GAME") + 3
-        for line in lines[:start] + shop + lines[start:]:
+        turn = [f"{P}    GameEntity EntityID=1", f"{P}        tag=TURN value=12 "]   # as after a reconnect
+        for line in lines[:start] + turn + shop + lines[start:]:
             reader.feed(line)
-        self.assertEqual(reader.combats[0].base_stats.get("FAKE_3"), [4, 6, 4])
-        cards = {c.card_id: c for c in [CardInfo("FAKE_3", "Card Three", "MINION", 3, 2, 2, [], [], "", False)]}
-        ooze = mk("Three", 2, 2, tier=3, keywords=[V.REBORN])
-        minions = {"Three": ooze, "Wall": mk("Wall", 9, 99)}
-        patched_minions, notes = log_stats.patched(minions, {"FAKE_3": "Three"}, {"FAKE_3": [4, 6, 4]}, cards)
-        self.assertEqual((ooze.attack, ooze.health, ooze.tier), (2, 2, 3))   # the saved minion is untouched
-        self.assertEqual(notes, ["Card Three (FAKE_3): the game log says 4/6 tier 4, the card file says "
-                                 "2/2 tier 3; using the log"])
+        self.assertEqual(reader.combats[0].turn, 6)
+        reader.feed(f"{P}TAG_CHANGE Entity=GameEntity tag=TURN value=13 ")   # the shop of turn 7
+        self.assertEqual(reader.game_turn(), 7)
+        ids = ("FAKE_1", "FAKE_2", "FAKE_3", "FAKE_9")
+        power = CardInfo("FAKE_POWER", "Power", "HERO_POWER", 1, 0, 0, [], [], "Copy. <i>(Unlocks on Turn 7.)</i>", False)
+        known = {i: CardInfo(i, i, "MINION", 1, 1, 1, [], [], "", False) for i in ids} | {power.card_id: power}
+        for fought, there in ((6, False), (7, True), (None, True)):   # None: a fight whose turn isn't known
+            fight = setup_fight(replace(read_combats(self.log)[0][0], turn=fought), known, {}, {})
+            self.assertEqual("FAKE_POWER" in [e["card"] for e in fight.warband_a.extras], there, fought)
+        self.assertEqual(reader.combats[0].base_stats.get("FAKE_3"), [11, 17, 5])
+        cards = {c.card_id: c for c in [CardInfo("FAKE_3", "Card Three", "MINION", 2, 19, 29, [], [], "", False)]}
+        saved = mk("Three", 19, 29, tier=2, keywords=[V.REBORN])
+        minions = {"Three": saved, "Wall": mk("Wall", 9, 99)}
+        patched_minions, notes = log_stats.patched(minions, {"FAKE_3": "Three"}, {"FAKE_3": [11, 17, 5]}, cards)
+        self.assertEqual((saved.attack, saved.health, saved.tier), (19, 29, 2))   # the saved minion is untouched
+        self.assertEqual(notes, ["Card Three (FAKE_3): the game log says 11/17 tier 5, the card file says "
+                                 "19/29 tier 2; using the log"])
         fight = Battle(patched_minions, Warband("A", 1, [Slot("Three", attack=30, health=1)]),
                        Warband("B", 1, [Slot("Wall")]), rng=random.Random(0))
         side, enemy = fight.sides
         side.fighters[0].health = 0
         fight._resolve_deaths(side, enemy)
-        self.assertEqual((side.fighters[0].attack, side.fighters[0].health), (4, 1))   # reborn from the log's card
-        self.assertEqual(side.fighters[0].template.tier, 4)
-        self.assertEqual(log_stats.patched(minions, {"FAKE_3": "Three"}, {"FAKE_3": [2, 2, 3]}, cards)[1], [])
+        self.assertEqual((side.fighters[0].attack, side.fighters[0].health), (11, 1))   # reborn from the log's card
+        self.assertEqual(side.fighters[0].template.tier, 5)
+        self.assertEqual(log_stats.patched(minions, {"FAKE_3": "Three"}, {"FAKE_3": [19, 29, 2]}, cards)[1], [])

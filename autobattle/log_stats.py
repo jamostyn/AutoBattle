@@ -1,7 +1,7 @@
 """A card's base stats and tier as the game gives them in one game, when they differ from the card file.
 
-The game can change a card's stats without a new card file (R57: one card's new copies were 4/6 tier 4 in
-two games and 2/4 tier 3 in the card file). The log reader counts what new copies are created with
+The game can change a card's stats without a new card file (a card's new
+copies then have other stats or another tier than the card file gives). The log reader counts what new copies are created with
 (game_log.LogReader.base_stats, kept on each combat); this module puts those values into a fight's minion
 templates, so minions made during the fight (reborn, summons, copies made from the card) and the tier used
 for damage follow the game. Boards themselves already come from the log. No window, no files.

@@ -28,10 +28,10 @@ def damage(total, wins):
 
 
 def points(share, signed=False):
-    """A difference between two shares, or a share's chance error (0.0163 -> "1.63"), in percentage points."""
+    """A difference between two shares, or a share's chance error (0.0125 -> "1.25"), in percentage points."""
     return f"{100 * share:{'+' if signed else ''}.{DECIMALS}f}"
 
 
 def change(average):
-    """An average amount with its sign, e.g. damage dealt less taken: "+7.26"."""
+    """An average amount with its sign, e.g. damage dealt less taken: "+2.50"."""
     return f"{average:+.{DECIMALS}f}"

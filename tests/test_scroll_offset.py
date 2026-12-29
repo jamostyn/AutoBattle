@@ -7,7 +7,7 @@ from autobattle import scroll_offset as so
 
 class ScrollTests(unittest.TestCase):
     def test_many_small_pushes_past_the_top_never_move_it_back_and_forth(self):
-        """Catches (owner: "two-finger scroll up at the top jitters up and down"): leftover scroll kept
+        """Catches: two-finger scroll up at the top jittering up and down: leftover scroll kept
         past an end, so the view bounces when the fingers keep going or turn round."""
         offset = so.Offset()
         seen = []

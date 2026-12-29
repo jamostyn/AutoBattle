@@ -127,7 +127,7 @@ class CopyMarkTests(unittest.TestCase):
     """Which copy of a minion that stands more than once is marked (no window, no stats shown anywhere)."""
 
     def test_only_a_minion_standing_more_than_once_is_marked_and_only_the_stronger_copy(self):
-        """Catches (owner: "no stats ... only an indicator showing where the stronger copy goes"): a mark on a
+        """Catches: stats where only a mark showing where the stronger copy goes is wanted: a mark on a
         minion that stands once, on both copies, on the weaker one, or none when the copies' stats differ."""
         from autobattle.best_order import Card, EXTRA, STRONGER, copy_marks
         cards = [Card("Wolf", "W", 3, 3), Card("Ant", "A", 9, 9), Card("Wolf", "W", 5, 4), Card("Wolf", "W", 3, 3)]

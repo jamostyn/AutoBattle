@@ -275,17 +275,17 @@ class MinionsTabTests(WindowCase):
 
     def test_filters_by_search_tier_and_type(self):
         """Catches: a filter being ignored or hiding the wrong minions."""
-        self.seed(mk("Alley Cat", 1, 1, types=["Beast"]), mk("Tabby", 1, 1, tier=2, types=["Beast"]),
+        self.seed(mk("Porch Cat", 1, 1, types=["Beast"]), mk("Tortie", 1, 1, tier=2, types=["Beast"]),
                   mk("Bot", 1, 1, tier=2, types=["Mech"]))
         tab = self.make_tab()
         tab.filter.tier.set("2")
-        self.assertEqual(tab.table.get_children(), ("Bot", "Tabby"))
+        self.assertEqual(tab.table.get_children(), ("Bot", "Tortie"))
         tab.filter.kind.set("Mech")
         self.assertEqual(tab.table.get_children(), ("Bot",))
         tab.filter.tier.set("All tiers")
         tab.filter.kind.set("All types")
         tab.filter.search.set("cat")
-        self.assertEqual(tab.table.get_children(), ("Alley Cat",))
+        self.assertEqual(tab.table.get_children(), ("Porch Cat",))
 
     def test_catalog_minions_are_listed_read_only_and_golden_is_a_checkbox(self):
         """Catches: the card catalog missing from the list, its golden copies shown by default or
@@ -1401,7 +1401,7 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell.quit()
 
     def test_games_are_saved_every_few_minutes_even_with_the_overlay_off(self):
-        """Catches: games saved only while the overlay is open (last night's games were never saved)."""
+        """Catches: games saved only while the overlay is open (games never saved)."""
         self.preferences.set(settings.AUTO_OPEN_OVERLAY, False)
         shell = self.shell()
         for _ in range(SAVE_EVERY * 2):
@@ -1543,8 +1543,8 @@ class OverlayInTheAppTests(unittest.TestCase):
         shell = self.shell()
         self.assertEqual(shell.status.cget("text"), "")      # nothing skipped: blank status, no Help entry
         self.assertIsNone(shell.help_menu.index("end"))
-        shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
-        shell.add_card_problems(["Card A (X1): the game log says 4/6 tier 4, ...; using the log"])
+        shell.add_card_problems(["Card A (X1): the game log says 11/17 tier 5, ...; using the log"])
+        shell.add_card_problems(["Card A (X1): the game log says 11/17 tier 5, ...; using the log"])
         self.assertIn("1 card data problem ", shell.status.cget("text"))
         self.assertEqual(shell.help_menu.index("end"), 0)   # exactly one entry: the problems list
         self.assertEqual(shell.help_menu.entrycget(0, "label"), "Card data problems...")

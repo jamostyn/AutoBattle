@@ -6,7 +6,7 @@ exported test copy, a file from the inbox, or a raw Power.log. Each fight in it
 the damage and the real attack sequence. The pairing key is (game, combat number),
 the same one the log reader and the game story both use.
 
-Real games say nothing about odds: they only show what is possible (KNOWLEDGE.md).
+Real games say nothing about odds: they only show what is possible.
 """
 
 from dataclasses import dataclass, field

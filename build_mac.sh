@@ -40,16 +40,21 @@ fi
 
 # PyInstaller keeps its cache inside the project (build/ is ignored by git), not in the home folder.
 export PYINSTALLER_CONFIG_DIR="$PWD/build/.pyinstaller-cache"
+# The licence and the third-party texts that go inside the app; the build stops when one is missing.
+.venv-build/bin/python tools/licence_texts.py collect build/licences
 .venv-build/bin/python -m PyInstaller --noconfirm --clean --windowed \
     --target-architecture arm64 \
     --name "Autobattler Helper" \
     --icon assets/app.icns \
     --add-data "assets:assets" \
+    --add-data "build/licences:licenses" \
     --add-data "autobattle/example_effects:autobattle/example_effects" \
     --collect-submodules autobattle \
     --collect-submodules workspace_shared \
     --osx-bundle-identifier local.autobattlerhelper.app \
     run.py
+
+.venv-build/bin/python tools/licence_texts.py check "build/Autobattler Helper/Analysis-00.toc" build/licences
 
 APP="dist/Autobattler Helper.app"
 # The built app must start and pass its own check (no window opens), and be able to start the helper

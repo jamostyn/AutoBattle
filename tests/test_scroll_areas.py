@@ -19,7 +19,7 @@ HANDLED = ("FingerScroll", "scroll_area", "copyable_table", "copyable_list", "ma
 class EveryAreaTests(unittest.TestCase):
     def test_every_widget_with_a_scroll_bar_scrolls_with_the_wheel_and_trackpad(self):
         """Catches: a new table, list, text box or canvas with a scroll bar that a trackpad gesture can't
-        move on a Mac with Tk 9 (no wheel or gesture binding, owner: "gesture scrolling in every app")."""
+        move on a Mac with Tk 9 (no wheel or gesture binding)."""
         missing = []
         for path in sorted(GUI.rglob("*.py")):
             source = path.read_text(encoding="utf-8")

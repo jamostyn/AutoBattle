@@ -75,15 +75,36 @@ jobs:
           }
           here="$(norm HEAD)"
           skip=false
-          shas="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?branch=dev-tests&status=success&per_page=20" --jq '.workflow_runs[].head_sha' || true)"
-          for sha in $shas; do
+          # Each system counts with its newest dev-tests run on these files that a machine really took; both must be
+          # green. A run of one system alone never stands for both, and a job no machine took says nothing.
+          mac="" windows=""
+          runs="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?branch=dev-tests&status=completed&per_page=30" --jq '.workflow_runs[] | "\(.id):\(.head_sha)"' || true)"
+          for run in $runs; do
+            sha="${run#*:}"
             git cat-file -e "$sha^{commit}" 2>/dev/null || continue
-            if [ "$(norm "$sha")" = "$here" ]; then
-              echo "dev-tests passed these exact files at $sha; the tests are skipped."
-              skip=true
-              break
-            fi
+            [ "$(norm "$sha")" = "$here" ] || continue
+            results="$(gh api "repos/$GH_REPO/actions/runs/${run%%:*}/jobs?per_page=100" --jq '
+              [.jobs[] | select(.conclusion != "skipped") | {
+                system: (.labels | join(" ") | if test("macos") then "mac" elif test("windows") then "windows" else "other" end),
+                result: (if .conclusion == "success" then "green"
+                         elif .conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0 then "none"
+                         else "failed" end)}]
+              | group_by(.system)[]
+              | .[0].system + "=" + (if any(.[]; .result == "failed") then "failed" elif any(.[]; .result == "none") then "none" else "green" end)' || true)"
+            for result in $results; do
+              case "$result" in
+                *=none) ;;
+                mac=*) mac="${mac:-${result#*=}}" ;;
+                windows=*) windows="${windows:-${result#*=}}" ;;
+              esac
+            done
           done
+          both=no
+          if [ "$mac $windows" = "green green" ]; then both=yes; fi
+          if [ "$both" = yes ]; then
+            echo "dev-tests passed these exact files on both systems; the tests are skipped."
+            skip=true
+          fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   # The full Python-version matrix: only on a release tag, and only when dev-tests has not passed these files.

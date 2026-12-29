@@ -1,5 +1,4 @@
-"""Every line of each game, kept compressed beside its record ("everything that can be recorded about a
-game should be").
+"""Every line of each game, kept compressed beside its record.
 
 The game record (game_record.py) holds what the program reads out of a game. This keeps the rest: every line the
 log wrote for the game, of every kind (the GameState events, the repeated PowerTaskList lines, the option and
@@ -21,6 +20,7 @@ import threading
 import zlib
 from pathlib import Path
 
+from . import compat
 from .export_game import _anonymiser, _labels, _leftover
 
 SUFFIX = ".log.gz"
@@ -89,7 +89,7 @@ def save_stream(streams, game, names, target):
         target.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(temp, "wt", encoding="utf-8", newline="\n") as out:
             out.write(text)
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         info["why"] = f"could not be written: {err}"

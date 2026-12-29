@@ -30,7 +30,7 @@ macos-latest and windows-latest jobs only:
         WS_REAL_CLIPBOARD: "1"
       run: python -m unittest tests.test_clipboard -v
 
-Never set it in the agent sandbox (osascript and windows are blocked there).
+Never set it in a sandbox (osascript and windows are blocked there).
 """
 from __future__ import annotations
 

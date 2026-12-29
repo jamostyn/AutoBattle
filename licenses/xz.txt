@@ -1,0 +1,4 @@
+XZ Utils / liblzma, behind Python's lzma module.
+
+liblzma is in the public domain (the XZ Utils authors, Lasse Collin and others, placed it there; some
+files carry the 0BSD licence, which asks for nothing in return). No copyright notice is required.

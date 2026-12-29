@@ -12,7 +12,7 @@ thread here: gui/log_saver.py decides when).
   read as version 2. A log that grew is read again (its running game is saved as incomplete, then
   complete once the game-over line is there; a record is never replaced by less, game_record.save_record).
 - A log written to in the last QUIET seconds is skipped: its game is running and the overlay saves it (reading
-  a 150 MB log every few minutes would be wasted work). It is read once the game has been quiet.
+  a big log every few minutes would be wasted work). It is read once the game has been quiet.
 - A log marked "get rid of" (log_archive) is skipped. A log that can't be read does not stop the others; the
   first problem is raised at the end, together with a plain sentence about any old record an upgrade left as
   it was because the new reading differed (game_record.not_upgraded; said every run while those files exist).
@@ -23,6 +23,7 @@ import os
 import time
 from pathlib import Path
 
+from . import compat
 from .game_record import VERSION, convert_log, not_upgraded, not_upgraded_text
 from .log_archive import ARCHIVE_DIR, GAMES_DIR, DROP, all_logs, load_decisions, session_of
 from .models import DataError
@@ -53,7 +54,7 @@ def _save_state(folder, state):
     try:
         folder.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not note which game logs were read ({target}): {err}") from err

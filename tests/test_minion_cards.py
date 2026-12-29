@@ -25,15 +25,15 @@ def info(card_id, name, text="", races=(), golden=False):
 
 class GridTests(unittest.TestCase):
     def test_the_whole_card_is_shown_at_its_own_size_beside_its_details(self):
-        """Catches (owner: "the images are weirdly cropped"): the picture cut to part of the card, stretched
+        """Catches: the picture cut to part of the card, stretched
         out of shape, blown up (blurred), or the tiles wider than the view."""
-        for width, height in ((1417, 627), (1185, 482), (2000, 1300)):
+        for width, height in ((1400, 600), (1200, 500), (2000, 1300)):
             grid = mc.grid(width, height, [1] * 50, size=len(mc.SIZES) - 1)
             self.assertEqual(grid.picture, (*CARD_SIZE, 1, 1), (width, height))
             self.assertEqual(grid.card_h, CARD_SIZE[1] + 2 * cf.PAD)
             self.assertGreaterEqual(grid.card_w - grid.picture[0] - 2 * cf.PAD - cf.TEXT_GAP, mc.TEXT_MIN)
             self.assertLessEqual(grid.left * 2 + grid.cols * grid.card_w + (grid.cols - 1) * grid.hgap, width)
-        self.assertEqual(mc.grid(1417, 627, [1], size=len(mc.SIZES) - 1).cols, 3)    # the biggest size: three across
+        self.assertEqual(mc.grid(1400, 600, [1], size=len(mc.SIZES) - 1).cols, 3)    # the biggest size: three across
 
     def test_a_short_view_shrinks_the_whole_card_keeping_its_shape(self):
         """Catches: a tile taller than the view (never wholly seen), or a shrunk picture out of shape."""
@@ -44,17 +44,17 @@ class GridTests(unittest.TestCase):
         self.assertAlmostEqual(width / height, CARD_SIZE[0] / CARD_SIZE[1], delta=0.02)
 
     def test_the_default_size_shows_many_more_minions_and_every_size_is_a_different_one(self):
-        """Catches (owner: "i want to see way more minions per page"): the default tile still being the big one,
+        """Catches: too few minions per page: the default tile still being the big one,
         two size steps that look the same, a picture out of shape, or a tile wider than the view."""
-        wide = mc.grid(1512, 945, [1] * 200, mc.DEFAULT_SIZE)
+        wide = mc.grid(1500, 900, [1] * 200, mc.DEFAULT_SIZE)
         self.assertGreaterEqual(wide.cols, 6)
-        self.assertGreaterEqual(wide.cols * ((945 - 40) // wide.row_h), 20)       # at least 20 on screen (was 6)
-        pictures = [mc.grid(1512, 945, [1] * 20, size).picture for size in range(len(mc.SIZES))]
+        self.assertGreaterEqual(wide.cols * ((900 - 40) // wide.row_h), 20)       # at least 20 on screen
+        pictures = [mc.grid(1500, 900, [1] * 20, size).picture for size in range(len(mc.SIZES))]
         self.assertEqual(len(set(pictures)), len(mc.SIZES))
         self.assertEqual(sorted(pictures, key=lambda p: p[1]), pictures)            # each step bigger than the last
         for size, (width, height, _, _) in enumerate(pictures):
             self.assertAlmostEqual(width / height, CARD_SIZE[0] / CARD_SIZE[1], delta=0.03, msg=size)
-            for view_w in (900, 1280, 1512):
+            for view_w in (900, 1280, 1500):
                 grid = mc.grid(view_w, 800, [1] * 20, size)
                 self.assertLessEqual(grid.left * 2 + grid.cols * grid.card_w + (grid.cols - 1) * grid.hgap, view_w)
                 self.assertGreaterEqual(grid.cols, 1)
@@ -193,7 +193,7 @@ class SizedCardTests(unittest.TestCase):
     """Every size's tile, laid out with a stand-in for measuring text (no window)."""
 
     def tile(self, size, face=None):
-        grid = mc.grid(1512, 945, [1] * 10, size)
+        grid = mc.grid(1500, 900, [1] * 10, size)
         face = face or mc.Face("A Made Up Minion Name", 4, 12, 13, "Beast, Mech", "Taunt\nDeals damage to made-up things.",
                                note="FAKE_X")
         shapes, whole = cf.tile_shapes(face, 0, 0, grid.card_w, grid.card_h, grid.picture, SIZED, "X_1", "Loading picture",
@@ -233,7 +233,7 @@ class SizedCardTests(unittest.TestCase):
 
 class PageTimerTests(unittest.TestCase):
     def test_a_line_per_opening_and_one_per_hundred_scrolls_with_the_numbers(self):
-        """Catches: no timing line on the computer that feels slow, or a line per scroll (a huge file)."""
+        """Catches: no timing line where the page is slow, or a line per scroll (a huge file)."""
         lines, now = [], [0.0]
         timer = PageTimer(write=lines.append, clock=lambda: now[0])
         timer.begin()
@@ -260,7 +260,7 @@ class ArtQueueTests(unittest.TestCase):
     """The waiting downloads (no window, no network)."""
 
     def test_the_newest_ask_goes_first_and_asks_nobody_waits_for_are_dropped(self):
-        """Catches (owner: "slow loading"): the picture on screen waiting behind hundreds scrolled past, or
+        """Catches: slow loading: the picture on screen waiting behind hundreds scrolled past, or
         downloads continuing for rows no longer shown."""
         from autobattle.gui.art_loader import ArtLoader, _Asks
         asks = _Asks()
@@ -299,7 +299,7 @@ class SizeSettingTests(TempFolderCase):
 
 class FaceTests(unittest.TestCase):
     def test_keywords_are_said_once_and_line_breaks_stay(self):
-        """Catches (owner's screenshot): a keyword printed twice, or keyword lines run together."""
+        """Catches: a keyword printed twice, or keyword lines run together."""
         card = info("X_1", "Made Up", "<b>Taunt</b>\n<b>Divine Shield</b>")
         face = mc.face(mk("Made Up", 2, 3, keywords=["taunt", "divine_shield"], types=["Beast"]), card)
         self.assertEqual(face.text, "Taunt\nDivine Shield")
@@ -417,7 +417,7 @@ class CardsInTheTabTests(WindowCase):
         return tab
 
     def test_the_size_changes_at_once_keeps_the_minion_in_view_and_is_remembered(self):
-        """Catches (owner: "be able to adjust the size"): a slider that does nothing until a restart, a size that
+        """Catches: a slider that does nothing until a restart, a size that
         is forgotten, the chosen minion scrolled out of sight by the change, or the readout missing when the
         tiles leave details out."""
         path = self.path.parent / "settings.json"

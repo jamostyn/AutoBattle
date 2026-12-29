@@ -2,14 +2,14 @@
 state (its objects, zones and owners). No window: the overlay draws this, and
 tests check it on a made-up log.
 
-How the log shows the tavern (checked on all 6 of the owner's logs, 2026-12-10):
+How the log shows the tavern:
 during the recruit phase the shop's minions are ZONE=PLAY minions controlled
 by the other player (the innkeeper, the one with GameAccountId hi=0). There
-were 3, 4, 5 or 6 of them by tavern tier, never more than 6; a refresh
+are 3 to 6 of them by tavern tier; a refresh
 replaces them with new objects; at combat start the opponent's board is made
 under that same player, so the tavern is only read outside combat.
 The tavern's spell is a BATTLEGROUND_SPELL in play under that player (0 or 1
-seen at a time, in a sample of one log's recruit phases, 2026-12-10).
+at a time).
 In combat the opponent's minions and hero are in play under that player too.
 """
 

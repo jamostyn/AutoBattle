@@ -74,6 +74,14 @@ def self_test(app: Path) -> str | None:
 
 
 # -- the swap --------------------------------------------------------------------------------------
+class NotPutBack(Exception):
+    """The new version failed and the old one could not be put back; it is still whole at ``backup``."""
+
+    def __init__(self, backup: Path, reason: str):
+        super().__init__(reason)
+        self.backup = backup
+
+
 def copy_app(source: Path, target: Path) -> None:
     if source.is_dir():
         shutil.copytree(source, target, symlinks=True)
@@ -88,13 +96,29 @@ def remove(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def put_back(backup: Path, target: Path) -> bool:
+    """Put the old app where it was. -> False when neither moving nor copying it works."""
+    try:
+        remove(target)
+    except OSError:
+        pass    # a single file is overwritten by the move below
+    try:
+        compat.replace_file(backup, target)
+    except OSError:
+        try:
+            copy_app(backup, target)    # a file held by another program can still be read
+        except OSError:
+            return False
+    return True
+
+
 def swap(target: Path, staged: Path, passes) -> str | None:
     """Replace ``target`` with a copy of ``staged``, keeping the old one as ``<target>.previous``.
     ``passes(target)`` -> None when the new one works, else why not. -> None on success; otherwise
-    the old one is back in place and the reason is returned."""
+    the old one is back in place and the reason is returned. NotPutBack when it can't be put back."""
     backup = target.with_name(target.name + BACKUP_SUFFIX)
     remove(backup)
-    target.rename(backup)       # on Windows a running exe can be renamed, not overwritten
+    compat.replace_file(target, backup)    # on Windows a running exe can be renamed, not overwritten
     try:
         copy_app(staged, target)
         reason = passes(target)
@@ -102,10 +126,8 @@ def swap(target: Path, staged: Path, passes) -> str | None:
         reason = f"the new version couldn't be copied in ({exc})"
     if reason is None:
         return None
-    try:
-        remove(target)
-    finally:
-        backup.rename(target)
+    if not put_back(backup, target):
+        raise NotPutBack(backup, reason)
     return reason
 
 
@@ -133,7 +155,23 @@ def take_note(path: Path | None = None, running: str | None = None) -> str | Non
         return (f"The update to version {version} didn't work and was undone"
                 + (f". You are still on version {running}." if running else ".")
                 + f"\n\n{note.get('reason', '')}".rstrip())
+    if status == "not_put_back":
+        return not_put_back_text(version, note.get("old", ""), note.get("name", ""))
     return None   # "pending": the helper never ran; nothing to say
+
+
+def not_put_back_text(version: str, old: str, name: str) -> str:
+    return (f"The update to version {version} didn't work, and the old app couldn't be put back in its place."
+            f"\n\nThe old app is here:\n{old}\n\nClose Autobattler Helper, delete \"{name}\" there if it "
+            f"exists, and rename the old app to \"{name}\".")
+
+
+def tell_beside(target: Path, text: str) -> None:
+    """Leave the words next to the app too, in case nothing starts."""
+    try:
+        target.with_name(target.name + " update problem.txt").write_text(text, encoding="utf-8")
+    except OSError:
+        pass
 
 
 # -- starting the helper, and being the helper -------------------------------------------------------
@@ -162,14 +200,22 @@ def helper_main(argv: list[str], relaunch=compat.launch_app, wait=compat.wait_fo
         write_note(note, status="failed", version=details.get("version", "?"),
                    reason="Autobattler Helper was still open. Nothing was changed.")
         return 1
+    start, extra = target, {}
     try:
         reason = swap(target, staged, self_test)
         status = "ok" if reason is None else "rolled_back"
     except OSError as exc:      # the old one couldn't even be moved aside: nothing changed
         status, reason = "failed", f"the old version couldn't be replaced ({exc})"
+    except NotPutBack as exc:   # start the old copy where it is, and say where that is
+        status, reason, start = "not_put_back", str(exc), exc.backup
+        extra = {"old": str(exc.backup), "name": target.name}
+        tell_beside(target, not_put_back_text(details.get("version", "?"), **extra))
     write_note(note, status=status, version=details.get("version", "?"),
-               news=details.get("news", []), reason=reason or "")
-    relaunch(target)
+               news=details.get("news", []), reason=reason or "", **extra)
+    try:
+        relaunch(start)
+    except OSError:
+        pass
     shutil.rmtree(staged.parent, ignore_errors=True)  # best effort; a locked file is cleaned next time
     return 0 if status == "ok" else 1
 

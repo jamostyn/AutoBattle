@@ -2,7 +2,7 @@
 Windows payloads, choice of writer) and the write flow with a stand-in widget, all
 without a window. RealClipboardTest writes to the real clipboard and reads it back;
 it runs only with WS_REAL_CLIPBOARD=1 on a Mac or Windows (a project's GitHub CI),
-never in the agent sandbox."""
+never in a sandbox."""
 import gc
 import os
 import subprocess

@@ -2,7 +2,7 @@
 
 The file (``CONTENTS_NAME``) is the signature in hex on the first line, then the list itself as JSON:
 
-    {"schema": 1, "version": 12, "date": "2026-12-13", "game_build": 258741, "needs_app": "0.2.0",
+    {"schema": 1, "version": 12, "date": "2026-01-02", "game_build": 258741, "needs_app": "0.2.0",
      "news": ["..."], "files": {"cards.json.gz": {"size": .., "sha256": "..", "blob": "..",
                                                   "full_size": .., "full_sha256": ".."}, ...}}
 

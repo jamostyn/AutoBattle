@@ -8,8 +8,7 @@ Only one open copy of the app works on a library (a lock in `app-state/open-<che
 `gui/app.py` `only_copy`). `Library.save` also compares the file with what this copy last read or wrote: changed by
 anything else, it stays as it is and this copy saves to `library (other copy <n>).json` beside it from then on. That
 counts as saved: no error, the window says where (`Library.on_aside`).
-The `data/` folder is tracked in the private workspace repo (backup) but is
-private: never in a public release (see CLAUDE.md, "Private material").
+The `data/` folder is private: never in a public release.
 Saved game logs are the exception: they are not in `data/` (below).
 The file holds only the user's own (custom) minions. The card catalog's minions (every Battlegrounds
 minion in the card file, `catalog_minions.py`) are made in memory at start, never written here:
@@ -99,7 +98,7 @@ added when two catalog cards share a name or a custom minion has it). A custom c
   current amount; card data may be from before a patch), else the number stands; older apps refuse an
   effect with it, so catalog entries put it in `newer_effects` only. Catalog effects can reach `library.json`
   (`apply_catalog` fills matched minions, which are saved), so a library saved by 0.1.9 may hold it and an
-  older app then refuses that file: tolerated, as with the R89 fields (apps update forward only); optional `plus_stat` (same fields ->
+  older app then refuses that file: tolerated (apps update forward only); optional `plus_stat` (same fields ->
   "attack", "health", "max_attack" or "max_health": add the owner's own stat,
   ("twice_attack" / "twice_health": twice the owner's stat, i.e. "triple it" when added to the stat itself),
   now or its highest this combat; "hand_attack" or "hand_health": add the
@@ -217,8 +216,7 @@ added when two catalog cards share a name or a custom minion has it). A custom c
 - Allowed keyword, trigger, action and target words: `autobattle/vocabulary.py`.
 
 ## Effect catalog: `data/effects/card_effects.json` (private)
-Effects written for real game cards, by card id; Phase 3 of the roadmap
-fills it. Made-up example of the shape:
+Effects written for real game cards, by card id. Made-up example of the shape:
 ```json
 {"cards": {
   "GAME_CARD_ID": [
@@ -257,20 +255,14 @@ the catalog leaves out behaves as before (stats and keywords only).
 
 ## `data/cards/` (private)
 - `cards.json`: the community card file (HearthstoneJSON, every card's name,
-  tier, stats, types, mechanics and rules text). Downloaded 2026-12-13 from
+  tier, stats, types, mechanics and rules text), from
   `https://api.hearthstonejson.com/v1/latest/enUS/cards.json`; download it
-  again after a game patch. The file does not say its build. This one holds the 2026-12-10 patch,
-  which kept build number 258741: `builds/258741.json` is the file from BEFORE it.
+  again after a game patch. The file does not say its build, and a patch may keep the build number.
 - `builds/<build>.json`: the same card file for one game version, from
   `https://api.hearthstonejson.com/v1/<build>/enUS/cards.json` (the Game
   versions tab downloads it; the site refuses Python's default user agent,
   so the app sends its own name). Compared cards: those with a tier or in
   the Battlegrounds set.
-- `count_log_cards.py` -> `log_counts.json`: how often each card is in play,
-  and acting, in the combats in the owner's logs.
-- `classify_cards.py` -> `card_features.csv`, `CARD_ROADMAP.md`: each card
-  sorted by which engine features it needs (see ROADMAP "Every card in combat").
-Run both from the project folder after new games or a new card file.
 The app reads `cards.json` itself (`autobattle/card_file.py`): board import
 creates any unmatched minion from it (name, tier, base stats, types,
 keywords; golden cards get " (golden)" added), and a player card (no effects)
@@ -278,7 +270,7 @@ for any player-owned card that has rules text, and for any attached card
 whose text acts in combat (`card_file.ACTS_IN_COMBAT`). No file: cards are matched by
 hand, as before.
 
-## Published card data: a version (made by the owner's publishing tool, read by the installed app; nothing is published yet)
+## Published card data: a version (made by the publisher's tool, read by the installed app; nothing is published yet)
 Files: `card_data_files.FILES` (cards.json packed with gzip, card_effects.json, status.json, tavern_rules.json,
 golden_to_normal.json) plus `contents.signed`: first line the RSA-3072 signature in hex (PKCS #1 v1.5, SHA-256, over
 `signature.PURPOSE` + the rest of the file), then JSON: `schema` (1), `version` (counts up, never reused), `date`,
@@ -298,7 +290,7 @@ Elsewhere only in memory. `app-state/card_data_check.json`: `last` = when GitHub
 ## Old minion names: `card_names.json` (user data folder, `app-state/`, made by the program)
 Every catalog name seen so far -> `card` (`CardInfo` fields, rules text left empty) and `effects` (its effect catalog
 entry or null). Names are only ever added or brought up to date (`old_names.py`); fields this app doesn't know are passed
-over. `CardInfo` gained `bg_set` and `bg_linked` (R118: a card in the Battlegrounds set, or one the game links to a
+over. `CardInfo` gained `bg_set` and `bg_linked` (a card in the Battlegrounds set, or one the game links to a
 Battlegrounds or golden copy); older files lack them and read as false. Damaged: set aside as `.bad`, `.bad2`, ... and begun again.
 
 ## App settings: `settings.json` (user data folder, `app-state/`, made by the program)
@@ -314,11 +306,10 @@ fetched once: `card/<card id>.png` (the whole Battlegrounds card, 256 x
 388; drawn at a quarter size in the overlay's cells and full size on
 hover). PNG because tkinter shows it without extra
 packages; the source's plain art is JPEG only. Delete the folder to fetch
-again. About 150 KB per card (checked 2026-12-10).
+again. About 150 KB per card.
 `golden_to_normal.json` (written by `tools/fetch_all_art`): golden ids without "_G" -> normal card.
 Count what the app finds, with no network: `python3 -m tools.fetch_all_art --check [--folder CARD_DATA]`
-(2026-12-11, source and an import into a fresh folder alike: 2,866 of 2,874 Battlegrounds minions, golden
-ones included; the 8 left are test / skin / token cards and one golden-only id, all 404 on the art site).
+(a few test, skin and token cards have no picture on the art site).
 Card-data import copies the whole folder, `tile/` included.
 
 ## Saved logs folder (private user data, made by the program)
@@ -331,7 +322,7 @@ the folder saved by File > Choose data folder... (`data_folder.json`, `{"data_fo
 else the OS app-data folder. `offered_for` records that the one-time copy offer for that folder was made.
 Copies of the game's logs: `<session folder>/Power.log`, the same name as
 in the game's own Logs folder (`autobattle/log_archive.py`). The game
-deletes its oldest session folders when it starts (seen 2026-12-10), so
+deletes its oldest session folders when it starts, so
 these copies are the only ones left of older games. A copy is brought up
 to date by adding what it lacks; it keeps the log's file time.
 
@@ -365,7 +356,7 @@ exist and be writable (a missing or unwritable one is reported, never re-made); 
 Where: ONE setting, `GAMES_DIR` in `autobattle/log_archive.py` (`<data folder>/games/`, next to `logs/` and
 `exports/`; tests pass their own folder). One compact JSON file per game: `<session>_g<N>.json` (session = the log's
 folder name, N = the game's number in that log). Written by `autobattle/game_record.py` when the game-over line
-(`TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE`, once per game, CHECKED on 6 real games) is read, by the
+(`TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE`, once per game) is read, by the
 overlay while it follows a log, or on demand from a saved log (Game replay tab "Save game records", or
 `python3 -m autobattle.game_record [session or file] [--all] [--list]`). Never committed or shipped. Also by `autobattle/game_sweep.py`: at app start and every ~5 minutes it goes over ALL logs (the game's and the saved copies) and saves each game; `games/read_logs.state` (JSON, session -> [log size when last read, record version it was read into]; a bare size, written by earlier versions, counts as version 2) stops a log being read twice; a log read into an older record version is read once more, so every old game whose log is kept is upgraded without a click; a log written in the last 2 minutes is left to the overlay, a session marked "get rid of" is skipped. Games whose log is gone stay in their old version.
 
@@ -378,7 +369,7 @@ this program reads (version 1 or 2) is replaced by a newer record only after a b
 the bytes the comparison used, through a temp file read back and compared, then renamed; a copy of that name that
 holds something else is never overwritten: the next free `.v<old version>-2`, `-3`, ... is used; nothing is saved if
 the copy fails. Every write of a record happens under its lock file `<name>.json.lock` (exclusive create, holding its owner's mark; a
-second copy of the app waits up to 5 s, then leaves it for a later try; a lock older than 60 s, left by a program
+second copy of the app waits up to 5 s, then leaves it for a later try; when the system refuses the lock, because it is just being deleted or the folder can't be written, the save gives up after 0.5 s and says why; a lock older than 60 s, left by a program
 that stopped, is taken over), and the switch happens only if the file still holds the bytes read (else nothing is
 switched). A stop at any step leaves the old record readable; a full disk or a failed check leaves it as it was and
 the problem is shown in the main window's red notice line (copyable); the old record's `lobby_types` are carried over when the new one has none. Compare before
@@ -387,23 +378,21 @@ record held must come back the same in the new one (compared as saved; only `ver
 may be added); if any differs, the old record stays and the new one is written beside it as
 `<session>_g<N>.v<new version>-differs`, and the first differing places are printed. While any `-differs`
 file is in the games folder, every sweep says so in plain words in the main window's notice line (how many games,
-that the old ones are unchanged and still open, and where the new readings are). Checked on all 22 inbox
-games (version 2 saved by the previous program, then upgraded): none differed. Saved games are upgraded by the
+that the old ones are unchanged and still open, and where the new readings are). Saved games are upgraded by the
 background sweep (above) and on demand ("Save game records" on the log, or the command line).
 A record's `stream` (null when the overlay saved it, which keeps no lines; an existing one is carried over) is
 carried into a newer record that lacks it.
 A game that never ends (crash, disconnect) is saved with `"complete": false` when the next game starts or the
 log closes. Built only from the existing readers (`StoryReader` = `LogReader` + turns); loading gives back the
 same `Combat`, `DuosCombat` and `Turn` objects (`replay_file.read_replay` and the replay tab read a `.json`
-like a log; checked: all 14 games of the two inbox logs give identical fights and stories, 81 fights, and the
-inbox check lines are the same from records as from logs).
+like a log, with the same fights and stories).
 
 Fields (version 3; this program reads versions 1, 2 and 3 and refuses a newer one; app 0.1.21 and older
 read only version 1, 0.1.22 only 1 and 2, and leave a newer file alone):
 - `format` "autobattler-game-record", `version` (3), `session`, `game`, `complete`, `mode` ("solo" / "duos"),
   `build`, `hero` (card id), `hero_name`, `hero_options` (names), `placement` (PLAYER_LEADERBOARD_PLACE of your
-  hero at game over, 0 if not logged; UNCHECKED meaning), `anomaly` (card id of an anomaly on your side, "" if
-  none; UNCHECKED: no inbox game had one), `lobby_types` + `lobby_types_inferred` true (the single-type
+  hero at game over, 0 if not logged; meaning not confirmed), `anomaly` (card id of an anomaly on your side, "" if
+  none; not confirmed), `lobby_types` + `lobby_types_inferred` true (the single-type
   minions the shops showed, from the card file; the game does not write the lobby, TAVERN_RULES 3.6; [] without
   the card file), `players` ([{label, role, hero}]: "You", and in Duos your teammate as "Player<number>", the
   log's player number), `names` (card id -> name as the log showed it).
@@ -440,41 +429,27 @@ read only version 1, 0.1.22 only 1 and 2, and leave a newer file alone):
   gzip of plain Power.log lines (every line kind, cosmetic and option/choice lines included; player names
   replaced as in a test copy; a line still holding a name or a BattleTag-like text stops this file, not the
   record, and `stream.why` says so). Written before the record; never shrunk (a file holding as many lines or
-  more is kept). Only `convert_log` (sweep, "Save game records", command line) writes it. Size on the 22
-  inbox games (test copies, so GameState lines only): 14.5 MB of streams, records 6.2 MB (about 280 KB per
-  game, before version 3 about 100 KB); a full raw log's stream is bigger (UNCHECKED: no raw log here).
-- A new field gets a default. A new `version` (as R141's 2) needs `game_record.READS` to keep every older version
-  it can load, or those records would be set aside as `.bad`. Apps from R86 on skip fields they don't know;
-  earlier apps can't read a record that has one.
+  more is kept). Only `convert_log` (sweep, "Save game records", command line) writes it. Size (test copies, so GameState lines only):
+  a stream and a record are each normally under 1 MB per game; a full raw log's stream is bigger.
+- A new field gets a default. A new `version` needs `game_record.READS` to keep every older version
+  it can load, or those records would be set aside as `.bad`. Apps skip fields they don't know; the earliest
+  apps can't read a record that has one.
 - `combats`: one per fight: `game`, `number`, `time`, `build`, `teams_unread`, `you` and `opponent` (the logged
   side: `tier`, `hero_card`, `minions` / `hand` ({card_id, attack, health, keywords, tier, values, attached
   [{card, count, values}] = enchantments incl. Dark Gifts, parts, creation}), `player_cards`, hero health /
-  armor / damage, `gems`, `spell_bonus`), `base_stats` (R57: card id -> [attack, health, tier] as the game
-  created new copies of it so far, only cards seen at least twice with one value; older records lack it = {}), `damage_cap` (R86: the most damage
+  armor / damage, `gems`, `spell_bonus`), `base_stats` (card id -> [attack, health, tier] as the game
+  created new copies of it so far, only cards seen at least twice with one value; older records lack it = {}), `turn` (the game's turn as card texts count it, this fight included; older records lack it = not known), `damage_cap` (the most damage
   this fight can deal; null = no limit, or not known, as in older records), `duos` (null, or {`start`: the DuosCombat from the start copies with
   its four boards in entering order, player numbers and order flags; `stages`: the same fight again for each
-  real-fight-start / board-in reading, R35}), `shown_odds` (null, or {"first" / "fight start" / "board in":
-  {runs, win, tie, loss, duos}}: the simulator's own percentages, two decimals (one in records made before 2026-12-13; both read alike), as the overlay showed them; only a record made
-  while the overlay ran has them; never a verdict, KNOWLEDGE.md binding rule).
+  real-fight-start / board-in reading}), `shown_odds` (null, or {"first" / "fight start" / "board in":
+  {runs, win, tie, loss, duos}}: the simulator's own percentages, two decimals (one in older records; both read alike), as the overlay showed them; only a record made
+  while the overlay ran has them; never a verdict).
 - Personal data: no player names, BattleTags or account numbers are written. A name the log tied to a card by
   mistake (any player name seen in the log or its short form) is replaced by the card id; a `name#digits`
-  text anywhere stops the save. NOT checked against a log with real names beyond the made-up tests (the
-  inbox logs are already anonymised): same caution as the test copy.
+  text anywhere stops the save. Look through a record before sharing it, as with a test copy.
 Test copy of a record = the same file copied to `exports/` (already anonymous; refused if a BattleTag-like text
 is in it). A record can be put in `inbox/` like a test copy (`tools/inbox_check` reads it; `tools/shop_check`
-and the private `replay_inbox.py` still read `.log` files only). Size: 13 to 317 KB per game on the inbox games
-in version 2; 21 to 666 KB in version 3.
-
-## Turn replay results (`<data folder>/turn-replays/<record name>`, private user data, dev only; R152 part 4)
-Written by `autobattle/dev_only/turn_search.py` (File > "Search other plays of a game..." in dev mode). JSON:
-`{"version": 1, "turns": {"<turn number>": [run, ...]}}`; a turn's runs are never overwritten, a new one is added.
-Run: `turn`, `versions` {`simulator`, `card_data`, `odds_engine`: short hashes of the files each is made of; a run
-whose versions differ from today's is OLD, kept and shown as old}, `trust` ("" = the simulator reproduces the player's
-real turn; else "uncertain: simulator differs from your real turn at step N (card X)" or the unnamed counter),
-`plays_found`, `states`, `cut` (the enumeration stopped at its cap), `plays` (at most 25, best first) and
-`your_play` (the player's own), each {`steps` (labels), `board` (in the best order found; [card id, attack, health, golden]), `hand`,
-`gold`, `yours`, `odds` {`win`, `tie`, `loss`, `battles`, `dealt`, `taken` per battle}}. The odds are the
-simulator's own numbers from fresh battles. Written whole through a temporary file; the data folder must exist.
+reads `.log` files only). Size: normally under 1 MB per game.
 
 ## `data/tavern_rules.json` (private, patch data)
 Read by `autobattle/tavern.py` (`load_rules`); replaced whole when a patch changes the numbers (git keeps the old one).
@@ -487,18 +462,17 @@ checked state: docs/TAVERN_RULES.md. Never copied into a release (all of `data/`
 Private custom effect files. Shape and rules: `docs/CUSTOM_EFFECTS.md`.
 
 ## The game's `Power.log` (read only)
-Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
+Read by `autobattle/game_log.py`.
 - A solo fight with an empty board: in each combat the log sets `BACON_CURRENT_COMBAT_PLAYER_ID` on both player
   entities (your number, the opponent's number) and builds the opponent's board inside that same action. A side still
   without minions at the next outermost action has none (`LogReader._boards_built`); before that it is "not written
-  yet" and the fight is not read. CHECKED on the 37 solo fights of three real games: at that moment both boards were
-  always those the fight began with; 4 of them had your board empty, none the opponent's or both.
+  yet" and the fight is not read.
 - Where: Mac `/Applications/Hearthstone/Logs/<session>/Power.log`, one folder
   per game session (the newest is the current one). Windows: the game's
   install folder's `Logs\<session>\Power.log`, by default under
   `C:\Program Files (x86)\Hearthstone\Logs\` (`importer.LOG_FOLDERS`; the
   `Logs` subfolder is confirmed in public tracker source, the default install
-  drive is not, see ROADMAP). Tag `POISONOUS` is in HearthSim's tag list.
+  drive is not). Tag `POISONOUS` is in HearthSim's tag list.
 - Naming the folder yourself (any OS, e.g. a game installed on another drive):
   put the game's `Logs` folder in `log_folder.local.txt` at the project root
   (plain text, one folder per line, blank lines ignored; git-ignored, never
@@ -508,7 +482,7 @@ Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
 - Turning it on: the game writes it only if its `log.config` has a `[Power]`
   part. The file is at Mac `~/Library/Preferences/Blizzard/Hearthstone/log.config`,
   Windows `%LOCALAPPDATA%\Blizzard\Hearthstone\log.config` (create it if
-  missing; restart the game after). The owner's Mac file has:
+  missing; restart the game after). A Mac file that works:
   ```
   [Power]
   LogLevel=1
@@ -517,36 +491,29 @@ Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
   ScreenPrinting=false
   Verbose=true
   ```
-  The Windows location is the usual one, not checked on a Windows computer.
+  The Windows location is the usual one, not confirmed.
 - Only `GameState.DebugPrintPower()` lines are read for events and tags;
   `PowerTaskList` lines repeat the same events and are skipped. Card names
   (`entityName=... cardId=...`) are taken from every line: a new shop
   minion is usually named first in a `PowerTaskList` or `DebugPrintOptions`
-  line (median 0.03 s after it appears, against 6 s from `GameState` lines
-  only; checked 2026-12-10, all 6 logs give the same combats and names as before).
-- Every player (R141; checked on the 6 inbox logs, 22 games, 9 solo and 13 Duos, 189 fights): each player has
+  line (sooner than from `GameState` lines only).
+- Every player: each player has
   ONE own hero object, the first hero object made with that player's number (`PLAYER_ID`); later hero objects with
   the number are fight copies. The game keeps its tags current all game: `HEALTH` - `DAMAGE` = health left,
   `ARMOR` (left out when 0), `PLAYER_TECH_LEVEL`, `PLAYER_LEADERBOARD_PLACE` (in Duos teammates share a place),
-  `PLAYER_TRIPLES`, `HERO_POWER` (the hero power's card number; 115 of 115 named by the card file). 1512 of 1512
-  player readings at fight start had them. `NEXT_OPPONENT_PLAYER_ID` is on your own hero only, so who fought whom
+  `PLAYER_TRIPLES`, `HERO_POWER` (the hero power's card number, named by the card file). `NEXT_OPPONENT_PLAYER_ID` is on your own hero only, so who fought whom
   elsewhere is not in the log; other players' fights show only as their health going down. Boards: only of fights
   you are in. Other players' shops, buys, gold and tavern spells: not in the log. Opponents' trinkets / quest
-  rewards: only on the side that fights you (12 trinkets, 1 quest reward in the 189 fights). No anomaly in the 22
-  games. Your gold: `RESOURCES` - `RESOURCES_USED` + `TEMP_RESOURCES` on your player (player block or TAG_CHANGE by
-  name); at a refresh button's first block it is the gold before paying (the click's further blocks repeat it);
-  known for 408 of 408 counted refreshes. Read by `autobattle/opponents.py`.
+  rewards: only on the side that fights you. Your gold: `RESOURCES` - `RESOURCES_USED` + `TEMP_RESOURCES` on your player (player block or TAG_CHANGE by
+  name); at a refresh button's first block it is the gold before paying (the click's further blocks repeat it). Read by `autobattle/opponents.py`.
 - `GameState.DebugPrintGame() - PlayerID=7, PlayerName=<name>`: which name
   belongs to which player. Gem bonuses (`BACON_BLOODGEMBUFFATKVALUE`,
   `BACON_BLOODGEMBUFFHEALTHVALUE`, 0 = none) come in TAG_CHANGE lines naming
   a player. Yours: your name. The opponent's: the player whose `HERO_ENTITY`
   is the opponent hero (the opponent player is renamed for each combat).
-  Checked 2026-12-09: 31 of 376 sides had a bonus, growing combat by combat.
-  That 0 means the base +1/+1 is a reading of the numbers, not checked
-  against a game.
+  A bonus grows combat by combat. That 0 means the base +1/+1 is not confirmed.
 - `GameState.DebugPrintGame() - BuildNumber=258741` (just before GameType)
-  is the game version; each combat keeps it (`Combat.build`). Checked in all
-  6 of the owner's logs 2026-12-09 (builds 255790 and 258741).
+  is the game version; each combat keeps it (`Combat.build`).
 - `GameState.DebugPrintGame() - GameType=GT_BATTLEGROUNDS` marks a game to read;
   `CREATE_GAME` starts a new one.
 - `Player ... PlayerID=N GameAccountId=[hi=X ...]`: the player with X != 0 is you.
@@ -555,8 +522,8 @@ Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
 - A combat starts when `GameEntity` `BOARD_VISUAL_STATE` becomes 2 (1 = shop).
 - The tavern (shop) during the recruit phase: `MINION`s in `ZONE=PLAY`
   controlled by the other player (the innkeeper, `hi=0`), ordered by
-  `ZONE_POSITION`. Checked on all 6 logs 2026-12-10: 3/4/5/6 of them by
-  tavern tier, never more than 6; a refresh makes new objects; empty right
+  `ZONE_POSITION`: 3 to 6 of them by
+  tavern tier; a refresh makes new objects; empty right
   after combat until the shop is filled. The opponent's board at combat
   start is made under the same player, so the tavern is read only outside
   combat (`board_now.py`).
@@ -576,7 +543,7 @@ Read by `autobattle/game_log.py`. Checked on the owner's Mac logs, 2026-12-09.
   player card makes), and keyword tags listed in
   `game_log.LOG_KEYWORDS` (the card file's mechanics use the same names). Cleave has no
   tag, so an imported slot keeps the library minion's own cleave.
-- Duos games (`GameType=GT_BATTLEGROUNDS_DUO`, checked on a real game 2026-12-10): your teammate, the next opponent and
+- Duos games (`GameType=GT_BATTLEGROUNDS_DUO`): your teammate, the next opponent and
   its teammate are tags on the Player entity (`BACON_DUO_TEAMMATE_PLAYER_ID`, `NEXT_OPPONENT_PLAYER_ID`,
   `NEXT_OPPONENT_TEAMMATE_PLAYER_ID`; values = player numbers = hero `PLAYER_ID`), first in its Player block at CREATE_GAME,
   then as `TAG_CHANGE Entity=<your name>`; `BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT` says whether your board (1) or your

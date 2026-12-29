@@ -6,7 +6,7 @@ file)" in its effect form, with any trigger.
 
 ## Where they live
 - `data/effects/` - your real ones. Private: the whole `data/` folder is
-  never in a public release (private workspace repo only).
+  never in a public release.
 - `autobattle/example_effects/` - made-up examples, public.
 - The installed app reads `effects/` in its card-data folder. File > Import card data never copies scripts
   there (they are programs); put your own in by hand.
@@ -48,10 +48,10 @@ Each minion has `.name`, `.attack`, `.health`, `.keywords` (a set),
 `.alive`, and `.template` (the library minion: `.tier`, `.types`, `.effects`).
 
 ## Safety
-- The app runs these files as code. Only use files you or Claude wrote.
+- The app runs these files as code. Only use files you wrote or trust.
 - A mistake in a file shows as a pop-up naming the file; it does not crash
   the window.
 
 ## Tests for private effects
 Put them in `data/tests/` (private). Run them with:
-`python3 -m unittest discover -s data/tests` (from the project folder; checked 2026-12-09)
+`python3 -m unittest discover -s data/tests` (from the project folder)

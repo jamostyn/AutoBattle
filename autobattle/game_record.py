@@ -19,7 +19,7 @@ docs/DATA_FORMATS.md, "Game record".
 - A game that never ends (crash, disconnect) is saved as incomplete when the
   next game starts or the log closes (`GameRecorder`).
 - The odds a record holds are the simulator's own numbers as the overlay showed
-  them (KNOWLEDGE.md, binding): no real result is judged against them.
+  them: no real result is judged against them.
 
 Command line:  python3 -m autobattle.game_record [session or file] [--all] [--list]
 """
@@ -33,6 +33,7 @@ import time
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from . import compat
 from . import vocabulary as V
 from .board_now import Seen
 from .export_game import choose_log
@@ -304,6 +305,7 @@ def _carry_odds(new, old):
 
 LOCK_STALE = 60      # seconds after which a record's lock left by a closed program is taken over
 LOCK_WAIT = 5        # seconds a save waits for another copy of the app to finish with the same record
+REFUSED_WAIT = 0.5   # seconds a save tries again when the system refuses the lock (the save may be on the window's thread)
 DIFFERS = "-differs"   # ending of a new reading kept beside an old record it would have changed
 
 
@@ -344,7 +346,7 @@ def _replace(target, record, folder):
     if old is None:   # unreadable or an older version: moved aside under a free name, never overwritten
         aside = _free_name(target.with_suffix(".bad"))
         try:
-            os.replace(target, aside)
+            compat.replace_file(target, aside)
         except OSError as err:
             raise DataError(f"Could not set the unreadable saved game {target} aside: {err}; it is kept as "
                             f"it was.") from err
@@ -434,7 +436,7 @@ def _write(target, record, before=None, check=None):
             temp.unlink(missing_ok=True)
             raise DataError(f"The game record {target.name} was not saved ({', '.join(problems[:3])}); "
                             f"the old one is kept as it was.")
-        os.replace(temp, target)
+        compat.replace_file(temp, target)
     except OSError as err:
         temp.unlink(missing_ok=True)
         raise DataError(f"Could not save the game record {target}: {err}. The old one, if any, is kept "
@@ -444,8 +446,9 @@ def _write(target, record, before=None, check=None):
 class _RecordLock:
     """<record>.lock, made only if no other program holds it (exclusive create), holding this holder's own
     mark; only the holder deletes it. Waits up to LOCK_WAIT seconds for another holder, then raises
-    DataError (the sweep tries again next time). A lock older than LOCK_STALE seconds was left by a program
-    that stopped, and is taken over (renamed away first, so two programs never both take it over)."""
+    DataError (the sweep tries again next time). Refused by the system (Windows, while the other holder is deleting
+    it; or a folder that can't be written): only REFUSED_WAIT seconds. A lock older than LOCK_STALE
+    seconds was left by a program that stopped, and is taken over (renamed away first, so two programs never both take it over)."""
 
     def __init__(self, target, wait=None):
         self.path = target.with_name(f"{target.name}.lock")
@@ -454,31 +457,45 @@ class _RecordLock:
 
     def __enter__(self):
         deadline = time.monotonic() + self.wait
+        refused_since = None
         while True:
+            tried = time.monotonic()
             try:
-                handle = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                try:
-                    os.write(handle, self.mark)
-                finally:
-                    os.close(handle)
-                return self
-            except FileExistsError:
+                if self._make():
+                    return self
                 if self._take_over_stale():
                     continue
+                refused_since = None
+            except PermissionError as err:
+                refused_since = tried if refused_since is None else refused_since
+                if time.monotonic() - refused_since > REFUSED_WAIT:
+                    raise DataError(f"Could not save the game record {self.path.stem}: {err}.") from err
             except OSError as err:
                 raise DataError(f"Could not save the game record {self.path.stem}: {err}.") from err
-            if time.monotonic() > deadline:
+            if refused_since is None and time.monotonic() > deadline:
                 raise DataError(f"Another copy of the app is saving the game record {self.path.stem}; it was "
                                 f"left as it was and is saved on a later try.")
             time.sleep(0.05)
 
+    def _make(self):
+        """True when the lock is now this holder's, False when there is one already."""
+        try:
+            handle = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return False
+        try:
+            os.write(handle, self.mark)
+        finally:
+            os.close(handle)
+        return True
+
     def _take_over_stale(self):
-        """True if the lock is gone or was stale and has been moved away (try again)."""
+        """True if the lock is gone or was stale and has been moved away (try again). OSError when it can't be."""
         try:
             if time.time() - self.path.stat().st_mtime <= LOCK_STALE:
                 return False
             moved = self.path.with_name(f"{self.path.name}.{self.mark.decode()}.stale")
-            os.replace(self.path, moved)
+            compat.replace_file(self.path, moved)
             if time.time() - moved.stat().st_mtime <= LOCK_STALE:   # another program's fresh lock: put it back
                 try:
                     os.link(moved, self.path)
@@ -488,8 +505,6 @@ class _RecordLock:
             return True
         except FileNotFoundError:
             return True
-        except OSError as err:
-            raise DataError(f"Could not save the game record {self.path.stem}: {err}.") from err
 
     def __exit__(self, *exc):
         try:
@@ -560,7 +575,7 @@ def _keep_old_version(target, version, raw):
                 if temp.read_bytes() != raw:
                     raise DataError(f"The copy of the older saved game {target.name} is not whole; it was "
                                     f"not upgraded and is kept as it was.")
-                os.replace(temp, kept)
+                compat.replace_file(temp, kept)
             finally:
                 temp.unlink(missing_ok=True)
             if kept.read_bytes() != raw:

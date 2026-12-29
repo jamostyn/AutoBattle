@@ -48,6 +48,7 @@ Mac). Nothing else to install.
 - Mac: run `python3 -m autobattle` in this folder.
 - Windows: run `py -3 -m autobattle` in this folder.
 - From source the card data is read from this folder's `data/` instead.
+- Licence: MIT (`LICENSE`); the parts the built apps bundle: `THIRD_PARTY_NOTICES.md`.
 - Build the app yourself: `bash build_mac.sh` (Mac) or `powershell -ExecutionPolicy Bypass -File build_exe.ps1` (Windows).
 
 ## Battle replay viewer
