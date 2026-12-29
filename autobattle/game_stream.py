@@ -1,5 +1,4 @@
-"""Every line of each game, kept compressed beside its record ("everything that can be recorded about a
-game should be").
+"""Every line of each game, kept compressed beside its record.
 
 The game record (game_record.py) holds what the program reads out of a game. This keeps the rest: every line the
 log wrote for the game, of every kind (the GameState events, the repeated PowerTaskList lines, the option and

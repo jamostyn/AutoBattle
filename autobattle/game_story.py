@@ -2,7 +2,7 @@
 taverns you saw, what you bought and sold, when you levelled, who you
 fought, the boards, the attacks and who won. Read only; no window.
 
-How the log shows the shop phase (checked on the owner's logs, 2026-12-10):
+How the log shows the shop phase:
 - Your shop actions are POWER blocks by button cards: buy, buy a spell,
   sell, refresh, and one "tavern tier N" button per level-up. One refresh
   click can write up to three refresh blocks, so refreshes are counted by
@@ -11,8 +11,7 @@ How the log shows the shop phase (checked on the owner's logs, 2026-12-10):
 - The tavern's minions are minions in play controlled by someone other than
   you, outside combat (the innkeeper). A refresh replaces them with new
   objects. Its spell is a BATTLEGROUND_SPELL kept the same way.
-- The heroes you are offered are put in your hand at the game's start (4
-  in one log read by eye). Their "can be drafted" tag is not kept on all of
+- The heroes you are offered are put in your hand at the game's start. Their "can be drafted" tag is not kept on all of
   them, so any hero of yours seen in your hand before the first fight counts.
 - Only your own shop phase is in your log; opponents' are not. What it does tell about every player
   (health, tier, place, hero power) and your gold at each refresh: opponents.py.
@@ -163,8 +162,8 @@ class StoryReader(LogReader):
         elif button.startswith(SELL_PREFIXES) and seen:
             self.turn.sold.append(seen)
         elif button.startswith(REFRESH_PREFIXES):
-            # One click can write up to three refresh blocks (seen: one, the new
-            # tavern, then two more). So a refresh is counted when a new
+            # One click can write up to three refresh blocks (one, the new
+            # tavern, then more). So a refresh is counted when a new
             # tavern shows up after a refresh block (see _note_tavern).
             if not self._refresh_seen:   # the click's first block: gold not yet paid
                 self._refresh_gold = opponents.gold_now(self)

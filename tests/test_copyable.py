@@ -55,7 +55,7 @@ class CopyTextTests(unittest.TestCase):
 
 class CopyableWindowTests(WindowCase):
     def test_read_only_text_can_be_selected_and_copied_but_not_typed_into(self):
-        """Catches (owner: "its not letting me copy text from an error log"): read-only text that can't be
+        """Catches: read-only text that can't be
         copied, or copying that makes it editable."""
         text = copyable.read_only_text(self.holder, height=3, width=30)
         copyable.set_text(text, "made-up error line")

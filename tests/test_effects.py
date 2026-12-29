@@ -473,13 +473,13 @@ class AttachedTests(unittest.TestCase):
                                           attack=1, health=1),
                                        fx(V.DEATHRATTLE, V.GAME_BUFF, group="Pal", attack=1, health=1),
                                        fx(V.DEATHRATTLE, V.GAME_BUFF, group=V.EVERY_MINION, attack=1, health=1)])
-        card = PlayerCard("Amalgam", V.ATTACHED, [fx(V.ALWAYS, V.ALL_TYPES)])
+        card = PlayerCard("Motley", V.ATTACHED, [fx(V.ALWAYS, V.ALL_TYPES)])
         validate_player_card(card)
-        entry = {"card": "A", "count": 1, "values": [], "player_card": "Amalgam"}
+        entry = {"card": "A", "count": 1, "values": [], "player_card": "Motley"}
         minions = {"Host": mk("Host", 2, 2, keywords=[V.REBORN]), "Pal": pal, "Plain": mk("Plain", 2, 2),
                    "Boar": mk("Boar", 0, 1, types=["Beast"]), "Wall": mk("Wall", 0, 50)}
         fight = Battle(minions, Warband("A", 1, [Slot("Host", attached=[entry]), Slot("Pal"), Slot("Plain")]),
-                       Warband("B", 1, [Slot("Wall")]), rng=random.Random(0), player_cards={"Amalgam": card})
+                       Warband("B", 1, [Slot("Wall")]), rng=random.Random(0), player_cards={"Motley": card})
         self.assertEqual(sorted(fight.every_type), ["Beast", "Quilboar"])
         side, enemy = fight.sides
         fight._start_of_combat()
@@ -1319,8 +1319,7 @@ class EventPartsTests(unittest.TestCase):
         self.assertEqual((light.attack, light.health, ward.health), (12, 10, 5))
 
     def test_excess_summon_fires_once_per_summoning_effect_or_per_minion_when_marked(self):
-        """Catches: the event missing, fired per minion left out instead of once per summoning effect
-        (log: 39 two-minion summons with no room set the card off 39-40 times), "each_excess" not
+        """Catches: the event missing, fired per minion left out instead of once per summoning effect, "each_excess" not
         firing per minion, or "event_type" not seeing the minion that did not fit."""
         once = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0)
         each = fx(V.EXCESS_SUMMON, V.BUFF, target=V.SELF, attack=2, health=0, each_excess=True)
@@ -1548,8 +1547,8 @@ class DeathrattleControlTests(unittest.TestCase):
         self.assertEqual([f.name for f in fight.sides[0].fighters], ["Caller", "A", "B", "Pup", "Plain"])
 
     def test_a_dying_minion_sets_off_a_neighbours_deathrattle(self):
-        """Catches: the random neighbour picked again for each extra run (log: every repeat of one
-        death set off the same neighbour, 7 of 7 deaths), a neighbour without a deathrattle or a
+        """Catches: the random neighbour picked again for each extra run (every repeat of one
+        death sets off the same neighbour), a neighbour without a deathrattle or a
         copy of the owner's own card picked, the neighbours of a dead owner lost, or the golden
         "both neighbours" version doing only one."""
         drop_l = fx(V.DEATHRATTLE, V.SUMMON, minion="LPup", count=1)
@@ -1838,7 +1837,7 @@ class AttackNowTests(unittest.TestCase):
 
 
 class SweepFixTests(unittest.TestCase):
-    """Problems found by the 2026-12-10 sweep."""
+    """Effects that work together or at the edges."""
 
     def test_immediate_attack_skips_dead_enemies(self):
         """Catches: an attack made while deaths are handled hitting a minion
@@ -2463,7 +2462,7 @@ class BigSummonTests(unittest.TestCase):
 
     def test_a_summon_of_100_does_not_slow_a_combat(self):
         """Catches: the overflow and excess-summon loops (one per extra minion) making a big summon slow.
-        Measured when written: about 4 ms per combat here (0.1 ms with a summon of 1); the limit is 75x that."""
+        The limit is far above what such a combat takes."""
         start = time.perf_counter()
         for seed in range(20):
             fight = self.fight()
@@ -2681,7 +2680,7 @@ class ShieldHitsTests(unittest.TestCase):
 
 
 class DamageAndAttackEventTests(unittest.TestCase):
-    """R19 group 1: "after another friendly <type> deals damage" and "after a friendly minion attacks"."""
+    """Triggers "after another friendly <type> deals damage" and "after a friendly minion attacks"."""
 
     def test_friend_dealing_damage_triggers_only_for_real_minion_damage(self):
         """Catches: firing for the owner's own hits, for another type, for effect damage, for a hit a
@@ -2732,7 +2731,7 @@ class DamageAndAttackEventTests(unittest.TestCase):
 
 
 class StatsGainedTests(unittest.TestCase):
-    """R19 group 2: "once this reaches N Attack", "whenever this gains stats", the Deity's stats, half attack."""
+    """Missions and gains: "once this reaches N Attack", "whenever this gains stats", the Deity's stats, half attack."""
 
     def survivor(self, **extra):
         return mk("Survivor", 3, 3, effects=[fx(V.REACHES_ATTACK, V.GIVE_KEYWORD, target=V.SELF, keyword=V.DIVINE_SHIELD,
@@ -2838,7 +2837,7 @@ class StatsGainedTests(unittest.TestCase):
 
 
 class BattlecryAndGemEventTests(unittest.TestCase):
-    """R19 group 3: battlecries twice, "after you trigger a battlecry", right-most battlecry, gems on friends, hand discard."""
+    """Hand and gems: battlecries twice, "after you trigger a battlecry", right-most battlecry, gems on friends, hand discard."""
 
     def cry(self, name="Cryer", **extra):
         return mk(name, 1, 20, effects=[fx(V.BATTLECRY, V.BUFF, target=V.SELF, attack=1, health=0, **extra)])
@@ -2847,21 +2846,21 @@ class BattlecryAndGemEventTests(unittest.TestCase):
         side, enemy = fight.sides
         run_action(fight, fx(V.START_OF_COMBAT, V.TRIGGER_BATTLECRIES, target=V.SELF), Moment(side.fighters[who], side, enemy, who + 1))
 
-    def test_brann_makes_battlecries_run_extra_times_and_the_biggest_count_wins(self):
-        """Catches: no extra run, counts of two Branns added up, a dead Brann still counting,
+    def test_a_battlecry_booster_makes_battlecries_run_extra_times_and_the_biggest_count_wins(self):
+        """Catches: no extra run, counts of two boosters added up, a dead booster still counting,
         a player card's rule ignored, the extra runs missing for the deathrattle side."""
-        brann = mk("Brann", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=1)])
-        golden = mk("Golden Brann", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=2)])
+        yeller = mk("Yeller", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=1)])
+        golden = mk("Golden Yeller", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=2)])
         self.assertEqual(Battle.battlecry_runs(battle([self.cry()], [mk("Foe", 0, 9)]).sides[0]), 1)
-        fight = battle([brann, self.cry()], [mk("Foe", 0, 9)])
+        fight = battle([yeller, self.cry()], [mk("Foe", 0, 9)])
         self.set_off(fight)
         self.assertEqual(fight.sides[0].fighters[1].attack, 3)       # 1 + two runs
-        fight = battle([brann, golden, self.cry()], [mk("Foe", 0, 9)])
+        fight = battle([yeller, golden, self.cry()], [mk("Foe", 0, 9)])
         self.set_off(fight, who=2)
         self.assertEqual(fight.sides[0].fighters[2].attack, 4)       # three runs, not four
-        fight = battle([brann, self.cry()], [mk("Foe", 0, 9)])
+        fight = battle([yeller, self.cry()], [mk("Foe", 0, 9)])
         fight.sides[0].fighters[0].health = 0
-        self.assertEqual(Battle.battlecry_runs(fight.sides[0]), 1)   # a dead Brann does not count
+        self.assertEqual(Battle.battlecry_runs(fight.sides[0]), 1)   # a dead booster does not count
         card = PlayerCard("Blessing", V.PLAYER_ENCHANTMENT, [fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=1)])
         validate_player_card(card)
         fight = player_battle([self.cry()], [mk("Foe", 0, 9)], [card])
@@ -2879,15 +2878,15 @@ class BattlecryAndGemEventTests(unittest.TestCase):
 
     def test_after_you_trigger_a_battlecry_fires_once_per_run(self):
         """Catches: no trigger, one trigger however many runs, firing for a minion without a battlecry."""
-        kal = mk("Kal", 1, 1, types=["Dragon"], effects=[fx(V.FRIEND_BATTLECRY, V.BUFF, target=V.SELF, attack=2, health=2)])
-        brann = mk("Brann", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=1)])
-        fight = battle([kal, self.cry()], [mk("Foe", 0, 9)])
+        pupil = mk("Pupil", 1, 1, types=["Dragon"], effects=[fx(V.FRIEND_BATTLECRY, V.BUFF, target=V.SELF, attack=2, health=2)])
+        yeller = mk("Yeller", 1, 20, effects=[fx(V.ALWAYS, V.EXTRA_BATTLECRIES, count=1)])
+        fight = battle([pupil, self.cry()], [mk("Foe", 0, 9)])
         self.set_off(fight)
         self.assertEqual(fight.sides[0].fighters[0].attack, 3)
-        quiet = battle([kal, mk("Quiet", 1, 1)], [mk("Foe", 0, 9)])
+        quiet = battle([pupil, mk("Quiet", 1, 1)], [mk("Foe", 0, 9)])
         self.set_off(quiet)
         self.assertEqual(quiet.sides[0].fighters[0].attack, 1)
-        fight = battle([kal, brann, self.cry()], [mk("Foe", 0, 9)])
+        fight = battle([pupil, yeller, self.cry()], [mk("Foe", 0, 9)])
         self.set_off(fight, who=2)
         self.assertEqual(fight.sides[0].fighters[0].attack, 5)       # two runs, two reactions
 
@@ -2941,7 +2940,7 @@ class BattlecryAndGemEventTests(unittest.TestCase):
 
 
 class BuffFilterTests(unittest.TestCase):
-    """R19 group 4: buffs for minions with a keyword / an odd or even tier; auras for low tiers only."""
+    """Filters: buffs for minions with a keyword / an odd or even tier; auras for low tiers only."""
 
     def test_buff_only_minions_with_a_keyword(self):
         """Catches: the filter ignored, applied to the wrong keyword, or a minion without it buffed."""

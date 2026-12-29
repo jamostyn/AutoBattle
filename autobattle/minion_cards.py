@@ -33,7 +33,7 @@ TEXT_MIN, TEXT_MAX = TEXT_WIDTHS["full"]
 # nearest whole-factor fraction not over it (card_art.scale_fraction), so two names never mean the same size.
 SIZES = ((100, "Tiny"), (120, "Small"), (140, "Medium"), (170, "Large"), (210, "Larger"), (270, "Big"),
          (333, "Full size"))
-DEFAULT_SIZE = 1               # "Small": six across and about thirty on screen in a 1512 pixel wide window
+DEFAULT_SIZE = 1               # "Small": six across and about thirty on screen in a window 1,500 pixels wide
 FULL_FROM, MEDIUM_FROM = 240, 105   # the picture's height from which a tile shows all its details / the rules text
 MIN_VIEW_H = 200               # the view's least height (the picture is shrunk to fit it)
 HEADER_INK, HEADER_LINE = "#3c4048", "#c9ccd2"

@@ -1,5 +1,5 @@
 """app_identity: the parts that need no window (PNG icon data, guards that keep
-the Objective-C call off non-Macs and out of the agent sandbox) plus one hidden-window test."""
+the Objective-C call off non-Macs and out of a sandbox) plus one hidden-window test."""
 
 import base64
 import os

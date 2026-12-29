@@ -83,7 +83,7 @@ def better_line(gain):
 
 def gain_text(best, played):
     """How much better the best order's fresh battles went than the order played's: the win chance in percentage
-    points ("+4.23 pts win chance"); with no difference in win chance, the damage margin instead."""
+    points ("+2.50 pts win chance"); with no difference in win chance, the damage margin instead."""
     wins = best.tally.per_battle(best.tally.wins) - played.tally.per_battle(played.tally.wins)
     if abs(wins) >= 0.0005:
         return f"{odds_text.points(wins, signed=True)} pts win chance"

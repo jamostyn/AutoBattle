@@ -36,7 +36,7 @@ class SweepTests(unittest.TestCase):
         return sorted(p.name for p in self.games.glob("*.json"))
 
     def test_games_of_logs_nobody_followed_are_saved_and_not_read_again(self):
-        """Catches: last night's games lost because the overlay was closed; a log read over and over."""
+        """Catches: games lost because the overlay was closed; a log read over and over."""
         a, b = self.log("S1", game_lines()), self.log("S2", game_lines())
         self.assertEqual(len(self.sweep([a, b])), 2)
         self.assertEqual(self.names(), ["S1_g1.json", "S2_g1.json"])

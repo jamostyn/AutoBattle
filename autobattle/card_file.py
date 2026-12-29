@@ -35,6 +35,13 @@ ALL_RACES = "ALL"
 # attached card without them is a stat or keyword buff, already in the
 # numbers the import reads, so no library card is made for it.
 ACTS_IN_COMBAT = re.compile(r"Deathrattle|Avenge|Start of Combat|Whenever|After|Rally", re.I)
+UNLOCKS = re.compile(r"unlocks\s+on\s+Turn\s+(\d+)", re.IGNORECASE)
+
+
+def unlock_turn(info):
+    """The turn a card says it unlocks on ("Unlocks on Turn 7"); 0 if it says none."""
+    found = UNLOCKS.search(re.sub(r"<[^>]+>|\[x\]", "", info.text))
+    return int(found.group(1)) if found else 0
 
 
 def acts_in_combat(info):

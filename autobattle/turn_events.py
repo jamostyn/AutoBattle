@@ -3,7 +3,7 @@
 Read only; no window. game_story.StoryReader calls `TurnEvents` for every line outside a fight. What it keeps
 per turn (docs/DATA_FORMATS.md, "Game record", version 3):
 - `events`: one row per action you took, in order: every top-level PLAY, MOVE_MINION or POWER block outside a
-  fight (checked on an inbox log, 2026-12-18: a buy, sell, refresh, freeze or level-up is a top-level PLAY block
+  fight (a buy, sell, refresh, freeze or level-up is a top-level PLAY block
   of its button with the button's POWER block inside; a card played from hand is a PLAY block of that card; a
   board rearrangement is a MOVE_MINION block). Each row: the line's time, kind, the acting card, where it was,
   its target, the option picked, gold before and after, where the acting card (or the bought / sold one) ended

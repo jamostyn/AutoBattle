@@ -12,7 +12,7 @@ thread here: gui/log_saver.py decides when).
   read as version 2. A log that grew is read again (its running game is saved as incomplete, then
   complete once the game-over line is there; a record is never replaced by less, game_record.save_record).
 - A log written to in the last QUIET seconds is skipped: its game is running and the overlay saves it (reading
-  a 150 MB log every few minutes would be wasted work). It is read once the game has been quiet.
+  a big log every few minutes would be wasted work). It is read once the game has been quiet.
 - A log marked "get rid of" (log_archive) is skipped. A log that can't be read does not stop the others; the
   first problem is raised at the end, together with a plain sentence about any old record an upgrade left as
   it was because the new reading differed (game_record.not_upgraded; said every run while those files exist).

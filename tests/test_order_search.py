@@ -6,7 +6,7 @@ import unittest
 from itertools import permutations
 
 from autobattle import order_model, order_text
-from autobattle.order_search import (Row, Tally, View, affordable, choosing_plan, different_orders, placed,
+from autobattle.order_search import (HalfTally, Row, Tally, View, affordable, choosing_plan, different_orders, placed,
                                      planned_battles, search, FRESH, CHOOSING)
 
 
@@ -62,6 +62,10 @@ class SearchTests(unittest.TestCase):
         for row in [*view.rows, view.played]:
             self.assertEqual(row.tally.battles, 600)
             self.assertAlmostEqual(row.tally.wins / 600, chance[row.order], delta=0.1)
+        self.assertAlmostEqual(view.average.score, sum(chance.values()) / 24, delta=0.04)   # not of the good ones only
+        self.assertEqual(set(view.forecast), set(chance))
+        ranked = sorted(chance, key=view.forecast.get)
+        self.assertLess(sum(chance[order] for order in ranked[:8]), sum(chance[order] for order in ranked[-8:]) - 1)
         true_rank = 1 + sum(c > chance[0, 1, 2, 3] for c in chance.values())
         self.assertAlmostEqual(view.played_rank, true_rank, delta=3)
 
@@ -103,6 +107,28 @@ class SearchTests(unittest.TestCase):
         self.assertEqual([(row.order, row.place) for row in rows], [("a", 1), ("b", 1)])   # can't be told apart
         rows = placed({"a": tally(700, 1000, dealt=3), "b": tally(580, 1000, dealt=9)})
         self.assertEqual([(row.order, row.place) for row in rows], [("a", 1), ("b", 2)])
+
+    def test_a_tie_can_count_as_half_a_win(self):
+        """Orders starting with minion 0 win 50% and never tie, the others win 40% and tie 40%. Catches: ties left out
+        of the choosing or of the places, a sure 50% taken for less sure, damage deciding where only the score counts."""
+        def fight(jobs):
+            for order, battles, seed in jobs:
+                rng, result = random.Random(seed), Tally()
+                for _ in range(battles):
+                    luck, first = rng.random(), order[0] == 0
+                    won = luck < (0.5 if first else 0.4)
+                    tied = not won and not first and luck < 0.8
+                    result.add(Tally(won, tied, not won and not tied, dealt=20 * won * first, squares=400 * won * first))
+                yield order, result
+        half, plain = (last(search("abcd", fight, battles=4000, fresh=600, seed=3, tally=kind)) for kind in (HalfTally, Tally))
+        self.assertFalse(any(row.order[0] == 0 for row in half.rows))
+        self.assertEqual(plain.rows[0].order[0], 0)
+        self.assertAlmostEqual(half.average.score, 0.575, delta=0.03)
+        sure, unsure = HalfTally(ties=100), HalfTally(wins=50, losses=50)
+        self.assertEqual((sure.score, unsure.score), (0.5, 0.5))
+        self.assertLess(sure.win_error(), unsure.win_error() / 5)
+        rows = placed({"a": HalfTally(ties=1000), "b": HalfTally(ties=1000, dealt=0, taken=9000, squares=81000)})
+        self.assertEqual([row.place for row in rows], [1, 1])
 
     def test_order_that_does_not_matter(self):
         """Catches: a false "best" when the result is always the same."""

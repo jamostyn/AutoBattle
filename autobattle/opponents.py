@@ -1,16 +1,15 @@
 """The other players: what the log tells about each of them at every fight, and your refreshes'
 gold. Reading (from a LogReader's objects) and the plain table rows the Game replay shows; no window.
 
-What the log holds (checked on the 6 inbox logs, 22 games, 2026-12-18; docs/DATA_FORMATS.md "Power.log"):
+What the log holds (docs/DATA_FORMATS.md "Power.log"):
 - Every player has ONE leaderboard hero: the first hero object carrying that player's number
   (PLAYER_ID). The game keeps its tags current all game: HEALTH and DAMAGE (health left = HEALTH -
   DAMAGE), ARMOR, PLAYER_TECH_LEVEL, PLAYER_LEADERBOARD_PLACE, PLAYER_TRIPLES, and HERO_POWER (the hero
-  power's card NUMBER, named through the card file). 1512 of 1512 player readings at fight start had
-  them (ARMOR is left out when 0). Later hero objects with the same number are fight copies.
+  power's card NUMBER, named through the card file). ARMOR is left out when 0. Later hero objects with the same number are fight copies.
 - Boards: only of fights you are in (your opponent's, and in Duos the other team's two). Other players'
   fights, shops, buys and gold are not in your log; their damage taken shows only as their health.
 - Your gold: RESOURCES - RESOURCES_USED (+ TEMP_RESOURCES) on your player, as it stands when the refresh
-  button's block starts (before the refresh is paid); unknown in 69 of 1176 refresh blocks.
+  button's block starts (before the refresh is paid); unknown in some refresh blocks.
 """
 
 from collections import Counter

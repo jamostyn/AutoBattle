@@ -1,22 +1,17 @@
-"""Check real games the owner put in the project's git-ignored `inbox/` folder.
+"""Check the games in the project's git-ignored `inbox/` folder.
 
-WHAT THIS CAN AND CANNOT SAY (binding, KNOWLEDGE.md): it only confirms whether
+WHAT THIS CAN AND CANNOT SAY (binding): it only confirms whether
 what really happened is POSSIBLE in the simulator. One real game says nothing
 about odds, so nothing here reports a chance of the real result and a real game
 is never evidence that the simulator's odds are right or wrong.
 
 Each file is a test copy made by export_game (or any Power.log). For every
-combat in it the program rebuilds both warbands the normal way (the same
-import steps as the private replay check), fights them `runs` times, and asks:
+combat in it the program rebuilds both warbands the normal way, fights them `runs` times, and asks:
 did the real result (you won / lost / tied, and the damage) appear in at least
 one simulated run? Yes = "possible". No = "NOT SEEN in N runs" (flagged: a rule
 or card effect may be missing, or the outcome is very rare).
 
-The private board-by-board replay over the same files is
-`python3 -I data/effects/tools/replay_inbox.py .` (private, so not part of this
-tool). It also says which real action (an attack, a target, a board) the
-simulator could not reproduce. Inbox files are real data: never committed,
-never used in tests or releases (KNOWLEDGE.md).
+Inbox files are never committed, never used in tests or releases.
 Run (from the project folder):  python3 -m tools.inbox_check [--runs N] [--inbox FOLDER]
 A dev tool (tools/): the app never imports it.
 """
@@ -104,9 +99,7 @@ def summary(checks):
     return [f"{len(checks)} combat(s): {len(done)} simulated, {len(checks) - len(done)} not simulated.",
             f"Possible in the simulator: {sum(1 for c in done if c.possible)}. "
             f"NOT SEEN: {len(flagged)}." + "".join(f"\n  {c.label}" for c in flagged),
-            "This only shows what is possible in the simulator, not how likely it is.",
-            *(["Which real action the simulator could not reproduce: python3 -I data/effects/tools/replay_inbox.py ."]
-              if flagged else [])]
+            "This only shows what is possible in the simulator, not how likely it is."]
 
 
 def main(argv=None):

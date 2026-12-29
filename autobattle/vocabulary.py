@@ -43,12 +43,12 @@ KEYWORDS = {
     CLEAVE: "Also damages the minions next to its target.",
     STEALTH: "Cannot be attacked until it has attacked.",
     RESILIENT: "Takes half damage (rounded up), except while attacking.",
-    RESILIENT_TWICE: "Like resilient, but halves each hit twice (e.g. 45 -> 23 -> 12).",
+    RESILIENT_TWICE: "Like resilient, but halves each hit twice (e.g. 20 -> 10 -> 5).",
 }
 
 # Keywords a "random bonus keyword" can give, and that "remove bonus keywords"
-# takes away. A guess at the game's list; not checked against it.
-BONUS_KEYWORDS = (TAUNT, DIVINE_SHIELD, WINDFURY, VENOMOUS, REBORN, STEALTH, RESILIENT)  # resilient: log 1 of 1
+# takes away. A guess at the game's list, not confirmed.
+BONUS_KEYWORDS = (TAUNT, DIVINE_SHIELD, WINDFURY, VENOMOUS, REBORN, STEALTH, RESILIENT)
 RANDOM_BONUS_KEYWORD = "random_bonus_keyword"  # a give-keyword choice, not a keyword
 KEYWORD_CHOICES = {**{k: k.replace("_", " ").capitalize() for k in KEYWORDS},
                    RANDOM_BONUS_KEYWORD: "A random bonus keyword it lacks"}
@@ -252,16 +252,16 @@ EXTRA_HITS = "extra_hits"  # give divine shield: one that already has it takes t
 DISCARD_HAND = "discard_hand"  # summon: only if the hand has this many cards; the right-most ones are discarded
 OVERFLOW = "overflow"  # summon: one whole effect, run once for each newcomer that does not fit
 # excess_summon trigger only: fire once for each minion that does not fit, instead of once per
-# summoning effect that has any (the game's "would summon an excess minion" fires once per effect:
-# log, 39 two-minion summons with no room set such cards off 39-40 times, not 78).
+# summoning effect that has any (the game's "would summon an excess minion" fires once per effect,
+# not once per minion left over).
 EACH_EXCESS = "each_excess"
 # start_of_combat only: runs with the player cards, before any minion's Start of Combat, and deaths are handled
-# right after (a hero power acting through a card on a minion; log: its kill's deathrattles ran before the next
+# right after (a hero power acting through a card on a minion; its kill's deathrattles run before the next
 # minion's Start of Combat).
 FIRST = "first"
 KEEP_KEYWORDS = "keep_keywords"  # summon: newcomers get this minion's bonus keywords
 # summon / attack_now: each minion makes one extra attack right away (out of
-# turn: the attack order is unchanged). Log: a hero power's left minion first.
+# turn: the attack order is unchanged). A hero power's left minion goes first.
 ATTACKS_NOW = "attacks_now"
 # avenge + summon: deaths of the minion it summons don't count toward the
 # next time ("reawakens after 3 friendly deaths, not counting itself").
@@ -284,7 +284,7 @@ PLAIN = "plain"
 PART_JOIN = " + "  # a minion made of two parts is named "<card part> + <other part>"
 ALSO_GET = "also_get"  # summon_combined: an identical copy also goes to the hand  # summon_dead: the card's own stats, not the stats it died with
 # summon: skipped while a minion of that name is already on its side ("a god
-# that reawakens": never two at once, 0 of 3,486 logged boards had two).
+# that reawakens": never two at once).
 # An avenge summon with it also does not count deaths while one is there.
 ONLY_ONE = "only_one"
 # game_buff: only minions summoned later get it; the ones there already have
@@ -350,7 +350,7 @@ RIGHTMOST_DEATHRATTLE_FRIEND = "rightmost_deathrattle_friend"
 RIGHTMOST_BATTLECRY_FRIEND = "rightmost_battlecry_friend"
 # Next to the owner, with a deathrattle, never a copy of the owner's own card (golden or not).
 # The random one is picked once per run of the effect's trigger: repeat runs ("deathrattles
-# trigger an extra time") reuse it (log: 7 of 7 deaths, every repeat set off the same neighbour).
+# trigger an extra time") reuse it (every repeat sets off the same neighbour).
 RANDOM_ADJACENT_DEATHRATTLE_FRIEND = "random_adjacent_deathrattle_friend"
 ADJACENT_DEATHRATTLE_FRIENDS = "adjacent_deathrattle_friends"
 # The minion a player card wakes (an avenge summon whose stats come from the

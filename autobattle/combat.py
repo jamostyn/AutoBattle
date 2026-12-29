@@ -63,7 +63,7 @@ class Fighter:
 
     def __setattr__(self, name, value):
         # Keep the highest attack and max health it has had ("its maximum
-        # stats"; the game's numbers matched these in 6 of 8 logged gifts),
+        # stats"; approximate),
         # without what auras give (a copy gets its own auras).
         object.__setattr__(self, name, value)
         if name in ("attack", "health", "damage") and "peak_health" in self.__dict__:
@@ -138,12 +138,12 @@ class Side:
     fighters: list = field(default_factory=list)
     next_idx: int = 0  # position of the minion whose turn to attack comes next
     # Whether newcomers placed exactly at next_idx go before the next attacker
-    # (True) or take its turn (False). Checked against the owner's logs:
+    # (True) or take its turn (False):
     # - after a minion attacks and lives, the turn belongs to the spot right
-    #   of it: if it later dies, its summons attack next (log: 1 of 1);
+    #   of it: if it later dies, its summons attack next;
     # - if the next attacker dies, its summons attack next; once that death is
     #   handled, the minion now in that spot keeps the turn, and summons from
-    #   a death just left of it go before it (log: 2 of 2).
+    #   a death just left of it go before it.
     pointer_on_minion: bool = False
     pointer_emptied: bool = False  # the next attacker died; rebind once that death is handled
     players: list = field(default_factory=list)  # PlayerOwner: this side's player cards
@@ -390,16 +390,15 @@ class Battle:
         if amount <= 0 or not victim.alive:
             return
         # Resilient halves (rounded up) every hit except the one a minion takes
-        # back while it attacks (the owner's logs, 2026-12-09: halved 14/14 when
-        # attacked, 2/2 for effect damage during an attack, 0/5 when attacking).
-        # A golden resilient minion was seen halving twice (45 -> 23 -> 12, 2 of 2 hits).
+        # back while it attacks (halved when attacked and for effect damage
+        # during an attack, not when attacking). A golden resilient minion halves twice.
         if victim is not self._striker:
             halvings = 2 if V.RESILIENT_TWICE in victim.keywords else int(V.RESILIENT in victim.keywords)
             for _ in range(halvings):
                 amount = (amount + 1) // 2
         side = self.side_of(victim)
         if V.DIVINE_SHIELD in victim.keywords and victim.shield_hits > 0:
-            victim.shield_hits -= 1  # the shield holds: no damage, not lost (log: 1 of 1)
+            victim.shield_hits -= 1  # the shield holds: no damage, not lost
             self.note(f"   {victim.name}'s divine shield holds ({victim.shield_hits} more)")
             return
         if V.DIVINE_SHIELD in victim.keywords:
@@ -535,11 +534,10 @@ class Battle:
         order = list(self.sides)
         if self.choose([0, 1]):  # which side's start-of-combat effects go first
             order.reverse()
-        # Minions that were there from the start (log: one brought back meanwhile did not run its own).
+        # Minions that were there from the start (one brought back meanwhile does not run its own).
         there = {id(side): list(side.fighters) for side in order}
         # Both sides' player cards (e.g. a hero power), and minions' effects marked "first" (a hero power acting
-        # through a card on a minion) with their deaths, before any minion's Start of Combat (logs: in 13 fights
-        # only hero powers and hidden rules acted before the other side's hero power).
+        # through a card on a minion) with their deaths, before any minion's Start of Combat.
         for side in order:
             for player in side.players:
                 yield self._fire_player_steps(V.START_OF_COMBAT, player, side, self.other(side))
@@ -584,8 +582,8 @@ class Battle:
 
     def _swings_steps(self, attacker, side, enemy):
         """One attack, or two with windfury (stops if either side runs out).
-        "Once you have space" effects wait until both swings are done (log, R86: a
-        space made by the first swing was filled after the second, 1 of 1)."""
+        "Once you have space" effects wait until both swings are done (a
+        space made by the first swing is filled after the second)."""
         swings = 2 if V.WINDFURY in attacker.keywords else 1
         outer = self._hold_space
         for left in reversed(range(swings)):
@@ -599,7 +597,7 @@ class Battle:
 
     def attack_now_steps(self, fighter, side, enemy):
         """An extra attack out of turn ("attacks immediately"; windfury swings
-        twice, log: 1 of 1). Skipped if it is gone, has no attack, or there is
+        twice). Skipped if it is gone, has no attack, or there is
         nothing to hit."""
         if fighter.alive and fighter in side.fighters and enemy.fighters and fighter.attack > 0:
             yield self._swings_steps(fighter, side, enemy)
@@ -617,8 +615,7 @@ class Battle:
         attacker.keywords.discard(V.STEALTH)
         self.note(f"{side.label}: {attacker} attacks {target}")
         yield self._fire_own_steps(V.ON_ATTACK, attacker, side, enemy, event=target)
-        # Rally: before the hit, like "whenever this attacks" (checked in the owner's
-        # logs 2026-12-09: 164 of 167 Rally attacks triggered before any damage).
+        # Rally: before the hit, like "whenever this attacks".
         yield self._fire_own_steps(V.RALLY, attacker, side, enemy, event=target)
         yield self._fire_friends_steps(V.FRIEND_ATTACKS, side, enemy, event=attacker, skip=attacker)
         yield self._fire_own_steps(V.WHEN_ATTACKED, target, enemy, side, event=attacker)
@@ -817,7 +814,7 @@ class Battle:
     def _run_or_owe_steps(self, owner, index, effect, moment):
         """Run the effect. A "once you have space" summon that did not all fit
         owes the rest: it may run again at the next space, for those only
-        (log: a 2-minion summon with room for 1 placed the 2nd later, 1 of 1)."""
+        (a 2-minion summon with room for 1 places the 2nd later)."""
         if effect["trigger"] != V.HAS_SPACE or "count" not in effect:
             yield self._run_effect_steps(effect, moment)
             return
@@ -868,7 +865,7 @@ class Battle:
                     yield self._fire_friends_steps(V.FRIEND_DEALS_DAMAGE, side, enemy, event=victim, skip=victim, amount=amount)
                 else:
                     yield self._fire_friends_steps(V.FRIEND_LOSES_SHIELD, side, enemy, event=victim)
-                    # Its own shield counts too (log: the gain equalled the blocked hit, 4 of 4).
+                    # Its own shield counts too (a gain equals the blocked hit).
                     yield self._fire_friends_steps(V.SHIELD_BLOCKS, side, enemy, event=victim, amount=amount)
         finally:
             self._draining = False

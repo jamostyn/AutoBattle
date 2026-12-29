@@ -180,7 +180,7 @@ class FindOutcomeTests(unittest.TestCase):
         return FightSetup(minions, Warband("A", 1, [Slot(a)]), Warband("B", 1, [Slot(b)]), {}, {}, {}, [], None)
 
     def test_finds_the_outcome_that_can_happen_and_says_so_when_it_cannot(self):
-        """Catches (owner: "show a scenario where you won, lost, or tied, if possible"): a battle played that
+        """Catches: a battle played that
         did not end as asked, a search that never ends, or a missing outcome shown as if found."""
         sure_win = self.setup_for("Big", "Small")
         recording, tried = find_outcome(sure_win, "win", tries=20, seed=1)

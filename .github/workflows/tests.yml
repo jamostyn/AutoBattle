@@ -62,7 +62,7 @@ jobs:
           fi
       # The shared clipboard part's real write-then-read test (tests/test_clipboard.py, copied with the part by
       # tools/sync_shared.py): it writes the system clipboard and reads it back, so it runs only here, on the
-      # Mac and Windows jobs (probe runs too), never in the agent sandbox.
+      # Mac and Windows jobs (probe runs too), never in a sandbox.
       - name: Real clipboard write-then-read
         env:
           WS_REAL_CLIPBOARD: "1"

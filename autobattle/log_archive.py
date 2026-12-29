@@ -1,14 +1,13 @@
 """Keep copies of the game's logs, because the game deletes old ones.
 
 The game writes one folder per session (Logs/<session>/Power.log) and,
-when it starts, deletes the oldest folders (seen 2026-12-10: the two oldest
-of eight went). So the program copies every Power.log it can see into the
+when it starts, deletes the oldest folders. So the program copies every Power.log it can see into the
 saved <logs folder>/<session>/Power.log, and lists those copies alongside the
 game's own logs.
 
 A session's log only grows while the game writes it, so a copy is brought
-up to date by adding the bytes it lacks (cheap even for a 165 MB log seen
-again). No window and no thread here: gui/ decides when to save.
+up to date by adding the bytes it lacks (cheap even for a big log
+seen again). No window and no thread here: gui/ decides when to save.
 
 Each session can be marked "keep" or "get rid of" (<logs folder>/decisions.json);
 nothing is marked on its own, so an unmarked session is undecided. A
@@ -27,7 +26,7 @@ from .models import DataError
 ARCHIVE_DIR = logs_dir()  # the ONE setting for the saved logs: see data_folder.py
 # Where saved game records (game_record.py) go: next to logs/ and exports/, in the data folder.
 GAMES_DIR = ARCHIVE_DIR.parent / "games"
-# Where the turn replay's search results go (dev only, R152; autobattle/dev_only/turn_job.py), beside games/.
+# Where an experimental part keeps its results, beside games/.
 TURN_REPLAYS_DIR = ARCHIVE_DIR.parent / "turn-replays"
 CHUNK = 4 << 20   # bytes copied per read
 DECISIONS_NAME = "decisions.json"

@@ -1,9 +1,8 @@
 """Duos: a team fights a team, two boards each. No window, no network.
 
-Checked against the owner's first real Duos game (2026-12-10, 13 fights; docs/COMBAT_RULES.md "Duos"):
-the chain below, who attacks first, survivors keeping their attack position, the damage rule.
-Still unchecked: survivors' start-of-combat effects firing again. Each rule is one
-switch in the block below so a real log can correct it in one place.
+The rules are in docs/COMBAT_RULES.md, "Duos". Not confirmed: whether survivors'
+start-of-combat effects fire again. Each rule is one switch in the block below, so it
+can be corrected in one place.
 
 How a fight goes: each team's first board fights the other team's first board
 (one normal Battle). A board that is wiped is replaced by its team's second
@@ -29,14 +28,13 @@ from .models import Warband
 # --- The Duos rules: one switch each ------------------------------------------
 # Who attacks first in every chained fight: "fuller" = as solo (the fuller board,
 # a coin on a tie); "team_a" / "team_b" = that team always (a way to try a choice).
-# CHECKED on the real game: in all 38 fights/continuations the fuller board attacked first, a tie went either way.
 FIRST_ATTACKER = "fuller"
 # Survivors start their attack order again from the left when a new board joins
 # (False: the order carries on where it stopped).
-# CHECKED: False. The surviving side's next attacker was the one after its last attacker (4 cases).
+# False: the surviving side's next attacker is the one after its last attacker.
 SURVIVORS_ATTACK_FROM_LEFT = False
 # Survivors' "start of combat" effects fire again when the new board joins.
-# UNCHECKED: the log does not mark start-of-combat triggers; kept as the guess.
+# Not confirmed; False is the guess.
 SURVIVORS_START_AGAIN = False
 # The most fights chained (2 boards each can need at most 4; the rest is a guard).
 MAX_FIGHTS = 6

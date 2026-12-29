@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -15,7 +16,7 @@ from autobattle.card_file import load_cards
 from autobattle.custom import Script
 from autobattle.models import DataError, Slot, Warband
 from autobattle.order_crew import Crew, best_orders, helper_count
-from autobattle.order_fights import fight_order, marks, rearranged
+from autobattle.order_fights import EachBoard, PanelSetup, fight_order, marks, panel, rearranged
 from autobattle.order_search import Tally, View
 from autobattle.replay_fight import DuosSetup, FightSetup, simulate
 from tests.helpers import PROJECT_ROOT, mk
@@ -29,6 +30,14 @@ def solo(**options):
 
 
 JOBS = [(order, 30, seed) for seed, order in enumerate([(0, 1, 2), (2, 1, 0), (1, 0, 2), (2, 0, 1)] * 4)]
+
+
+def two_boards(kind, **options):
+    """solo() against a board it always beats and one it always loses to."""
+    fights = [solo(**options), solo(**options)]
+    fights[0].warband_b = Warband("weak", 1, [Slot("Small", attack=0, health=1)])
+    fights[1].warband_b = Warband("strong", 1, [Slot("Foe", attack=90, health=90)] * 7)
+    return panel(fights, kind)
 
 
 def here(setup, jobs=JOBS):
@@ -53,6 +62,10 @@ class FightTests(unittest.TestCase):
                          [("Small", 2, None), ("Big", None, None), ("Mid", None, ["taunt"])])
         self.assertEqual((moved.warband_b, moved.damage_cap), (before.warband_b, 5))
         self.assertEqual(setup, before)
+        several = panel([setup, replace(setup, warband_b=Warband("others", 1, [Slot("Big")]))])
+        for one, foe in zip(rearranged(several, (2, 0, 1)).fights, ("Foe", "Big")):
+            self.assertEqual((one.warband_a, one.warband_b.slots[0].minion), (moved.warband_a, foe))
+        self.assertEqual(marks(several), marks(setup))
 
     def test_duos_moves_the_board_that_is_yours(self):
         """Catches: the teammate's board rearranged when it enters first, or an unknown order of entering lost."""
@@ -66,10 +79,16 @@ class FightTests(unittest.TestCase):
         self.assertEqual(tally.dealt > 0, tally.wins > 0)
 
     def test_tally_matches_the_battles(self):
-        """Catches: wins and losses swapped, damage of lost battles counted as dealt."""
+        """Catches: wins and losses swapped, damage of lost battles counted as dealt; of several boards, one fought more
+        often than another, the same one favoured whenever the battles don't divide, two boards' results mixed up."""
         stats, tally = simulate(solo(), 200, seed=3), fight_order(solo(), (0, 1, 2), 200, 3)
         self.assertEqual((tally.wins, tally.ties, tally.losses), (stats.wins_a, stats.ties, stats.wins_b))
         self.assertEqual((tally.dealt, tally.taken), (stats.damage_a, stats.damage_b))
+        both, apart = two_boards(PanelSetup), two_boards(EachBoard)
+        tally = fight_order(both, (0, 1, 2), 40, 1)
+        self.assertEqual((tally.wins, tally.losses), (20, 20))
+        self.assertEqual({fight_order(both, (0, 1, 2), 5, seed).wins for seed in range(20)}, {2, 3})
+        self.assertEqual([fight_order(apart, (board, (2, 1, 0)), 10, 1).wins for board in (0, 1)], [10, 0])
 
     def test_identical_minions_are_recognised_by_everything_on_them(self):
         """Catches: two copies with different stats treated as one, or equal ones as different."""
@@ -117,6 +136,11 @@ class CrewTests(unittest.TestCase):
             with mock.patch.dict("os.environ", {"AUTOBATTLE_CARD_DATA_DIR": folder}), Crew(setup, helpers=1) as crew:
                 self.assertEqual(crew.problem, "")
                 self.assertEqual(added(crew.fight(JOBS)), here(solo()))
+                several = two_boards(PanelSetup, scripts=setup.scripts)     # kept once, sent without them
+                self.assertTrue(several.scripts and not several.fights[0].scripts)
+                with Crew(several, helpers=1) as others:
+                    self.assertEqual(others.problem, "")
+                    self.assertEqual(added(others.fight(JOBS)), here(two_boards(PanelSetup)))
             missing = solo(scripts={"gone": Script("gone", "", lambda ctx: None)})
             with Crew(missing, helpers=1) as crew:
                 self.assertEqual(crew.helpers, [])

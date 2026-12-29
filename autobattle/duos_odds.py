@@ -2,16 +2,15 @@
 
 Team A is you (boards A1 = your first, A2 = your second), team B the other team.
 A "way it ends" is who wins plus which boards were wiped, in order (duos.py).
-The chain, first attacker, survivors' attack position and damage were checked on a real Duos
-game (docs/COMBAT_RULES.md "Duos"); survivors' start of combat is still a guess, so the long
-lines say so. These are the simulator's own numbers (KNOWLEDGE.md): a real game
+The rules are in docs/COMBAT_RULES.md, "Duos"; survivors' start of combat is still a guess, so the long
+lines say so. These are the simulator's own numbers: a real game
 only shows what is possible, never whether the odds are right.
 """
 
 from .replay_fight import SPREAD_SHOWN
 from .simulate import WIDEST, error_lines, error_mark
 
-UNCHECKED = "survivors' start-of-combat effects are a guess; the rest was checked on one real Duos game."
+UNCHECKED = "survivors' start-of-combat effects are a guess."
 BOARD_WORDS = {"A1": "your first board", "A2": "your second board",
                "B1": "their first board", "B2": "their second board"}
 SHOWN_ENDINGS = 6   # ways to end listed in one short line

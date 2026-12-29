@@ -66,7 +66,7 @@ def find_fight(path, key, read=read_replay, load=load_data):
     else:
         duos = fight.duos
         setup, mine = setup_duos(duos, cards, catalog, names), 0 if duos.you_first else 1
-        combats = [Combat(duos.game, duos.number, duos.time, *pair) for pair in zip(duos.you, duos.opponent)]
+        combats = [Combat(duos.game, duos.number, duos.time, *pair, turn=duos.turn) for pair in zip(duos.you, duos.opponent)]
     rough = [name for combat in combats for name in rough_cards(combat, cards, catalog, status, names)]
     return Fight(setup, mine, fight.duos is not None, fight.label(), list(dict.fromkeys(rough)))
 

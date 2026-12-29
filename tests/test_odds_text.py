@@ -21,7 +21,7 @@ class NumberTests(unittest.TestCase):
 
     def test_average_damage(self):
         """Catches: one decimal left over, a tiny average reading as none, dividing by no wins."""
-        for total, wins, text in ((0, 0, "0"), (0, 5, "0"), (10, 2, "5.00"), (47, 9, "5.22"), (1, 1000, "<0.01")):
+        for total, wins, text in ((0, 0, "0"), (0, 5, "0"), (10, 2, "5.00"), (16, 3, "5.33"), (1, 1000, "<0.01")):
             with self.subTest(total=total, wins=wins):
                 self.assertEqual(odds_text.damage(total, wins), text)
 
@@ -29,23 +29,23 @@ class NumberTests(unittest.TestCase):
 class SameEverywhere(unittest.TestCase):
     def test_every_place_writes_one_fight_alike(self):
         """Catches: the overlay, Duos, the replay and the Battle tab rounding the same fight differently."""
-        numbers = dict(runs=3000, wins_a=1868, ties=1, wins_b=1131)
-        solo, team = Stats(**numbers, damage_a=9751, damage_b=0), DuosStats(**numbers)
+        numbers = dict(runs=3000, wins_a=1880, ties=1, wins_b=1119)
+        solo, team = Stats(**numbers, damage_a=9000, damage_b=0), DuosStats(**numbers)
         texts = [compact_text([OddsEntry(1, 1, stats=solo)]), format_line(OddsEntry(1, 1, "H", stats=solo)),
                  "\n".join(summary_lines(solo, "You", "Opponent")), short_line(team), "\n".join(outcome_lines(team))]
         for text in texts:
-            for share in ("62.27%", "0.03%", "37.70%"):
+            for share in ("62.67%", "0.03%", "37.30%"):
                 self.assertIn(share, text)
-        self.assertIn("avg dmg +5.22 / -0 ", texts[1])
-        self.assertIn("average damage when winning: 5.22", texts[2])
+        self.assertIn("avg dmg +4.79 / -0 ", texts[1])
+        self.assertIn("average damage when winning: 4.79", texts[2])
 
     def test_saved_games_keep_two_decimals(self):
         """Catches: the game record storing coarser odds than were shown."""
         board = OddsBoard({}, {}, lambda *a: None)
-        board.entries = [OddsEntry(1, 2, stats=Stats(runs=3000, wins_a=1868, ties=1, wins_b=1131))]
+        board.entries = [OddsEntry(1, 2, stats=Stats(runs=3000, wins_a=1880, ties=1, wins_b=1119))]
         board._note_shown()
         self.assertEqual(board.history[(1, 2)]["first"],
-                         {"runs": 3000, "win": 62.27, "tie": 0.03, "loss": 37.7, "duos": False})
+                         {"runs": 3000, "win": 62.67, "tie": 0.03, "loss": 37.3, "duos": False})
 
 
 if __name__ == "__main__":

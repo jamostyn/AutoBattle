@@ -2,11 +2,11 @@
 
 Why: Tk's "help" + "noActivates" window style only stops the overlay taking the keyboard; it is still an
 ordinary Mac window, so a mouse press on it makes the whole app active, and the app's main window comes
-forward just behind the overlay (user report, 0.1.23: "clicking to drag the overlay still brings the helper
-app itself to the forefront"). Two ways, the first that works:
+forward just behind the overlay (also while it is dragged). Two ways, the first that works:
 1. Ask the system not to activate the app for clicks on the overlay's window (`_setPreventsActivation:`,
    an undocumented Cocoa call, used only if the window answers to it).
-2. Otherwise hand the focus back: the overlay calls `look()` every second and when the pointer enters it;
+2. Otherwise hand the focus back: the overlay calls `look()` every second and when the pointer enters it,
+   but never during a press (the app is active then because of the press, and the game would be forgotten);
    while the app is not the active one, the app in front (the game) is remembered. After a press that
    made the app active, `hand_back()` makes that app active again, so the main window goes behind the game.
 `NoFocus` (every other system, and tests) does nothing. All calls go through `objc.Runtime`; tests pass a
@@ -22,7 +22,7 @@ ACTIVATE_IGNORING_OTHER_APPS = 1 << 1   # NSApplicationActivateIgnoringOtherApps
 
 
 class NoFocus:
-    """Nothing to do (not a Mac, the agent sandbox, or a test)."""
+    """Nothing to do (not a Mac, in a sandbox, or a test)."""
     way = "none"
 
     def look(self):

@@ -1,14 +1,16 @@
 """mac_focus: keeping the game in front when the overlay is pressed. The logic with a stand-in for the
 system (no window); one check of the real Objective-C calls, which runs only on a Mac with a window
-(GitHub's Mac runner, the owner's Mac), never in the agent sandbox."""
+(such as GitHub's Mac runner), never in a sandbox."""
 
 import inspect
 import sys
 import tkinter as tk
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from autobattle.gui import mac_focus
+from autobattle.gui.overlay import Overlay
 from tests.helpers import hidden_root
 
 GAME, OWN = 4242, 100
@@ -49,7 +51,8 @@ class HandBack(unittest.TestCase):
             self.assertEqual(inspect.signature(getattr(Apps, name)), inspect.signature(getattr(mac_focus.CocoaApps, name)))
 
     def test_a_press_that_made_the_app_active_gives_the_game_its_focus_back(self):
-        # Catches: 0.1.23 (user report): a press on the overlay left the app's main window over the game.
+        # Catches: a press on the overlay left the app's main window over the game; so did a
+        # drag longer than the overlay's once-a-second look, which found the app active and forgot the game.
         apps = Apps()
         focus, said = keeper(apps)
         focus.look()                     # the game in front
@@ -57,6 +60,16 @@ class HandBack(unittest.TestCase):
         focus.hand_back()
         self.assertEqual(apps.activated, [GAME])
         self.assertEqual(said, ["Overlay (Mac): clicks on it make the app active; focus is handed back to the game."])
+        shell = SimpleNamespace(focus=focus, _hold_until=0.0, tick=lambda: 1000, window=mock.Mock())
+        shell.window.winfo_x.return_value = shell.window.winfo_y.return_value = 0
+        for name in ("_loop", "_held", "_note_front", "_drag_start", "_let_go"):
+            setattr(shell, name, getattr(Overlay, name).__get__(shell))
+        shell._loop()                    # the game in front
+        shell._drag_start(SimpleNamespace(x_root=5, y_root=5))
+        apps.active = True               # the press made the app active
+        shell._loop()                    # a second later, still dragging
+        shell._let_go(hand_back=True)
+        self.assertEqual(apps.activated, [GAME, GAME])
 
     def test_nothing_is_handed_back_when_the_app_was_in_front_or_stayed_inactive(self):
         # Catches: focus taken from the app while the person was using it, or given away for no press.

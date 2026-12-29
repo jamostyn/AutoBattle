@@ -27,8 +27,6 @@
    `docs/COMBAT_RULES.md` "What effects do".
    If a field names a minion type or minion, add it to `card_effects.GROUP_FIELDS`. Published
    card data that uses the action (or any new special value) needs a higher `needs_app`.
-6. Every finished change: a `docs/WORKLOG.md` entry, its `docs/ROADMAP.md`
-   status, and the test count in `CLAUDE.md`.
 
 ## New on/off switch on an effect (e.g. `attacks_now`)
 1. `vocabulary.py`: the constant (with a comment), `SWITCHES`, and the

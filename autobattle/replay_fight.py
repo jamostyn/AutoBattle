@@ -6,7 +6,7 @@ records one battle step by step (battle_capture); `simulate` fights it many time
 Side A is you, side B the opponent (as live.odds).
 
 Simulated odds are the simulator's own numbers. A real game cannot confirm them,
-only show whether its result was possible (KNOWLEDGE.md).
+only show whether its result was possible.
 """
 
 from dataclasses import dataclass, field
@@ -95,9 +95,9 @@ class DuosSetup:
 def setup_duos(duos, cards, catalog, names=None):
     """The four boards of a logged Duos fight (game_log.DuosCombat) as warbands, in a library
     that is never saved. Raises DataError if a game card can't be matched.
-    Rules for fighting them: duos.py (unchecked against a real Duos log)."""
+    Rules for fighting them: duos.py."""
     library = ScratchLibrary()
-    pairs = [Combat(duos.game, duos.number, duos.time, duos.you[i], duos.opponent[i], duos.build)
+    pairs = [Combat(duos.game, duos.number, duos.time, duos.you[i], duos.opponent[i], duos.build, turn=duos.turn)
              for i in (0, 1)]
     for pair in pairs:
         prepare(pair, library, cards, catalog)

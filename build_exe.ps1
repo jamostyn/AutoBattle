@@ -24,15 +24,21 @@ if ($LASTEXITCODE -ne 0) { throw "Installing the build tools failed." }
 if (-not (Test-Path "assets\app.ico")) { & $py tools\make_icon.py }
 
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $root "build\.pyinstaller-cache"
+# The licence and the third-party texts that go inside the app; the build stops when one is missing.
+& $py tools\licence_texts.py collect build\licences
+if ($LASTEXITCODE -ne 0) { throw "Licence texts are missing." }
 & $py -m PyInstaller --noconfirm --clean --windowed --onefile `
     --name AutobattlerHelper `
     --icon assets\app.ico `
     --add-data "assets;assets" `
+    --add-data "build/licences;licenses" `
     --add-data "autobattle/example_effects;autobattle/example_effects" `
     --collect-submodules autobattle `
     --collect-submodules workspace_shared `
     run.py
 if ($LASTEXITCODE -ne 0) { throw "The build failed." }
+& $py tools\licence_texts.py check build\AutobattlerHelper\Analysis-00.toc build\licences
+if ($LASTEXITCODE -ne 0) { throw "Licence texts don't cover what was built." }
 
 # The built app must start and pass its own check (no window opens). A windowed program has no
 # console, so it writes its answer to a file.

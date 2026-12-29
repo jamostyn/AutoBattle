@@ -66,7 +66,7 @@ class CatalogMinionTests(CatalogCase):
                          (1, ["Beast"]))
 
     def test_older_sets_copies_of_a_battlegrounds_card_are_marked_to_hide(self):
-        """Catches (owner's screenshot): the Minions list showing an old set's copy next to the
+        """Catches: the Minions list showing an old set's copy next to the
         Battlegrounds card of the same name; or hiding a card that has no Battlegrounds-set twin."""
         cards = [dict(c, set="BATTLEGROUNDS") for c in CARDS]
         cards[3]["set"] = "OLD_SET"                                   # Twin FAKE_B2: an old copy of FAKE_B1
@@ -77,7 +77,7 @@ class CatalogMinionTests(CatalogCase):
         self.assertIn("Only Old", self.library.catalog)
 
     def test_reprints_of_an_old_card_show_once(self):
-        """Catches (owner's screenshot: two identical cards side by side): an old card and its reprint
+        """Catches: two identical cards side by side: an old card and its reprint
         both shown when no Battlegrounds-set card has the name; the kept one must be the one the game links;
         two linked cards of one name are different cards and both stay."""
         cards = [{"id": "CORE_FAKE_R", "name": "Reprinted", "type": "MINION", "techLevel": 1, "set": "CORE"},

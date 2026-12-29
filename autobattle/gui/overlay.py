@@ -1,5 +1,5 @@
 """The overlay: a small see-through window that stays on top of the game. By default
-it shows ONE line, the overall odds of the current / last fight ("Win 62.30% · Tie 8.10% · Loss 29.60%";
+it shows ONE line, the overall odds of the current / last fight ("Win 60.00% · Tie 10.00% · Loss 30.00%";
 a Duos fight: the team's), as small as the text. Right-click (or Ctrl-click) > "Show details"
 opens the full view, described next; "Hide details" goes back. The choice is not saved
 (settings.py holds only the app's on / off switches).
@@ -47,19 +47,19 @@ from .odds_worker import OddsWorker
 from .widgets import Prompts, open_beside
 from .window_fit import nudge_onto_screen, screen_size
 
-TICK_MS = 1000            # one look at the log a second, as asked
+TICK_MS = 1000            # one look at the log a second
 FRONT_CHECK_MS = 150      # how often the overlay looks whether one of the app's own windows is in front
 HOLD_S = 0.5              # after a press on the overlay: no stepping aside (the press itself may make the app active)
 PICTURE_CHECK_MS = 150    # while pictures are downloading: how often arrivals are looked for (drawn at once, not at the next tick)
 DOWNLOADS = 3             # pictures downloaded at a time (a whole warband is asked for at once)
 CATCH_UP_MS = 10          # while a log's backlog is being read: next piece almost at once
-PIECE_BYTES = 4 << 20     # read per look: ~0.05 s of reading (75 MB/s measured, 2026-12-10)
+PIECE_BYTES = 4 << 20     # read per look: a small part of a second
 NEW_LOG_TICKS = 10        # following the newest log: look for a newer one every ~10 s
 SAVE_TICKS = 300          # save copies of the logs every ~5 minutes (and at start, switch, close)
 ALPHAS = (1.0, 0.85, 0.7, 0.55)
 DEFAULT_ALPHA = 0.85
 EMPTY = "-"               # shown for an empty list
-# The "Best order" click target under the odds (owner's request): same text in every state; a click it can't
+# The "Best order" click target under the odds: same text in every state; a click it can't
 # act on says why in its place for a moment. Its texts are counted in the width the one-line view keeps.
 ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT = "Best order, last fight", "No fight yet", "Already open"
 ORDER_TEXTS = (ORDER_TEXT, NO_FIGHT_TEXT, ALREADY_OPEN_TEXT)
@@ -154,6 +154,7 @@ class Overlay:
         self.aside = False                # stepped aside (not on top) while one of the app's own windows is in front
         self._hold_until = 0.0            # while pressed / just after: never step aside (time.monotonic())
         self._front_job = None
+        self._menu_job = None             # waiting to hand the focus back after a menu closed
         self.screen_height = screen_size(window)[1]
         self.cell_height = cell_height(self.screen_height)
         self._build()
@@ -228,7 +229,7 @@ class Overlay:
                        self.details):
             if widget not in (self.close_button, self.menu_button, *self.order_links):
                 self._draggable(widget)
-        self.window.bind("<Enter>", lambda _: self.focus.look(), add="+")   # note the app in front before a press
+        self.window.bind("<Enter>", lambda _: self._note_front(), add="+")   # note the app in front before a press
 
     def _label(self, parent, text, color, font):
         return tk.Label(parent, text=text, fg=color, bg=COLORS["bg"], font=font, justify="left")
@@ -334,16 +335,20 @@ class Overlay:
 
     def _show_menu(self, event):
         self._menu_opens_window = False
+        if self._menu_job is not None:   # a second menu right after the first: only the last one hands back
+            self.window.after_cancel(self._menu_job)
+            self._menu_job = None
         self._hold_until = float("inf")
         self.menu.tk_popup(event.x_root, event.y_root)
         self._hold_until = time.monotonic() + HOLD_S
-        if self.closed:   # "Close" was chosen
+        if self.closed:   # "Close" was chosen, and ran before the menu call returned (else: close())
             self.focus.hand_back()
         else:
-            self.window.after(MENU_HAND_BACK_MS, self._menu_closed)
+            self._menu_job = self.window.after(MENU_HAND_BACK_MS, self._menu_closed)
         return "break"   # the app's own right-click Copy on labels (copyable.copy_everywhere) stays out
 
     def _menu_closed(self):
+        self._menu_job = None
         if not self._menu_opens_window:
             self.focus.hand_back()
         self._menu_opens_window = False
@@ -708,31 +713,44 @@ class Overlay:
         self.step_aside_check()
         self._front_job = self.window.after(FRONT_CHECK_MS, self._front_loop)
 
+    def _held(self):
+        """Pressed, a menu open, or just let go: the app may be active only because of that."""
+        return time.monotonic() < self._hold_until
+
+    def _note_front(self):
+        """Note which app is in front, to hand the focus back to after a press. Not while held: a look then finds
+        this app active (the press did that) and would forget the game."""
+        if not self._held():
+            self.focus.look()
+
     def step_aside_check(self):
         """While one of the app's own windows (main window, dialogs) is the active one, the overlay is not on top
         and goes below them, so it never covers the app; once anything else (the game) is in front it is on top
-        again. Only changes are applied; nothing here raises, focuses or activates a window."""
-        if time.monotonic() < self._hold_until:
+        again. A window opened from the overlay ("Best order") moves with it, so the two stay on top together.
+        Only changes are applied; nothing here raises, focuses or activates a window."""
+        if self._held():
             return
         aside = self._app_window_in_front()
         if aside == self.aside:
             return
         self.aside = aside
         self.window.attributes("-topmost", not aside)
+        if compat.IS_WIN:   # Tk may make the outer window anew for that, without this style; setting it twice is harmless
+            _no_activate_on_windows(self.window)
         if aside:
             self.window.lower()
 
     def _app_window_in_front(self):
-        """True when the keyboard is in one of this app's windows other than the overlay (the overlay never
-        takes it), i.e. the app is the active one."""
+        """True when the keyboard is in one of this app's windows other than the overlay (which never takes it)
+        and the windows opened from it (lowering the overlay would take them along, behind the game)."""
         try:
             widget = self.window.focus_get()
         except KeyError:   # a Tk window tkinter doesn't know (a popped-up menu's copy): the app's own
             return True
-        return widget is not None and widget.winfo_toplevel() is not self.window
+        return widget is not None and not f"{widget.winfo_toplevel()}.".startswith(f"{self.window}.")
 
     def _loop(self):
-        self.focus.look()
+        self._note_front()
         self._job = self.window.after(self.tick(), self._loop)
 
     # ---- window -------------------------------------------------------
@@ -752,10 +770,11 @@ class Overlay:
         if self._message_job is not None:
             self.window.after_cancel(self._message_job)
             self._message_job = None
-        for job in (self._job, self._picture_job, self._front_job):
+        after_menu = self._menu_job is not None   # "Close" ran after the menu call returned: its hand-back is still due
+        for job in (self._job, self._picture_job, self._front_job, self._menu_job):
             if job is not None:
                 self.window.after_cancel(job)
-        self._job = self._picture_job = self._front_job = None
+        self._job = self._picture_job = self._front_job = self._menu_job = None
         if self.art is not None:
             self.art.stop()
         if self.odds_worker is not None:
@@ -764,6 +783,8 @@ class Overlay:
         if self.saver is not None:
             self.saver.save()  # a background copy; finished next time if cut short
         self.window.destroy()
+        if after_menu:
+            self.focus.hand_back()
         if self.on_close is not None:
             self.on_close()
 

@@ -125,6 +125,16 @@ class Helper(TempFolderCase):
         self.assertEqual((backup / "v.txt").read_text(), "old")
         for text in (ri.take_note(self.note), (self.tmp / "App update problem.txt").read_text(encoding="utf-8")):
             self.assertIn(str(backup), text)
+        self.assert_starts(self.tmp / "Auto Helper.app", ["open", "-n", str(self.tmp / "Auto Helper.app")],
+                           [str(self.tmp / "Auto Helper.app")])
+        backup = self.tmp / "Auto Helper.app.previous"   # not an app to a Mac's "open": it would only show the folder
+        self.assert_starts(backup, [str(backup / "Contents" / "MacOS" / "Auto Helper")], [str(backup)])
+
+    def assert_starts(self, app, on_a_mac, on_windows):
+        for mac, command in ((True, on_a_mac), (False, on_windows)):
+            with mock.patch.object(compat, "IS_MAC", mac), mock.patch.object(compat.subprocess, "Popen") as started:
+                compat.launch_app(app)
+            self.assertEqual(started.call_args.args[0], command)
 
     def test_nothing_is_swapped_while_the_old_app_is_still_open(self):
         """Catches: replacing files under an app that is still running (lost unsaved work)."""

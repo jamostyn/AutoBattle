@@ -16,6 +16,8 @@ from autobattle.order_crew import CHECK_FLAG
 from tests import helpers
 from tests.helpers import PROJECT_ROOT, TempFolderCase, png
 
+sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+
 
 def make_source(root):
     files = {"cards/cards.json": "{}", "cards/builds/1.json": "{}", "cards/classify_cards.py": "x",
@@ -204,10 +206,10 @@ class SelfTest(TempFolderCase):
             self.assertIn("FAILED", report.read_text(encoding="utf-8"))
 
 
-class BuildFilesAgree(unittest.TestCase):
+class BuildFilesAgree(TempFolderCase):
     def test_both_builds_bundle_the_icons_and_example_effects_and_run_the_self_test(self):
         """Catches: a build that leaves out a bundled folder or the shared code (the built app then fails its own
-        check only on the owner's computer), or skips the self-test."""
+        check only on the user's computer), or skips the self-test."""
         for name in ("build_mac.sh", "build_exe.ps1"):
             text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
             for needle in ("example_effects", "assets", "--self-test", CHECK_FLAG, "run.py",
@@ -216,6 +218,58 @@ class BuildFilesAgree(unittest.TestCase):
         workflow = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("autobattle.__version__", workflow)
         self.assertEqual(workflow.count(CHECK_FLAG), 2)   # the built Mac app and the built Windows app
+
+    def test_a_build_stops_when_a_licence_text_is_missing(self):
+        """Catches: an app released without its licence or a bundled part's notice (a text gone from the project,
+        the building Python or a build package, or a library nobody listed), or a build that skips the check."""
+        import licence_texts as lt
+        for name, step in (("build_mac.sh", "licence_texts.py"), ("build_exe.ps1", "licence_texts.py")):
+            text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+            self.assertLess(text.index(f"{step} collect"), text.index("-m PyInstaller"), name)
+            self.assertLess(text.index("-m PyInstaller"), text.index(f"{step} check"), name)
+            self.assertIn("build/licences", text)
+        root = self.tmp / "project"
+        shutil.copytree(PROJECT_ROOT / "licenses", root / "licenses")
+        for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "requirements-build.txt"):
+            shutil.copyfile(PROJECT_ROOT / file, root / file)
+        python, tool_text, dest = self.tmp / "python", self.tmp / "tool" / "COPYING.txt", self.tmp / "texts"
+        for path in (python / "LICENSE.txt", tool_text):   # a made-up building Python and build packages
+            path.parent.mkdir()
+            path.write_text("made up", encoding="utf-8")
+        package = mock.Mock(version="1", files=[mock.Mock(parts=("x-1.dist-info", "COPYING.txt"))],
+                            **{"locate_file.return_value": tool_text})
+
+        def collect(windows=False):
+            lt.collect(dest, root, [python], lambda name: package, windows)
+
+        collect()
+        for file in ("LICENSE", "THIRD_PARTY_NOTICES.md", "openssl.txt", "Python/LICENSE.txt",
+                     "pyinstaller-1/COPYING.txt"):
+            self.assertTrue((dest / file).is_file(), file)
+        with self.assertRaisesRegex(SystemExit, "Microsoft"):
+            collect(windows=True)
+        (root / "THIRD_PARTY_NOTICES.md").unlink()
+        (root / "licenses" / "openssl.txt").unlink()
+        package.files = []
+        with self.assertRaises(SystemExit) as stopped:
+            collect()
+        for missing in ("THIRD_PARTY_NOTICES.md", "licenses/openssl.txt", "package pyinstaller"):
+            self.assertIn(missing, str(stopped.exception))
+        toc = self.tmp / "Analysis-00.toc"
+
+        def check(*binaries, owners={}):
+            entries = [("json", "j.py", "PYMODULE")] + [(name, name, "BINARY") for name in binaries]
+            toc.write_text(repr((["run.py"], entries)), encoding="utf-8")
+            lt.check(toc, dest, owners)
+
+        (dest / "tcltk.txt").write_text("x", encoding="utf-8")
+        (dest / "libtommath.txt").write_text("x", encoding="utf-8")
+        check("libtcl8.6.dylib", "libtommath.dylib", "tk86t.dll", "VCRUNTIME140.dll", "lib-dynload/_ssl.cpython-312-darwin.so")
+        for binaries, owners, said in ((("libnew.1.dylib",), {}, "libnew"), (("libssl-3.dll",), {}, "openssl.txt"),
+                                       ((), {"json": ["somepackage"]}, "somepackage")):
+            (dest / "openssl.txt").unlink(missing_ok=True)
+            with self.assertRaisesRegex(SystemExit, said):
+                check(*binaries, owners=owners)
 
     def test_only_one_job_creates_the_draft_release(self):
         """Catches: build jobs that each create a release (drafts do not lock a tag, so two

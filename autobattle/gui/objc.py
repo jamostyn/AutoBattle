@@ -1,6 +1,6 @@
 """The one way into the Mac's Objective-C runtime (standard library ctypes), for window-level fixes
 only Cocoa can make: the app's name (app_identity) and keeping the game in front while the overlay is
-used (mac_focus). Nothing here runs off a Mac or inside the agent sandbox (`enabled`), where such a
+used (mac_focus). Nothing here runs off a Mac or inside a sandbox (`enabled`), where such a
 call can crash Python; every caller treats a failure as "not available"."""
 
 import ctypes
@@ -10,7 +10,7 @@ import sys
 
 
 def enabled():
-    """True on a Mac outside the agent sandbox (where Objective-C calls must not run)."""
+    """True on a Mac outside a sandbox (where Objective-C calls must not run)."""
     return sys.platform == "darwin" and not os.environ.get("SANDBOX_RUNTIME")
 
 

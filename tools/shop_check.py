@@ -1,6 +1,6 @@
-"""Check what the real games in `inbox/` show about the tavern's shop (what is POSSIBLE).
+"""Check what the games in `inbox/` show about the tavern's shop (what is POSSIBLE).
 
-BINDING (KNOWLEDGE.md): real games only confirm what is POSSIBLE (shop sizes
+BINDING: real games only confirm what is POSSIBLE (shop sizes
 seen, tiers seen, whether a minion showed more copies than the claimed pool
 allows). They say nothing about probabilities; this tool never prints one.
 
@@ -120,7 +120,7 @@ def main(argv=None):
         print(f"No .log files in {folder}")
         return 1
     result = report(paths, load_cards(), load_rules())
-    print("Facts seen in real games: what is POSSIBLE, never odds.")
+    print("What these games show is POSSIBLE, never odds.")
     for (duos, tier), counts in sorted(result["sizes"].items()):
         print(f"{'Duos' if duos else 'Solo'} tavern tier {tier}: shop sizes seen {dict(sorted(counts.items()))}")
     for tier, counts in sorted(result["shown_tiers"].items()):

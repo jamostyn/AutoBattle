@@ -344,9 +344,17 @@ class UpgradeSafetyTests(Case):
 
     def test_two_copies_of_the_app_at_once_upgrade_it_once(self):
         """Catches: two programs upgrading one record together (two copies, a copy of the new record kept as
-        the old one, or one writing over the other)."""
+        the old one, or one writing over the other); a save given up because the other was just deleting its
+        lock (Windows refuses the name for that moment), or tried so long where the folder can't be written that the
+        overlay freezes (it saves on the window's thread), also with a closed program's lock left there."""
         start = threading.Barrier(2)
-        errors = []
+        errors, real, refusals = [], os.open, [2]
+
+        def being_deleted(path, flags, *mode, **options):
+            if str(path).endswith(".json.lock") and refusals[0] > 0:
+                refusals[0] -= 1
+                raise PermissionError(13, "being deleted")
+            return real(path, flags, *mode, **options)
 
         def save():
             start.wait()
@@ -356,12 +364,26 @@ class UpgradeSafetyTests(Case):
                 errors.append(err)
 
         threads = [threading.Thread(target=save) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        self.assertEqual(errors, [])
-        self.assert_upgraded_once()
+        with mock.patch.object(gr.os, "open", being_deleted):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(errors, [])
+            self.assert_upgraded_once()
+            refusals[0] = 10 ** 6
+            began = time.monotonic()
+            with self.assertRaisesRegex(DataError, "being deleted"):
+                gr.save_record(self.fresh(), self.games)
+            self.assertLess(time.monotonic() - began, 1)
+        lock = self.games / "S1_g1.json.lock"
+        lock.touch()
+        os.utime(lock, (time.time() - gr.LOCK_STALE - 5,) * 2)
+        began = time.monotonic()
+        with mock.patch.object(gr.compat, "replace_file", side_effect=PermissionError(13, "not allowed")), \
+                self.assertRaisesRegex(DataError, "not allowed"):
+            gr.save_record(self.fresh(), self.games)
+        self.assertLess(time.monotonic() - began, 1)
 
     def test_a_record_held_or_changed_by_another_program_is_not_written_over(self):
         """Catches: a save ignoring another program's lock, never taking over a lock left by a closed one,

@@ -6,8 +6,7 @@ No window and no thread here: `fetch_art` waits for the network, so a window
 calls it from its own worker (gui/art_loader.py).
 
 Source: HearthstoneJSON's art site (same people as the card file). Pictures
-are PNG, which tkinter shows without extra packages (checked 2026-12-10:
-`content-type: image/png`, about 150 KB a card).
+are PNG, which tkinter shows without extra packages (about 150 KB a card).
 """
 
 import json
@@ -28,8 +27,8 @@ SOURCES = {
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_END = b"\x00\x00\x00\x00IEND\xaeB`\x82"   # the last 12 bytes of every whole PNG (its empty end chunk)
 # Where the card sits in a saved whole-card picture (256 x 388, the rest see-through): left, top, right,
-# bottom. The Minions tab shows this whole card, frame included, without the empty margin; measured on the
-# 505 whole saved pictures (every card inside it, 2026-12-15).
+# bottom. The Minions tab shows this whole card, frame included, without the empty margin; measured on
+# whole saved pictures (every card inside it).
 CARD_BOUNDS = (8, 16, 242, 349)
 CARD_SIZE = (CARD_BOUNDS[2] - CARD_BOUNDS[0], CARD_BOUNDS[3] - CARD_BOUNDS[1])
 SCALE_STEPS = 8   # the largest zoom and shrink factors a picture is scaled by (Tk's copy: whole factors only)
@@ -48,7 +47,7 @@ def scale_fraction(source, target, most=SCALE_STEPS):
 
 
 GOLDEN_SUFFIX = "_G"
-# Every id in the card file matches this (36,802 of 36,802, 2026-12-10). It
+# Every id in the card file matches this. It
 # also keeps an id read from the log from naming a path outside the folder.
 CARD_ID = re.compile(r"[A-Za-z0-9_]+")
 MAX_BYTES = 2 << 20      # pictures are 20-150 KB; anything far bigger is not one
@@ -60,8 +59,7 @@ def art_path(card_id, kind, folder=ART_DIR):
         raise DataError(f"Unknown kind of card picture: {kind}")
     if not CARD_ID.fullmatch(card_id or ""):
         raise DataError(f"Not a card id: {card_id!r}")
-    # The art site has no golden pictures (checked 2026-12-10: BG29_300_G and
-    # BG_TTN_401_G give 404, their normal cards give PNGs): a golden id uses
+    # The art site has no golden pictures: a golden id uses
     # its normal card's file. Every function here goes through this one place.
     if card_id.endswith(GOLDEN_SUFFIX):
         card_id = card_id[:-len(GOLDEN_SUFFIX)]

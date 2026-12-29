@@ -57,18 +57,21 @@ def app_location() -> Path | None:
 
 
 def app_executable(app: Path) -> Path:
-    """The program inside an app as ``app_location()`` returns it."""
-    return app / "Contents" / "MacOS" / app.stem if IS_MAC else app
+    """The program inside an app as ``app_location()`` returns it, or inside a Mac app kept under a longer
+    name (``X.app.previous``, the updater's backup)."""
+    name = app.name if app.suffix == ".app" else app.stem
+    return app / "Contents" / "MacOS" / Path(name).stem if IS_MAC else app
 
 
 def launch_app(app: Path, *args: str) -> None:
     """Start an app (as ``app_location()`` returns it) so it outlives this program.
-    ``args`` are passed to it (on a Mac a second copy is allowed: ``open -n``)."""
-    if IS_MAC:
+    ``args`` are passed to it (on a Mac a second copy is allowed: ``open -n``). A Mac opens only a folder
+    named ``.app`` as an app; for a backup under another name the program inside is started itself."""
+    if IS_MAC and app.suffix == ".app":
         command = ["open", "-n", str(app)] + (["--args", *args] if args else [])
         subprocess.Popen(command, stdin=subprocess.DEVNULL)  # noqa: S603, S607
     else:
-        subprocess.Popen([str(app), *args], stdin=subprocess.DEVNULL, **DETACHED)  # noqa: S603
+        subprocess.Popen([str(app_executable(app)), *args], stdin=subprocess.DEVNULL, **DETACHED)  # noqa: S603
 
 
 def own_program(*args: str) -> dict:

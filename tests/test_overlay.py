@@ -115,7 +115,7 @@ class BoardNowTests(unittest.TestCase):
 
     def test_names_come_from_powertasklist_lines(self):
         # Catches: reading names only from GameState lines (a new shop minion
-        # then shows its card id for seconds in a real game).
+        # then shows its card id for seconds).
         reader = read(recruit_log())
         self.assertEqual(reader.card_names.get("FAKE_S1"), "Made Up Shop One")
 
@@ -213,9 +213,9 @@ class OverlayPressTests(unittest.TestCase):
         from types import SimpleNamespace
         shown = []
         focus = SimpleNamespace(look=lambda: shown.append("look"), hand_back=lambda: shown.append("hand back"))
-        shell = SimpleNamespace(window=self.Window(shown), _drag=(0, 0), focus=focus,
+        shell = SimpleNamespace(window=self.Window(shown), _drag=(0, 0), focus=focus, _hold_until=0.0,
                                 _show_menu=lambda event: shown.append("menu"))
-        for name in ("_drag_start", "_drag_move", "_clickable", "_draggable", "_let_go"):
+        for name in ("_drag_start", "_drag_move", "_clickable", "_draggable", "_let_go", "_held", "_note_front"):
             setattr(shell, name, getattr(Overlay, name).__get__(shell))
         return shell, shown
 
@@ -225,7 +225,7 @@ class OverlayPressTests(unittest.TestCase):
         return SimpleNamespace(x_root=x, y_root=y)
 
     def test_only_a_right_click_opens_the_menu_and_a_left_press_only_drags(self):
-        # Catches: 0.1.15 (user report: dragging the overlay brought up its menu): a left
+        # Catches: dragging the overlay bringing up its menu: a left
         # press on the menu mark, where the overlay is grabbed, opened the menu at once.
         from autobattle import compat
         for mac in (True, False):
@@ -238,16 +238,18 @@ class OverlayPressTests(unittest.TestCase):
                 self.assertNotIn("menu", shown)
 
     def test_a_press_drag_or_click_moves_only_the_overlay_and_gives_the_game_its_focus_back(self):
-        # Catches: 0.1.23 (user report: dragging the overlay brought the app's main window forward): a press
+        # Catches: dragging the overlay bringing the app's main window forward: a press
         # makes the app active on a Mac; the drag must call nothing that raises or focuses a window
         # (focus, lift, grab) and must hand the focus back at the end; a click on a mark acts instead.
         shell, shown = self.overlay()
         area = self.Widget()
         shell._draggable(area)
+        shell._note_front()                                           # once a second, and as the pointer enters
         area.bound["<ButtonPress-1>"](self.at(500, 300))
         area.bound["<B1-Motion>"](self.at(540, 330))
+        shell._note_front()                                           # a long drag: a look now would forget the game
         area.bound["<ButtonRelease-1>"](self.at(540, 330))
-        self.assertEqual(shown, ["+140+130", "hand back"])
+        self.assertEqual(shown, ["look", "+140+130", "hand back"])
         shown.clear()
         mark = self.Widget()
         shell._clickable(mark, lambda event: shown.append("clicked"))
@@ -265,26 +267,44 @@ class OverlayPressTests(unittest.TestCase):
 
     def test_the_menu_gives_the_game_its_focus_back_unless_its_command_opened_a_window(self):
         # Catches: the menu (right-click or the menu mark) leaving the app's main window over the game, or
-        # handing focus away while the log-file chooser it opened is waiting.
+        # handing focus away while the log-file chooser it opened is waiting; its "Close", run during the menu
+        # call or only after it (Windows), leaving a timer on the destroyed window or no focus for the game.
         from types import SimpleNamespace
-        for opens_window, expected in ((False, ["hand back"]), (True, [])):
-            calls = []
-            shell = SimpleNamespace(_menu_opens_window=False, closed=False,
-                                    focus=SimpleNamespace(hand_back=lambda: calls.append("hand back")),
-                                    prompts=FakePrompts(files=[None]), window=SimpleNamespace(after=lambda ms, f: calls.append(f)))
+        for chosen, late, expected in ((None, False, ["hand back"]), (Overlay.choose_log, False, []),
+                                       (Overlay.close, False, ["destroy", "hand back"]),
+                                       (Overlay.close, True, ["destroy", "hand back"])):
+            calls, timers = [], {}
+
+            def after(ms, function):
+                timers[f"after#{len(timers)}"] = function
+                return list(timers)[-1]
+            shell = SimpleNamespace(
+                _menu_opens_window=False, closed=False, _menu_job=None, _message_job=None, _job=None, _picture_job=None,
+                _front_job=None, focus=SimpleNamespace(hand_back=lambda: calls.append("hand back")), art=None,
+                odds_worker=None, saver=None, on_close=None, auto_order=mock.Mock(), _record_games=mock.Mock(),
+                prompts=FakePrompts(files=[None]),
+                window=SimpleNamespace(after=after, after_cancel=timers.pop, destroy=lambda: calls.append("destroy")))
             shell._menu_closed = Overlay._menu_closed.__get__(shell)
-            shell.menu = SimpleNamespace(tk_popup=lambda x, y: Overlay.choose_log(shell) if opens_window else None)
+            shell.menu = SimpleNamespace(tk_popup=lambda x, y: chosen(shell) if chosen and not late else None)
             self.assertEqual(Overlay._show_menu(shell, self.at(1, 1)), "break")
-            calls.pop()()                                             # the timer after the menu closed
-            self.assertEqual(calls, expected, opens_window)
+            if late:
+                chosen(shell)
+            if shell.closed:
+                self.assertEqual(timers, {})                          # nothing left to run on the destroyed window
+            for function in timers.values():                          # the timer after the menu closed
+                function()
+            self.assertEqual(calls, expected, (chosen, late))
 
 
 class OverlayStepAsideTests(unittest.TestCase):
     """No window: the overlay gets out of the way of the app's own windows (the real Overlay methods)."""
 
     class Widget:
-        def __init__(self, top=None):
-            self.top = top or self
+        def __init__(self, top=None, path=".!toplevel9"):
+            self.top, self.path = top or self, path
+
+        def __str__(self):
+            return self.path
 
         def winfo_toplevel(self):
             return self.top
@@ -293,7 +313,7 @@ class OverlayStepAsideTests(unittest.TestCase):
         """Answers focus_get with what `front` says; any other call is written down."""
 
         def __init__(self, calls):
-            super().__init__()
+            super().__init__(path=".!toplevel")
             self.calls, self.front = calls, None
 
         def focus_get(self):
@@ -306,18 +326,26 @@ class OverlayStepAsideTests(unittest.TestCase):
 
     def overlay(self):
         from types import SimpleNamespace
+        from autobattle import compat
+        not_windows = mock.patch.object(compat, "IS_WIN", False)   # the real style call needs a real window
+        not_windows.start()
+        self.addCleanup(not_windows.stop)
         calls = []
         window = self.Window(calls)
         shell = SimpleNamespace(window=window, aside=False, _hold_until=0.0,
                                 focus=SimpleNamespace(hand_back=lambda: calls.append("hand back")))
-        for name in ("step_aside_check", "_app_window_in_front", "_let_go", "_drag_start"):
+        for name in ("step_aside_check", "_app_window_in_front", "_let_go", "_drag_start", "_held"):
             setattr(shell, name, getattr(Overlay, name).__get__(shell))
         shell.window.winfo_x = shell.window.winfo_y = lambda: 0
         return shell, window, calls
 
     def test_the_overlay_goes_below_the_apps_own_windows_and_back_on_top_for_the_game(self):
-        # Catches: 0.1.23 (user report: "when i click on the helper app, it brings up the overlay so i cant
-        # actually use the app under it"): the overlay stayed on top of the app's own windows.
+        # Catches: 0.1.23: a click on the app brought the overlay up over it, so the window under it
+        # could not be used: the overlay stayed on top of the app's own windows. And a click in the
+        # "Best order" window (opened from the overlay, so it moves with it) sending both behind the game; and on
+        # Windows the overlay taking the keyboard once "on top" was changed (its style not set again after it).
+        from autobattle import compat
+        from autobattle.gui import overlay as module
         shell, window, calls = self.overlay()
         shell.step_aside_check()                                   # the game in front: nothing changes
         main = self.Widget()
@@ -335,6 +363,17 @@ class OverlayStepAsideTests(unittest.TestCase):
         window.front = self.Widget(top=window)                     # the keyboard in the overlay itself
         shell.step_aside_check()
         self.assertEqual(calls, [("attributes", "-topmost", False), ("lower",), ("attributes", "-topmost", True)])
+        calls.clear()
+        window.front = self.Widget(path=".!toplevel.!toplevel")    # the "Best order" window was clicked
+        shell.step_aside_check()
+        self.assertEqual(calls, [])
+        for front, last in ((self.Widget(path="."), ("lower",)), (None, "no-activate style")):   # the main window, the game
+            calls.clear()
+            window.front = front
+            with mock.patch.object(compat, "IS_WIN", True), \
+                    mock.patch.object(module, "_no_activate_on_windows", lambda w: calls.append("no-activate style")):
+                shell.step_aside_check()
+            self.assertEqual((calls[0][:2], calls[1], calls[-1]), (("attributes", "-topmost"), "no-activate style", last))
 
     def test_a_press_on_the_overlay_never_makes_it_step_aside(self):
         # Catches: a press on the overlay (which on a Mac can make the app active for a moment before the
@@ -366,7 +405,7 @@ class OverlayBestOrderGameTests(unittest.TestCase):
         return shell, calls
 
     def test_the_best_order_of_an_earlier_game_is_not_followed_in_a_new_one(self):
-        # Catches (owner: the best order of the last combat carried over between games): a new game starting while
+        # Catches: the best order of the last combat carried over between games: a new game starting while
         # the older game's best order stayed on show until its own first fight.
         from autobattle.gui import overlay as module
         for games, key, followed in ((2, (1, 5, "t"), None), (2, (2, 1, "t"), (2, 1, "t")), (1, (1, 5, "t"), (1, 5, "t"))):
@@ -742,7 +781,7 @@ class CardArtTests(FolderCase):
         self.assertEqual(list(self.folder.rglob("*")), [])
 
     def test_a_damaged_saved_picture_is_fetched_again_and_a_cut_short_one_is_refused(self):
-        # Catches (owner: "look at how many images are still missing"): 1,033 saved pictures were cut
+        # Catches: saved pictures that were cut
         # short; the lookup took any file as found, so no window could draw them and none was fetched again.
         path = art_path("FAKE_A", CARD, self.folder)
         path.parent.mkdir(parents=True)
@@ -770,7 +809,7 @@ class CardArtTests(FolderCase):
             self.assertEqual(card_art._fetch("https://example.invalid/a.png"), whole)
 
     def test_golden_card_uses_its_normal_cards_file(self):
-        # Catches: the owner's missing pictures — the art site has none for golden
+        # Catches: missing pictures — the art site has none for golden
         # ids ("_G": 404). A golden id must use the normal file: no download
         # of "_G", no second copy.
         png = card_png()
@@ -806,7 +845,7 @@ class CardArtTests(FolderCase):
         self.assertEqual(len(asked), 2)
 
     def test_older_golden_ids_use_the_normal_picture(self):
-        # Catches: the owner's missing overlay pictures — golden ids without "_G"
+        # Catches: missing overlay pictures — golden ids without "_G"
         # (e.g. TB_BaconUps_093) have no picture on the site, nor a mapping.
         def card(cid, name, golden):
             return CardInfo(cid, name, "MINION", 1, 1, 1, [], [], "", golden, battlegrounds=True)
@@ -873,8 +912,7 @@ class ArtLoaderTests(FolderCase):
         self.assertLessEqual(image.height(), MAX_HEIGHT[CARD])
 
     def test_failed_picture_is_said_and_asked_for_again_later(self):
-        # Catches: hitting the network every second for a picture that does not exist; and (owner's request: "still
-        # not seeing hardly any of the actual minion images") a failure that is silent and never retried until
+        # Catches: hitting the network every second for a picture that does not exist; and a failure that is silent and never retried until
         # the app restarts. No window: a failed picture never reaches Tk.
         fetch, now, said = FakeFetch(offline=True), [100.0], []
         loader = ArtLoader(self.folder, fetch, threaded=False, clock=lambda: now[0],
@@ -934,7 +972,7 @@ class ArtLoaderTests(FolderCase):
         self.assertEqual(freed, [threading.main_thread()])
 
     def test_several_downloads_at_once_and_a_picture_asked_again_goes_first(self):
-        # Catches (owner: the best order's pictures came "way late"): a whole warband's pictures fetched one
+        # Catches: the best order's pictures coming late: a whole warband's pictures fetched one
         # after another, and the order's pictures waiting behind ones asked for earlier. No window.
         started, release = [], threading.Event()
 
@@ -963,23 +1001,23 @@ class ArtLoaderTests(FolderCase):
         self.assertTrue(loader.want("FAKE_A", CARD))   # arrived: saved, no window needed to know it
 
     def test_order_picture_timing_line(self):
-        # Catches: no way to see on the owner's computer how late the best order's pictures come.
+        # Catches: no way to see how late the best order's pictures come.
         from autobattle.page_timing import GIVE_UP_S, OrderPictureTimer
         lines, now = [], [0.0]
-        timer = OrderPictureTimer(write=lines.append, clock=lambda: now[0], now=lambda: datetime(2026, 12, 17, 22, 0))
-        timer.shown("a", 7, 7)
-        timer.shown("a", 7, 7)
-        timer.shown("b", 7, 4)
-        now[0] += 1.25
-        timer.shown("b", 7, 7)
-        timer.shown("c", 6, 2)
+        timer = OrderPictureTimer(write=lines.append, clock=lambda: now[0], now=lambda: datetime(2001, 1, 1, 12, 0))
+        timer.shown("a", 5, 5)
+        timer.shown("a", 5, 5)
+        timer.shown("b", 5, 2)
+        now[0] += 2.5
+        timer.shown("b", 5, 5)
+        timer.shown("c", 4, 1)
         now[0] += GIVE_UP_S
-        timer.shown("c", 6, 5)
-        timer.shown("c", 6, 6)
-        self.assertEqual(lines, ["2026-12-17 22:00:00 overlay: best order: 7 pictures, 7 ready when it showed",
-                                 "2026-12-17 22:00:00 overlay: best order: 7 pictures, 4 ready when it showed, "
-                                 "the last arrived after 1250 ms",
-                                 "2026-12-17 22:00:00 overlay: best order: 6 pictures, 2 ready when it showed, "
+        timer.shown("c", 4, 3)
+        timer.shown("c", 4, 4)
+        self.assertEqual(lines, ["2001-01-01 12:00:00 overlay: best order: 5 pictures, 5 ready when it showed",
+                                 "2001-01-01 12:00:00 overlay: best order: 5 pictures, 2 ready when it showed, "
+                                 "the last arrived after 2500 ms",
+                                 "2001-01-01 12:00:00 overlay: best order: 4 pictures, 1 ready when it showed, "
                                  "1 still missing after 30 s"])
 
 

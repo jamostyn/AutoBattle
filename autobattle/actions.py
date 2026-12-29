@@ -266,7 +266,7 @@ def attack_now_steps(battle, effect, moment):
 
 def summon_copy_steps(battle, effect, moment):
     """An exact copy of each target (stats, keywords, counters, attached
-    effects) just right of it (log: 4 of 4). attack/health: the copy's stats."""
+    effects) just right of it. attack/health: the copy's stats."""
     # "Previous targets" may be dead by now (destroyed by this card earlier):
     # their copy goes where this effect summons, as they were when picked.
     if effect["target"] == V.PREVIOUS_TARGETS:
@@ -436,8 +436,8 @@ def summon_from_hand_steps(battle, effect, moment):
     random ones. +attack/+health first go on the hand minion itself, so the
     copy and the hand keep them. The hand is not changed otherwise."""
     kind = effect.get("type")
-    # A hand minion already summoned this combat is not summoned again (log:
-    # a second "summon the highest-attack" took the next one, 1 of 1).
+    # A hand minion already summoned this combat is not summoned again (a
+    # second "summon the highest-attack" takes the next one).
     pool = [f for f in moment.side.hand if (not kind or kind in f.template.types)
             and id(f) not in battle.summoned_from_hand]
     pick = effect["pick"]
@@ -565,8 +565,7 @@ def trigger_deathrattles_steps(battle, effect, moment):
 
 def split_stats(battle, effect, moment):
     """Each point of the owner's attack, then of its health, goes to one
-    random target (log: a 1/1 gave +1 attack and +1 health to two random
-    friends). The owner keeps its stats."""
+    random target. The owner keeps its stats."""
     targets = pick_targets(battle, effect, moment)
     if not targets:
         return 0
@@ -579,8 +578,8 @@ def split_stats(battle, effect, moment):
 
 def summon_combined_steps(battle, effect, moment):
     """Each: one random part's card with the attack, health, keywords and
-    effects of it and one other random part added (log: 2 of 2 creations
-    matched "card of one part, stats of two"). also_get: a copy to the hand."""
+    effects of it and one other random part added
+    ("card of one part, stats of two"). also_get: a copy to the hand."""
     parts = [battle.minions[name] for name in effect["parts"] if name in battle.minions]
     made = []
     for _ in range(effect["count"]):
@@ -588,7 +587,7 @@ def summon_combined_steps(battle, effect, moment):
             break
         body = battle.choose(parts)
         partner = battle.choose([p for p in parts if p is not body])
-        # Its own card: a reborn creation comes back as the creation (log: 8/1, not the body's 6/1).
+        # Its own card: a reborn creation comes back as the creation, not as the body.
         card = replace(body, name=f"{body.name}{V.PART_JOIN}{partner.name}",
                        attack=body.attack + partner.attack, health=body.health + partner.health,
                        keywords=list(dict.fromkeys([*body.keywords, *partner.keywords])),
@@ -644,7 +643,7 @@ def _base_name(name):
 def copy_deathrattles(battle, effect, moment):
     """The owner gains the deathrattles of the first `count` friendly minions,
     left to right, that have one, skipping other copies of its own card
-    ("except other ..."; from the card text, not yet seen in a log)."""
+    ("except other ..."; from the card text, not confirmed)."""
     owner = moment.owner
     if not hasattr(owner, "attached_effects"):
         return 0
@@ -660,7 +659,7 @@ def copy_deathrattles(battle, effect, moment):
 def become_copy(battle, effect, moment):
     """The owner turns into an exact copy of the minion to its left, as that
     minion is now (stats, keywords, effects); it keeps its place and is not
-    summoned. Its own start-of-combat effects do not run (log: 1 of 1): the
+    summoned. Its own start-of-combat effects do not run: the
     start-of-combat pass goes over the board as it was."""
     owner, fighters = moment.owner, moment.side.fighters
     if owner not in fighters or fighters.index(owner) == 0:

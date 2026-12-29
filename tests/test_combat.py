@@ -133,14 +133,14 @@ class KeywordTests(unittest.TestCase):
         self.assertTrue(lines[1].startswith("A: One") and " attacks Foe" in lines[1], lines[1])
 
     def test_resilient_twice_halves_two_times(self):
-        """Catches: resilient-twice halving once (45 -> 23) instead of twice (45 -> 23 -> 12)."""
+        """Catches: resilient-twice halving once (20 -> 10) instead of twice (20 -> 10 -> 5)."""
         fight = battle([mk("Res", 0, 50, keywords=[V.RESILIENT, V.RESILIENT_TWICE])], [mk("E", 0, 9)])
         res = fight.sides[0].fighters[0]
-        fight.deal(None, res, 45)
-        self.assertEqual(res.health, 38)
+        fight.deal(None, res, 20)
+        self.assertEqual(res.health, 45)
 
     def test_resilient_halves_effect_damage(self):
-        """Catches: effect damage skipping resilient (seen halved in real games during an attack)."""
+        """Catches: effect damage skipping resilient."""
         fight = battle([mk("Res", 0, 9, keywords=[V.RESILIENT])], [mk("E", 0, 9)])
         res = fight.sides[0].fighters[0]
         fight.deal(None, res, 9)
@@ -204,8 +204,8 @@ class BoardTests(unittest.TestCase):
 
     def test_summons_into_the_spot_just_left_of_the_next_attacker_go_before_it(self):
         """Catches: newcomers stealing the turn when the minion just left of
-        the next attacker dies and they fill its spot (log: the old minion
-        attacked), or the dying attacker's own summons losing its turn."""
+        the next attacker dies and they fill its spot (the old minion
+        attacks), or the dying attacker's own summons losing its turn."""
         side = self._side(4)
         side.next_idx, side.pointer_on_minion = 2, True
         upcoming = side.fighters[2]

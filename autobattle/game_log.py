@@ -1,8 +1,7 @@
 """Reading Battlegrounds combats out of the game's own Power.log.
 
 Read-only, one line at a time (logs reach hundreds of MB), keeping only a
-small snapshot per combat. Line formats and tag names are documented, with
-where they were checked, in docs/DATA_FORMATS.md ("Power.log").
+small snapshot per combat. Line formats and tag names are documented in docs/DATA_FORMATS.md ("Power.log").
 """
 
 import re
@@ -20,10 +19,11 @@ PLAYER_NAME = re.compile(r"GameState\.DebugPrintGame\(\) - PlayerID=(\d+), Playe
 # The game version, written just before GameType at the start of each game.
 BUILD = re.compile(r"GameState\.DebugPrintGame\(\) - BuildNumber=(\d+)")
 CREATE_GAME = re.compile(r"^\s*CREATE_GAME")
+GAME_ENTITY = re.compile(r"^\s*GameEntity EntityID=")
 PLAYER = re.compile(r"^\s*Player EntityID=\d+ PlayerID=(\d+) GameAccountId=\[hi=(\d+)")
-# Base stats from the log (R57, owner's request: "take from the log"): zones a NEW copy of a card is born in, and how
-# often its creation values must be seen, all alike, before they count (checked on the three inbox games:
-# shop copies agree per game; copies born on the board or copied from another minion carry buffs).
+# Base stats from the log: zones a NEW copy of a card is born in, and how
+# often its creation values must be seen, all alike, before they count (shop copies agree per game;
+# copies born on the board or copied from another minion carry buffs).
 BASE_STAT_ZONES = ("SETASIDE", "HAND")
 BASE_STAT_SIGHTINGS = 2
 CREATE = re.compile(r"^\s*FULL_ENTITY - Creating ID=(\d+) CardID=(\S*)")
@@ -37,7 +37,7 @@ REF_NAME = re.compile(r"entityName=(.*?) id=\d+ .*?cardId=(\S+)")
 BATTLEGROUNDS = ("GT_BATTLEGROUNDS", "GT_BATTLEGROUNDS_FRIENDLY",
                  "GT_BATTLEGROUNDS_DUO", "GT_BATTLEGROUNDS_DUO_FRIENDLY")
 DUOS_GAME_TYPES = ("GT_BATTLEGROUNDS_DUO", "GT_BATTLEGROUNDS_DUO_FRIENDLY")
-# Duos player tags. CHECKED against a real Duos log (2026-12-10, docs/COMBAT_RULES.md "Duos"): they sit on
+# Duos player tags (docs/COMBAT_RULES.md "Duos"): they sit on
 # the Player entity: first in its block at CREATE_GAME, then in TAG_CHANGE lines by player name. Every value is
 # a Battlegrounds player number (1-8, the PLAYER_ID tag of that player's hero), not an entity or controller id.
 TEAMMATE_TAG = "BACON_DUO_TEAMMATE_PLAYER_ID"            # your teammate
@@ -47,7 +47,7 @@ FIGHTS_FIRST_TAG = "BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT"  # 1: your board 
 HERO_NUMBER_TAG = "PLAYER_ID"                            # on a hero: that player's number
 COPIED_FROM_TAG = "COPIED_FROM_ENTITY_ID"                # on a board copy: the entity it copies
 # On a Player entity, written when a board's real fight entities are built: the player number of the board
-# that now fights for that side (CHECKED: first pair at the start of the fight, later boards when they enter).
+# that now fights for that side (first pair at the start of the fight, later boards when they enter).
 COMBAT_BOARD_TAG = "BACON_CURRENT_COMBAT_PLAYER_ID"
 HAND_MARK = "TB_BaconShopBadsongE"   # the enchantment on every HAND card in a board copy (minion or spell): not on the board
 # The most damage a fight can deal, and whether that limit is on. Only the game itself carries these tags,
@@ -55,10 +55,13 @@ HAND_MARK = "TB_BaconShopBadsongE"   # the enchantment on every HAND card in a b
 DAMAGE_CAP_TAG, DAMAGE_CAP_ON_TAG = "BACON_COMBAT_DAMAGE_CAP", "BACON_COMBAT_DAMAGE_CAP_ENABLED"
 DAMAGE_CAP = re.compile(rf"tag=({DAMAGE_CAP_ON_TAG}|{DAMAGE_CAP_TAG}) value=(\d+)")
 GAME_STATE_TAG, GAME_OVER = "STATE", "COMPLETE"   # the line TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE
+GAME_ENTITY_BLOCK = "game"   # where player_init keeps the GameEntity's own tags
+# The game entity's step counter: shop turn n is 2n - 1, the fight after it 2n.
+TURN_TAG = "TURN"
 COMBAT_VIEW = "2"  # BOARD_VISUAL_STATE value while a combat is on screen (1 = shop)
 
-# Log tag -> our keyword. Checked in the owner's logs 2026-12-09, except POISONOUS,
-# which never appeared there (name confirmed 2026-12-10 in HearthSim's python-hearthstone tag list).
+# Log tag -> our keyword. POISONOUS is named as in HearthSim's
+# python-hearthstone tag list.
 LOG_KEYWORDS = {
     "TAUNT": V.TAUNT,
     "DIVINE_SHIELD": V.DIVINE_SHIELD,
@@ -87,7 +90,7 @@ PLAYER_CARD_ZONES = ("PLAY", "SECRET")
 # Kept on the player, named in TAG_CHANGE lines by player name; an opponent's
 # player is renamed for each combat and pointed at that opponent's hero.
 # A player card still locked ("unlocks on turn 7") shows this tag as 1 and
-# does nothing in combat (log: no effect until it turned 0, 4 of 4 fights).
+# does nothing in combat until it turns 0.
 LOCKED_TAG = "LOCK_VISUAL"
 GEM_TAGS = ("BACON_BLOODGEMBUFFATKVALUE", "BACON_BLOODGEMBUFFHEALTHVALUE")
 # Extra attack/health a player's tavern spells give this game (same player tags as gems).
@@ -98,7 +101,7 @@ VALUE_TAGS = ("TAG_SCRIPT_DATA_NUM_1", "TAG_SCRIPT_DATA_NUM_2", "TAG_SCRIPT_DATA
 # which minion a hidden rule awakens. The importer names the player card after it.
 VARIANT_TAG = "BACON_EVOLUTION_CARD_ID"
 # A minion made of two parts names them by card number: the second part is
-# the card it shows as, the first is its partner (log: 2 of 2 creations).
+# the card it shows as, the first is its partner.
 PART_TAGS = ("MODULAR_ENTITY_PART_1", "MODULAR_ENTITY_PART_2")
 
 
@@ -142,13 +145,14 @@ class Combat:
     base_stats: dict = field(default_factory=dict)  # card id -> [attack, health, tier] the game gives a new copy
                                                     # in this game (LogReader.base_stats); may differ from the card file
     damage_cap: int | None = None   # the most damage this fight can deal (None: no limit, or the log did not say)
+    turn: int | None = None         # the game's turn (LogReader.game_turn); None: unknown, or a fight made by hand
 
 
 @dataclass
 class DuosCombat:
     """A Duos fight as logged: each team's two boards, in the order they enter the fight.
     you = (the board that enters first, the other); opponent = (the board that enters first, the other).
-    Checked against a real Duos log: your side's order is the player tag BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT
+    Your side's order is the player tag BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT
     (1: yours first), the opposing first board is NEXT_OPPONENT_PLAYER_ID's."""
     game: int
     number: int
@@ -167,6 +171,7 @@ class DuosCombat:
     stage: str = ""
     base_stats: dict = field(default_factory=dict)  # as Combat.base_stats
     damage_cap: int | None = None                   # as Combat.damage_cap
+    turn: int | None = None                         # as Combat.turn
 
 
 def _int(tags, name, default=0):
@@ -261,7 +266,7 @@ class LogReader:
             return
         # Names come from every line, not only GameState ones: a new shop
         # minion is usually named first in a PowerTaskList or Options line
-        # (median 0.03 s later, vs 6 s, in the owner's logs, 2026-12-10).
+        # (a small fraction of a second later, against several seconds).
         if "entityName=" in line:
             for name, card in REF_NAME.findall(line):
                 self.card_names.setdefault(card, name)
@@ -285,6 +290,9 @@ class LogReader:
                 self.me = player.group(1)
             self.current = None
             self._player_block = player.group(1)
+            return True
+        if GAME_ENTITY.match(body):
+            self.current, self._player_block = None, GAME_ENTITY_BLOCK
             return True
         created = CREATE.match(body)
         if created:
@@ -335,6 +343,11 @@ class LogReader:
         """The most damage a fight starting now can deal; None if the limit is off or was never logged."""
         return _int(self.cap_tags, DAMAGE_CAP_TAG) or None if _int(self.cap_tags, DAMAGE_CAP_ON_TAG) else None
 
+    def game_turn(self):
+        """The game's turn as card texts count it (a turn's own fight included); None if the log never said."""
+        steps = _int(self.player_init.get(GAME_ENTITY_BLOCK, {}), TURN_TAG)
+        return (steps + 1) // 2 or None
+
     def base_stats(self):
         """card id -> [attack, health, tier] for cards whose new copies this game were seen at least
         BASE_STAT_SIGHTINGS times, all alike (one buffed or odd copy among them: none for that card)."""
@@ -362,6 +375,8 @@ class LogReader:
                     self.combat_number += 1
                     self.taken = False
                     self.view_indent = len(body) - len(body.lstrip())
+            elif ref == "GameEntity" and tag == TURN_TAG:
+                self.player_init.setdefault(GAME_ENTITY_BLOCK, {})[tag] = value
             elif ref == "GameEntity" and tag == GAME_STATE_TAG and value == GAME_OVER:
                 self._game_over()
             elif ref in self.entities:
@@ -380,18 +395,18 @@ class LogReader:
             # start-of-combat effect: that is the board to simulate from.
             # Only an action at the combat's own level counts: the game builds a
             # board inside a block, with nested blocks between its minions, and
-            # a snapshot there would miss the rest (22 of 376 real boards did).
+            # a snapshot there would miss the rest.
             nested = indent > self.view_indent
             if self.in_combat and not self.taken and not nested:
                 self._try_snapshot(time, outermost=indent == 0)
             # The same for the real fight entities: the game builds a board's real minions inside one
             # block (or one sub-spell) and the first top-level block after it is where start of combat
-            # begins (checked on 70 board entries of two real Duos games).
+            # begins.
             if self._entered and indent == 0:
                 self._read_fight_boards()
 
     def _game_over(self):
-        """The game's own end line (checked on 6 real games: once per game, after the last fight's result)."""
+        """The game's own end line (once per game, after the last fight's result)."""
         if self.game_type in BATTLEGROUNDS and self.games not in self.finished:
             self.finished.append(self.games)
             self.game_types[self.games] = self.game_type   # (a GameType line can come before its CREATE_GAME)
@@ -488,8 +503,7 @@ class LogReader:
     def _boards_built(self, outermost):
         """Whether a side without minions really has none, rather than being unwritten yet. The log names both
         boards as fighting now (COMBAT_BOARD_TAG: your number and the other player's) and builds them inside
-        that same action, so at the next outermost action everything is there. CHECKED on the 37 solo fights of
-        three real games: at that moment both boards were always the ones the fight began with."""
+        that same action, so at the next outermost action everything is there."""
         return outermost and self.me in self._fighting and len(self._fighting) > 1
 
     def _try_snapshot(self, time, outermost=False):
@@ -507,7 +521,7 @@ class LogReader:
         self.taken = True
         self.combats.append(Combat(self.games, self.combat_number, time, self._side(self.me),
                                    self._side(other), self.build, base_stats=self.base_stats(),
-                                   damage_cap=self.damage_cap()))
+                                   damage_cap=self.damage_cap(), turn=self.game_turn()))
 
     def _try_duos(self, time):
         """A Duos fight counts only with all four boards read; until then (the copies still being
@@ -523,7 +537,8 @@ class LogReader:
         self.duos.append(duos)
         self._duos_now = duos
         mine = duos.you[0] if duos.you_first else duos.you[1]
-        self.combats.append(Combat(self.games, self.combat_number, time, mine, duos.opponent[0], self.build))
+        self.combats.append(Combat(self.games, self.combat_number, time, mine, duos.opponent[0], self.build,
+                                   turn=duos.turn))
 
     def player_tag(self, controller, tag):
         """A player's own tag: the latest change (written by player name), else the value in the
@@ -555,8 +570,7 @@ class LogReader:
         """Whether your board enters first ("1") or your teammate's ("0"); None if the log never said.
         Your player's tag, else (after a reconnect the game's dump of a player leaves out a 0, so your own
         tag is missing, but the heroes carry the same flag): you if your hero says 1, your teammate first if
-        the teammate's hero says 1. CHECKED: all 6 combats that needed this (the first fight after each
-        reconnect) agree with which board really fought first (tag BACON_CURRENT_COMBAT_PLAYER_ID)."""
+        the teammate's hero says 1."""
         first = self.player_tag(self.me, FIGHTS_FIRST_TAG)
         if first is not None:
             return first
@@ -566,7 +580,7 @@ class LogReader:
         return "0" if self._hero_tag(mate, FIGHTS_FIRST_TAG) == "1" else None
 
     def _copy_groups(self):
-        """The board copies the game writes at the start of a Duos combat (checked on a real log):
+        """The board copies the game writes at the start of a Duos combat:
         for each of the other three players a hero (CONTROLLER = you, born SETASIDE, with PLAYER_ID = that
         player's number) followed by its hero power, trinkets, then that player's hand cards (each carries
         a HAND_MARK enchantment) and board minions, in creation order; then your own minions (copies of
@@ -621,7 +635,7 @@ class LogReader:
 
     def _duos(self, time):
         """The four boards of a Duos fight, or None if they can't all be read yet.
-        Checked on a real Duos log: your teammate, the opponent whose board fights first and its teammate
+        Your teammate, the opponent whose board fights first and its teammate
         are named by your player tags (values: player numbers); each board is read from its copy (_copy_groups).
         Order a team's boards enter: yours by BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT (1: you first,
         0: your teammate), the opposing team's: NEXT_OPPONENT_PLAYER_ID's board first."""
@@ -641,12 +655,12 @@ class LogReader:
                           (self._copy_side(groups[facing]), self._copy_side(groups[facing_mate])),
                           self.build, first in ("0", "1"), True, you_first,
                           (self.me, mate) if you_first else (mate, self.me), (facing, facing_mate),
-                          base_stats=self.base_stats(), damage_cap=self.damage_cap())
+                          base_stats=self.base_stats(), damage_cap=self.damage_cap(), turn=self.game_turn())
 
     # --- the real fight entities (Duos) -------------------------------------------------------------
     # The start copies are what the game shows before the fight. The real fight minions are made from them
     # a few seconds later (the first pair at the start of the fight, each later board when it enters) and
-    # carry what the copies leave out. CHECKED on 70 board entries of two real Duos games: read at the first
+    # carry what the copies leave out. Read at the first
     # top-level block after they are built (before any start-of-combat effect), the real minion differs from
     # its copy only in (a) player-level enchantments of other players (a blank placeholder in the copies,
     # revealed on entry, e.g. "+X attack to all your Undead"), (b) "wherever this is" values that depend on

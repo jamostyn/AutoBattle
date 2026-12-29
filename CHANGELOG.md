@@ -1,9 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.24] - 2026-12-29
+- The app now has a licence (MIT) and carries the licences of the parts it includes.
+- A hero power that says it unlocks on a later turn is no longer used in fights before that turn (yours or the opponent's). This could make the odds badly wrong.
+- Card data: two minions' deathrattles were missing. Import the card data again after updating (File > Import card data from a folder...) to get them.
 - If an update fails and another program (such as a virus scanner) is holding a file, the old app is still put back; if it can't be, the old copy is started and you are told where it is. Saving files on Windows now waits a moment for a file that is held.
-- On a Mac, pressing or dragging the overlay no longer leaves the app's main window over the game: the game keeps its focus.
-- The overlay no longer covers the app's own windows: while you use the app it goes behind them, and it comes back on top as soon as the game (or anything else) is in front.
+- On a Mac, pressing or dragging the overlay, however long, no longer leaves the app's main window over the game: the game gets its focus back.
+- The overlay no longer covers the app's own windows: while you use the app it goes behind them, and it comes back on top as soon as the game (or anything else) is in front. A Best order window opened from the overlay stays in front together with it. The system's own choose-a-file window can still end up under the overlay: drag the overlay aside.
 
 ## [0.1.23] - 2026-12-19
 - Trackpad two-finger scrolling now works everywhere on the Mac (and the mouse wheel in every scrolling part of the app).
@@ -51,7 +54,7 @@
 - Odds: both players' hero powers now act at the start of a fight before any minion does, as in the game (one
   side's minions could act before the other side's hero power, which gave ties that can't happen).
 - Card data: a minion that buffs another Pirate whenever a card is added to your hand was missing (fights that were
-  won showed no chance).
+  winnable showed no chance).
 - Import the card data again after updating: the first, second and last fixes need the new card data.
 
 ## [0.1.10] - 2026-12-14
@@ -59,7 +62,7 @@
   orders of your minions against that opponent, with pictures and numbers. Only one Best order window is open at a
   time, from the overlay or the Game replay tab.
 - Card data: a minion whose attack also hits the target and a minion beside it with its full Attack was missing, so
-  the odds showed almost no chance in fights that were won. Another minion that grows when a friend dies was missing
+  the odds could show almost no chance in winnable fights. Another minion that grows when a friend dies was missing
   too. Both come with the card data: import it again after updating.
 
 ## [0.1.9] - 2026-12-14
@@ -68,7 +71,7 @@
 - A picture that can't be fetched is tried again every minute instead of only after a restart. The fight replay
   window says how many minions have no picture and why, with a "Retry now" button.
 - Odds no longer go wrong when your card data is older than a game patch, for cards whose current amount the game
-  log shows (25 cards so far): the game's own number is used. Import the card data again after updating to get this.
+  log shows: the game's own number is used. Import the card data again after updating to get this.
 
 ## [0.1.8] - 2026-12-13
 - Groundwork for card-data updates for invited people (sign-in with a GitHub account). It isn't switched on yet, so

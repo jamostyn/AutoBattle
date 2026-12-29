@@ -1,4 +1,4 @@
-"""Checking that published card data was signed with the owner's key (RSA-3072, SHA-256, PKCS #1 v1.5).
+"""Checking that published card data was signed with the publisher's key (RSA-3072, SHA-256, PKCS #1 v1.5).
 
 Standard library only: checking needs one ``pow``. The app holds only PUBLIC keys, so nothing here can
 sign. The private key never leaves the computer that publishes and is never on GitHub, so someone who

@@ -13,7 +13,9 @@ What is on the board right now (between combats too): `board_now.board_now(follo
 
 from pathlib import Path
 
+from . import vocabulary as V
 from .card_effects import add_pool, apply_catalog, build_creations, resolve_copies
+from .card_file import VARIANT_SEP, unlock_turn
 from .game_log import LogReader
 from .importer import auto_match, to_warband
 from .log_stats import patched
@@ -92,6 +94,7 @@ def prepare(combat, library, cards, catalog):
     card file knows, and fill in catalog effects. Returns (added, filled)
     names. auto_match saves the library; catalog effects are not saved."""
     sides = [combat.you, combat.opponent]
+    mark_locked(sides, cards or {}, getattr(combat, "turn", None))
     added = auto_match(sides, library, cards, set(catalog)) if cards else []
     if cards and (resolve_copies(sides, library, cards, catalog) + len(add_pool(library, cards))):
         library.save()  # minions made for copied deathrattles and the shop pool
@@ -99,6 +102,17 @@ def prepare(combat, library, cards, catalog):
     if cards and build_creations(sides, library, cards, catalog):
         library.save()  # minions made of two parts
     return added, filled
+
+
+def mark_locked(sides, cards, turn):
+    """Mark ("locked") each hero power whose text says it unlocks on a later turn than this fight's: it does
+    nothing yet, so to_warband leaves it out. The log marks only your own (game_log.LOCKED_TAG), not the
+    opponent's fight copy. turn None (not known): nothing is marked."""
+    for side in sides:
+        for entry in side.player_cards:
+            info = cards.get(entry["card"].split(VARIANT_SEP)[0])
+            if turn and info and entry["kind"] == V.HERO_POWER and unlock_turn(info) > turn:
+                entry["locked"] = True
 
 
 def warbands_for(combat, library, names=None):

@@ -6,7 +6,7 @@ makes an entry, hands it to a `submit` function (the overlay's background worker
 runs `simulate_entry`), and keeps the last few entries. When the log later shows
 the combat's result, the entry gets it next to the simulator's own numbers.
 
-BINDING (KNOWLEDGE.md): the odds are the simulator's own numbers. A real result
+BINDING: the odds are the simulator's own numbers. A real result
 only says whether it was POSSIBLE in the simulator ("possible" / "NOT SEEN in N
 runs"); one real game is never a judgement of the odds, so no line here says
 the odds were right or wrong.
@@ -58,21 +58,26 @@ def side_cards(side):
     return list(dict.fromkeys(i for i in ids if i))
 
 
+MISSING = "missing"   # rules text that acts in combat, and nothing in the simulator for it
+
+
+def rough_kinds(card_ids, cards, catalog, status):
+    """{card id: "approx" / "partial" / MISSING} for those of these cards the simulator does not fully handle."""
+    covered = set(catalog) | {key.split("/")[0] for key in catalog}
+    kinds = {i: status.get(i) or (MISSING if i in cards and i not in covered and acts_in_combat(cards[i]) else "")
+             for i in card_ids}
+    return {i: kind for i, kind in kinds.items() if kind}
+
+
 def rough_cards(combat, cards, catalog, status, names=None):
     """"Name (approx)" / "(partial)" / "(missing)" for each card in the combat the
     simulator does not fully handle: marked in the status file, or rules text that
     acts in combat with no catalog entry. A hint, not a proof: text that only
     matters outside the fight can be flagged too."""
-    covered = set(catalog) | {key.split("/")[0] for key in catalog}
     names = names or {}
-    found = []
-    for card_id in dict.fromkeys(side_cards(combat.you) + side_cards(combat.opponent)):
-        info = cards.get(card_id)
-        kind = status.get(card_id) or ("missing" if info and card_id not in covered
-                                       and acts_in_combat(info) else "")
-        if kind:
-            found.append(f"{(info.name if info else None) or names.get(card_id) or card_id} ({kind})")
-    return found
+    ids = side_cards(combat.you) + side_cards(combat.opponent)
+    return [f"{(cards[i].name if i in cards else None) or names.get(i) or i} ({kind})"
+            for i, kind in rough_kinds(ids, cards, catalog, status).items()]
 
 
 def _add(total, part):
@@ -131,7 +136,7 @@ def possible(entry):
 
 def format_line(entry):
     """The overlay's line for one combat, e.g.
-    'vs Hero: win 62.30% · tie 8.10% · loss 29.60% · avg dmg +5.21 / -7.13 · 1000 runs'."""
+    'vs Hero: win 60.00% · tie 10.00% · loss 30.00% · avg dmg +5.00 / -7.00 · 1000 runs'."""
     head = f"vs {entry.hero or 'opponent'}: "
     stats = entry.stats
     if stats is None or not stats.runs:
@@ -158,7 +163,7 @@ WORKING = "working out the odds…"
 
 def compact_text(entries):
     """The overlay's whole default view: the newest fight's overall odds, e.g.
-    'Win 62.30% · Tie 8.10% · Loss 29.60%' (a Duos fight: the team's). Nothing else. These are the
+    'Win 60.00% · Tie 10.00% · Loss 30.00%' (a Duos fight: the team's). Nothing else. These are the
     simulator's own numbers (binding rule above), so no real result is added."""
     if not entries:
         return WAITING

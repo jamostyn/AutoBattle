@@ -1,6 +1,5 @@
-"""Duos: chained fights, outcome odds, four-board import. The Duos rules are
-remembered, not checked against a real log, so these tests pin the rules AS
-WRITTEN (autobattle/duos.py switches), not the real game. The log here is made up."""
+"""Duos: chained fights, outcome odds, four-board import. These tests pin
+the rules as written (autobattle/duos.py switches). The log here is made up."""
 
 import json
 import random
@@ -157,7 +156,7 @@ class StatsTests(unittest.TestCase):
         self.assertEqual((one.runs, one.wins_a), (2, 2))
 
 
-ME, MATE, FACING, FACING_MATE, DUMMY = 3, 4, 7, 6, 11   # player numbers, as in a real Duos log
+ME, MATE, FACING, FACING_MATE, DUMMY = 1, 2, 5, 8, 12   # player numbers (1-8)
 G = "D 00:00:00.0000000 GameState.DebugPrintGame() - "
 
 
@@ -196,7 +195,7 @@ def copy_group(hero_id, number, minions, hand=(), power=True, placeholder=False)
 
 def duos_log(first=1, mate_tag=True, facing=FACING, late=False, game="GT_BATTLEGROUNDS_DUO", result=None,
              mate_hero=None, after=()):
-    """A made-up Duos game with the real log's tag names and order: the tags sit in the Player block at
+    """A made-up Duos game with the log's tag names and order: the tags sit in the Player block at
     CREATE_GAME; at combat start the game writes board copies of the other three players (opponent,
     teammate, opponent's teammate) and then copies of your own minions, before the first action.
     late: the last group is only written after the first action. result: "lost"/"won" adds a hero attack.
@@ -210,11 +209,11 @@ def duos_log(first=1, mate_tag=True, facing=FACING, late=False, game="GT_BATTLEG
     lines = [f"{G}BuildNumber=4242", f"{G}GameType={game}", f"{P}CREATE_GAME",
              *player_block(ME, 1, tags), *player_block(DUMMY, 0, []),
              f"{G}PlayerID={ME}, PlayerName=FakeMe#1", f"{G}PlayerID={DUMMY}, PlayerName=FakeDummy",
-             *entity(100, "FAKE_HERO_3", CONTROLLER=ME, CARDTYPE="HERO", ZONE="PLAY", PLAYER_ID=ME,
+             *entity(100, "FAKE_HERO_1", CONTROLLER=ME, CARDTYPE="HERO", ZONE="PLAY", PLAYER_ID=ME,
                      PLAYER_TECH_LEVEL=3, HEALTH=30),
              *entity(101, "FAKE_2", CONTROLLER=ME, CARDTYPE="MINION", ZONE="PLAY", ZONE_POSITION=1,
                      ATK=3, HEALTH=3, TECH_LEVEL=1),
-             *entity(110, "FAKE_HERO_4", CONTROLLER=ME, CARDTYPE="HERO", ZONE="SETASIDE", PLAYER_ID=MATE,
+             *entity(110, "FAKE_HERO_2", CONTROLLER=ME, CARDTYPE="HERO", ZONE="SETASIDE", PLAYER_ID=MATE,
                      **({} if mate_hero is None else {"BACON_DUO_PLAYER_FIGHTS_FIRST_NEXT_COMBAT": mate_hero})),
              f"{P}TAG_CHANGE Entity=GameEntity tag=BOARD_VISUAL_STATE value=2 "]
     groups = [copy_group(200, facing, [(4, 4)], hand=[(9, 9)], placeholder=True), copy_group(210, MATE, [(2, 2)]),
@@ -223,10 +222,10 @@ def duos_log(first=1, mate_tag=True, facing=FACING, late=False, game="GT_BATTLEG
         lines += group
     lines += [*entity(230, "FAKE_2", CONTROLLER=ME, CARDTYPE="MINION", ATK=3, HEALTH=3, ZONE="SETASIDE"),
               f"{P}    TAG_CHANGE Entity=230 tag=COPIED_FROM_ENTITY_ID value=101 ",
-              f"{P}BLOCK_START BlockType=TRIGGER Entity=Player3 EffectCardId=x"]
+              f"{P}BLOCK_START BlockType=TRIGGER Entity=FakeMe#1 EffectCardId=x"]
     if late:
         lines += ["D 00:00:00.0000000 GameState.DebugPrintPower() - BLOCK_END", *groups[2],
-                  f"{P}BLOCK_START BlockType=TRIGGER Entity=Player3 EffectCardId=x"]
+                  f"{P}BLOCK_START BlockType=TRIGGER Entity=FakeMe#1 EffectCardId=x"]
     lines += list(after)
     if result:
         winner = DUMMY if result == "lost" else ME
@@ -259,7 +258,7 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(len(fight.opponent[0].hand), 1)     # the 9/9 in hand is not on the board
         self.assertEqual((fight.order_known_you, fight.order_known_opponent, fight.you_first), (True, True, True))
         (combat,) = reader.combats
-        self.assertEqual((combat.you.hero_card, combat.opponent.hero_card), ("FAKE_HERO_3", "FAKE_HERO_7"))
+        self.assertEqual((combat.you.hero_card, combat.opponent.hero_card), ("FAKE_HERO_1", "FAKE_HERO_5"))
         self.assertFalse(combat.teams_unread)
 
     def test_the_fights_first_flag_puts_your_teammate_first(self):
@@ -278,7 +277,7 @@ class ImportTests(unittest.TestCase):
     def test_the_opponent_named_by_the_next_opponent_tag_enters_first(self):
         fight = self.read(duos_log(facing=FACING_MATE)).duos[0]
         self.assertEqual(self.stats(fight.opponent), [[(4, 4)], [(1, 1)]])   # copy groups follow the tag's player
-        self.assertEqual([s.hero_card for s in fight.opponent], ["FAKE_HERO_6", "FAKE_HERO_7"])
+        self.assertEqual([s.hero_card for s in fight.opponent], ["FAKE_HERO_8", "FAKE_HERO_5"])
 
     def test_no_teammate_tag_records_no_duos_fight_and_flags_the_combat(self):
         """Catches: a Duos game whose teams could not be told apart becoming an ordinary solo fight
@@ -432,7 +431,7 @@ class HookTests(unittest.TestCase):
 
 
 def fight_lines(first_mine=ME, real=(44, 45, 7), same_as_copy=False, later=True):
-    """What the game writes a few seconds into the fight, as the real log does: the Player tags that name the
+    """What the game writes a few seconds into the fight: the Player tags that name the
     board now fighting, the real minions (each tagged COPIED_FROM_ENTITY_ID = its start copy), a hidden player
     enchantment revealed from its blank copy, then the next top-level block (start of combat begins there);
     after it a start-of-combat result (never to be taken) and the opposing team's second board entering.
@@ -444,17 +443,17 @@ def fight_lines(first_mine=ME, real=(44, 45, 7), same_as_copy=False, later=True)
                      TAG_SCRIPT_DATA_NUM_1=counter),
              f"{P}    TAG_CHANGE Entity=300 tag=COPIED_FROM_ENTITY_ID value=204 "]
     if not same_as_copy:
-        lines += [*entity(301, "FAKE_ENCH", CONTROLLER=DUMMY, CARDTYPE="ENCHANTMENT", ZONE="PLAY", ATTACHED=8,
+        lines += [*entity(301, "FAKE_ENCH", CONTROLLER=DUMMY, CARDTYPE="ENCHANTMENT", ZONE="PLAY", ATTACHED=ME + 5,
                           TAG_SCRIPT_DATA_NUM_1=5, TAG_SCRIPT_DATA_NUM_2=6),
                   f"{P}    TAG_CHANGE Entity=301 tag=COPIED_FROM_ENTITY_ID value=205 ",
                   f"{P}    TAG_CHANGE Entity=101 tag=ATK value=5 "]   # your own minion, buffed the same way
-    lines += [f"{P}BLOCK_START BlockType=TRIGGER Entity=Player3 EffectCardId=x",
+    lines += [f"{P}BLOCK_START BlockType=TRIGGER Entity=FakeMe#1 EffectCardId=x",
               f"{P}    TAG_CHANGE Entity=300 tag=ATK value=90 "]
     if later:
         lines += [f"{P}    TAG_CHANGE Entity=FakeDummy tag=BACON_CURRENT_COMBAT_PLAYER_ID value={FACING_MATE} ",
                   *entity(310, "FAKE_2", CONTROLLER=DUMMY, CARDTYPE="MINION", ZONE="PLAY", ATK=8, HEALTH=8),
                   f"{P}    TAG_CHANGE Entity=310 tag=COPIED_FROM_ENTITY_ID value=222 ",
-                  f"{P}BLOCK_START BlockType=TRIGGER Entity=Player3 EffectCardId=x"]
+                  f"{P}BLOCK_START BlockType=TRIGGER Entity=FakeMe#1 EffectCardId=x"]
     return lines
 
 

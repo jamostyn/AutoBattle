@@ -5,7 +5,7 @@ the simulator step by step or simulate it many times.
 Thin over replay_file / replay_fight / battle_capture, which hold the logic and
 the tests. The simulated battle starts from the logged boards but is random, so
 it will not match the real one; the real attack sequence is listed beside it as
-text. A real game only shows what is possible, never the odds (KNOWLEDGE.md).
+text. A real game only shows what is possible, never the odds.
 Picture fetching happens only in the user's app (ArtLoader).
 """
 

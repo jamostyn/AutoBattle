@@ -1,7 +1,7 @@
 """Windows never hide or overlap anything (the workspace rule): every window, dialog and pane, made as
 small as the user can make it, on a pretend 1280 x 720 screen, has every control fully inside it, not
 squeezed below what it asks for, and none overlapping another. Hidden windows (fully see-through, never
-visible) so real sizes exist; the tests skip by themselves where Tk cannot start (the agent sandbox).
+visible) so real sizes exist; the tests skip by themselves where Tk cannot start (a sandbox).
 
 How each test would catch the old layout: a window with no smallest size (`minsize()` still 1 x 1) is made
 that small here, so its controls are squeezed or cut and the check fails; a layout that asks for more than
@@ -406,7 +406,7 @@ class ReplayWindowTests(SizeCase):
 
 class ViewerWindowTests(SizeCase):
     def test_battle_replay_window(self):
-        # Catches: a replay window ~1365 x 860 (fixed canvas, two tall lists beside it).
+        # Catches: a replay window bigger than a small screen (fixed canvas, two tall lists beside it).
         from tests.test_battle_replay import TEXT_CARDS, fake_file
         path = fake_file(self.dir)
         card_file = self.dir / "cards.json"
